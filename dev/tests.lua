@@ -16508,6 +16508,73 @@ do
                 RD.SetSw("cc", false)
                 ok(not cc:IsShown(), "switched off: no fourth box")
                 RD.SetSw("cc", true)
+                -- SAY IT ONCE (5 Dec 2026, Arn: "a smart announcement only says it once per trigger ... i try and cast itll say
+                -- locked or silenced 8 sec" - "or if i click the loss of control box")
+                do
+                    local said = {}
+                    local keepSCM, keepIG, keepIR, keepT = _G.SendChatMessage, _G.IsInGroup, _G.IsInRaid, _G.GetTime
+                    _G.SendChatMessage = function(msg, chan) said[#said + 1] = { msg, chan } end
+                    _G.IsInGroup, _G.IsInRaid = function() return true end, function() return false end
+                    local now = 100
+                    _G.GetTime = function() return now end
+                    local data = { displayText = "Silenced", locType = "SILENCE", timeRemaining = 7.2 }
+                    local count = 1
+                    _G.C_LossOfControl = { GetActiveLossOfControlData = function() return data end,
+                                           GetActiveLossOfControlDataCount = function() return count end }
+                    local ev = EN.events
+                    local swT = NS.DB().radar.sw or {}
+                    local keepSay = swT.ccsay
+                    ok(RD.Sw("ccsay") == false, "Say when I'm locked out starts OFF")
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    ok(not ev.__events.UI_ERROR_MESSAGE and EN.LossSay("cast") == nil and #said == 0,
+                       "off: nothing listens for your presses, nothing is said")
+                    RD.SetSw("ccsay", true)
+                    ok(cc:IsMouseEnabled(), "on: the box takes a click")
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    ok(ev.__events.UI_ERROR_MESSAGE and #said == 0, "silenced: nothing said yet - it listens for your next press")
+                    fire(ev, "UI_ERROR_MESSAGE", 51, "Can't do that while silenced")
+                    ok(#said == 1 and said[1][1] == "Silenced 8 sec" and said[1][2] == "PARTY",
+                       "you press a spell: \"Silenced 8 sec\" to the party", said[1] and said[1][1])
+                    fire(ev, "UI_ERROR_MESSAGE", 51, "Can't do that while silenced")
+                    fire(ev, "UI_ERROR_MESSAGE", 51, "Can't do that while silenced")
+                    ok(#said == 1, "pressing again: never said twice for one silence (no spam)")
+                    cc:GetScript("OnMouseDown")(cc, "LeftButton")
+                    ok(#said == 1, "a click right after: not within 2 s")
+                    now = 103
+                    data.timeRemaining = 4.1
+                    cc:GetScript("OnMouseDown")(cc, "LeftButton")
+                    ok(#said == 2 and said[2][1] == "Silenced 5 sec", "a click on the box: said again, the time left now", said[2] and said[2][1])
+                    data = { displayText = "Interrupted", locType = "SCHOOL_INTERRUPT", lockoutSchool = 8, startTime = 100, duration = 8 }
+                    now = 104
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "Not now")
+                    ok(#said == 3 and said[3][1] == "Locked out of Nature 4 sec", "a new one (a school lockout): said once, the school named",
+                       said[3] and said[3][1])
+                    data = { displayText = "Rooted", locType = "ROOT", timeRemaining = 3 }
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "x")
+                    ok(#said == 3, "rooted: your heals still go out - nothing said")
+                    data = { displayText = secretString(), locType = secret(), timeRemaining = secret() }
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "x")
+                    ok(#said == 4 and said[4][1] == "Locked out", "everything hidden: a plain word, nothing hidden put in chat", said[4] and said[4][1])
+                    _G.IsInRaid = function() return true end
+                    data = { displayText = "Stunned", locType = "STUN", timeRemaining = 2.5 }
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "x")
+                    ok(said[5] and said[5][1] == "Stunned 3 sec" and said[5][2] == "RAID", "in a raid: to the raid")
+                    _G.IsInGroup, _G.IsInRaid = function() return false end, function() return false end
+                    data = { displayText = "Feared", locType = "FEAR", timeRemaining = 6 }
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    ok(EN.LossSay("cast") == "Feared 6 sec" and #said == 5, "alone: printed to you, nothing sent")
+                    count = 0
+                    fire(ev, "LOSS_OF_CONTROL_UPDATE")
+                    ok(not ev.__events.UI_ERROR_MESSAGE, "free again: it stops listening to your presses")
+                    RD.SetSw("ccsay", false)
+                    ok(not cc:IsMouseEnabled(), "switched off: the box takes no click")
+                    NS.DB().radar.sw.ccsay = keepSay
+                    _G.SendChatMessage, _G.IsInGroup, _G.IsInRaid, _G.GetTime = keepSCM, keepIG, keepIR, keepT
+                end
                 _G.C_LossOfControl = keepLC
             end
             -- THE MANA TIDE PING (Arn: "every time i drop it" - "a ping can be a ping")

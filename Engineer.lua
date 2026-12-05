@@ -173,6 +173,13 @@ function EN.HeadBoxes()
         q:ClearAllPoints()
         q:SetPoint("CENTER", f, "TOPLEFT", x0 + h.x + h.w / 2, y)
         q:SetShown(wanted(h.key))
+        if h.key == "cc" then                         -- a click says it again (EN.LossSay): a plain frame, fine in a fight
+            if not q.saysOnClick then
+                q:SetScript("OnMouseDown", function() EN.LossSay("click") end)
+                q.saysOnClick = true
+            end
+            q:EnableMouse(deck and RD.Sw("ccsay") and true or false)
+        end
     end
     for key, q in pairs(set) do                       -- a box this surface does not list (the cc box off the deck)
         local listed = false
@@ -638,6 +645,86 @@ function EN.LossStatus()
         tostring(EN.heads and EN.heads.cc and EN.heads.cc:IsShown() or false))
     if NS.Print then NS.Print(line) end
     return line
+end
+
+--[[ SAY IT ONCE (5 Dec 2026, Arn: "i saw an addon spam <im stunned 3 seconds> when they got stunned, i want to make a smart
+  announcement only says it once per trigger, if i get locked out of a school of magic and i try and cast itll say locked or
+  silenced 8 sec" - "or if i click the loss of control box"). Switch `ccsay` (THE FIGHT, off until ticked). Nothing is said
+  when the stun lands: the line goes out when you TRY TO CAST while one holds you (the game's red error, UI_ERROR_MESSAGE,
+  heard only while a loss of control is up and the switch is on - EN.ArmLossSay), once per loss of control (each
+  LOSS_OF_CONTROL_ADDED is a new one, EN.lossGen); a click on the loss of control box says it again (EN.SAY_GAP apart).
+  Only what stops a heal (EN.SAY_KINDS: no root, disarm or pacify). Your own loss of control reads plainly on Forever, in a
+  fight too (solved.md, 1 Oct: "SILENCE" mid-fight); a hidden piece is left out of the line, never guessed. Party chat, raid
+  chat in a raid (an addon's party line works mid-fight - solved.md, the Mana Tide line); alone it is printed to you only. ]]
+EN.SAY_KINDS = { STUN = true, STUN_MECHANIC = true, SILENCE = true, PACIFYSILENCE = true, FEAR = true, FEAR_MECHANIC = true,
+                 CHARM = true, CONFUSE = true, POSSESS = true, SCHOOL_INTERRUPT = true }
+EN.SAY_WORD = { STUN = "Stunned", STUN_MECHANIC = "Stunned", SILENCE = "Silenced", PACIFYSILENCE = "Silenced",
+                FEAR = "Feared", FEAR_MECHANIC = "Feared", CHARM = "Charmed", CONFUSE = "Incapacitated", POSSESS = "Possessed" }
+EN.SAY_GAP = 2
+local function title(s) return s:sub(1, 1) .. s:sub(2):lower() end
+--- The line for the game's first loss of control on you: "Silenced 8 sec", "Locked out of Nature 4 sec". nil = none / not a
+--- kind that stops a heal.
+function EN.LossLine(data)
+    if type(data) ~= "table" then return nil end
+    local kind = plain(data.locType)
+    if kind ~= nil and not EN.SAY_KINDS[kind] then return nil end
+    local school = plain(data.lockoutSchool)
+    local word
+    if kind == "SCHOOL_INTERRUPT" then
+        word = EN.SCHOOLS[school or 0] and ("Locked out of " .. title(EN.SCHOOLS[school])) or "Locked out"
+    else
+        local shown = plain(data.displayText)
+        word = (type(shown) == "string" and shown ~= "" and shown) or EN.SAY_WORD[kind or ""] or "Locked out"
+    end
+    local left = plain(data.timeRemaining)
+    if type(left) ~= "number" then
+        local st, du = plain(data.startTime), plain(data.duration)
+        if type(st) == "number" and type(du) == "number" and GetTime then left = du - (GetTime() - st) end
+    end
+    if type(left) == "number" and left > 0 then return word .. " " .. math.ceil(left) .. " sec" end
+    return word
+end
+--- Say it, if it is due. `why` = "cast" (a press while held: once per loss of control) or "click" (the box: again, EN.SAY_GAP
+--- apart). Answers the line said (or printed), else nil.
+function EN.LossSay(why)
+    local RD = NS.RD
+    if not (RD and RD.Sw and RD.Sw("ccsay")) then return nil end
+    local LC = C_LossOfControl
+    local ok, data = false, nil
+    if LC and LC.GetActiveLossOfControlData then ok, data = pcall(LC.GetActiveLossOfControlData, 1) end
+    if not ok then return nil end
+    local line = EN.LossLine(data)
+    if not line then return nil end
+    local now = GetTime()
+    if why == "click" then
+        if EN.saidAt and now - EN.saidAt < EN.SAY_GAP then return nil end
+    elseif EN.saidGen == (EN.lossGen or 0) then
+        return nil                                        -- said already for this one
+    end
+    EN.saidGen, EN.saidAt = EN.lossGen or 0, now
+    local chan = (IsInRaid and IsInRaid()) and "RAID" or ((IsInGroup and IsInGroup()) and "PARTY" or nil)
+    if not chan then
+        if NS.Print then NS.Print(line .. "  |cff888888(alone: not sent)|r") end
+        return line
+    end
+    local sent, err = pcall(SendChatMessage, line, chan)
+    EN.sayErr = (not sent) and tostring(err) or nil
+    return sent and line or nil
+end
+--- The press listener: only while the switch is on AND a loss of control holds you. Answers whether it listens.
+function EN.ArmLossSay()
+    local ev = EN.events
+    if not (ev and ev.UnregisterEvent) then return false end
+    local RD, want = NS.RD, false
+    if RD and RD.Sw and RD.Sw("ccsay") then
+        local LC = C_LossOfControl
+        local okN, n = false, nil
+        if LC and LC.GetActiveLossOfControlDataCount then okN, n = pcall(LC.GetActiveLossOfControlDataCount) end
+        n = okN and plain(n) or nil
+        want = n == nil and okN or (type(n) == "number" and n > 0)   -- hidden count: listen (the line checks again)
+    end
+    if want then pcall(ev.RegisterEvent, ev, "UI_ERROR_MESSAGE") else ev:UnregisterEvent("UI_ERROR_MESSAGE") end
+    return want and true or false
 end
 
 -- THE RIPTIDE BAR (16 Nov 2026; Radar.lua RD.RipCast keeps the clock). Six segments, one Chain Heal each; the bar drains
@@ -1364,6 +1451,7 @@ function EN.Layout(con)
         else EN.events:UnregisterEvent("UNIT_HEAL_PREDICTION") end
     end
     EN.ArmHeadMana(con)                                                 -- the header's mana fill: who, and its events
+    EN.ArmLossSay()                                                     -- the switch may have changed
 end
 
 --[[ THE FUEL STRIP ON TOP (Arn, 12 Nov: "all engineering can get a barebones mana guage on top from the rader its own
@@ -1593,9 +1681,12 @@ ev:SetScript("OnEvent", function(_, event, unit, ptype)
         return
     end
     if event == "LOSS_OF_CONTROL_ADDED" or event == "LOSS_OF_CONTROL_UPDATE" then
+        if event == "LOSS_OF_CONTROL_ADDED" then EN.lossGen = (EN.lossGen or 0) + 1 end   -- a new one: may be said once
+        EN.ArmLossSay()
         if console() then EN.LossPaint() end
         return
     end
+    if event == "UI_ERROR_MESSAGE" then EN.LossSay("cast") return end   -- a press while held (EN.ArmLossSay)
     if event == "UNIT_CONNECTION" or event == "PLAYER_FLAGS_CHANGED" then
         if console() then EN.PaintStatusAll() end
         if NS.RD and NS.RD.RipMarks then NS.RD.RipMarks() end   -- (offline: no heal cue on them)

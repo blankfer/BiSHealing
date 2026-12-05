@@ -1797,7 +1797,10 @@ RD.SW = {
     { key = "cast",   group = "THE FIGHT", name = "Mini cast bars",           tip = "A red line under whoever a caster targets; grey when you cannot kick it." },
     { key = "alerts", group = "THE FIGHT", name = "LOS / RANGE / OVER boxes", tip = "Three boxes on top for a failed heal or a big overheal. Off: the word shows on the box itself." },
     { key = "cc",     group = "THE FIGHT", name = "Loss of control box",      tip = "A fourth box on top: how long you are stunned, silenced, feared or locked out of a school, counting down." },
-    { key = "fuel",   group = "MANA",      name = "Mana vs boss",             tip = "Above the window: your mana against the boss's health - the boss's red past your mana means you run dry first; the hot band = drink soon at this pace; the small % at the end is your regen." },
+    -- 5 Dec 2026 (Arn: "a smart announcement only says it once per trigger"): Engineer.lua EN.LossSay
+    { key = "ccsay",  group = "THE FIGHT", name = "Say when I'm locked out",  off = true,
+      tip = "When you try to cast while stunned, silenced, feared or locked out of a school, your party (or raid) is told once: \"Silenced 8 sec\". Once per stun - never spam. Click the loss of control box to say it again. Alone it only prints to you." },
+    { key = "fuel",   group = "MANA",     name = "Mana vs boss",             tip = "Above the window: your mana against the boss's health - the boss's red past your mana means you run dry first; the hot band = drink soon at this pace; the small % at the end is your regen." },
     { key = "tools",  group = "MANA",      name = "Tools row",                tip = "Mana Tide, potion, Mana Spring, drink, rations, Grounding." },
     { key = "mana",   group = "MANA",      name = "Party mana",               tip = "In the Mana vs boss strip: a bar per mana user in your group, shown once they drop under half - and Mana Tide lights up when all of them have." },
     { key = "totems", group = "SHAMAN",    name = "Totem buttons",            tip = "CALL, BRING, RECALL." },
