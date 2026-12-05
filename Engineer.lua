@@ -382,13 +382,33 @@ end
   name header's dark strip fills left to right with that person's mana, and the % sits at its right end (a box with room for
   tags only). The game's own percent handed over untouched - UnitPowerPercent(unit, 0, true, ScaleTo100) into SetValue and
   into SetFormattedText - never read (EllesmereUI's raid frames and ForeverAuras draw a Forever power bar the same way).
-  Mana users only (EN.MANA_CLASSES: a warrior's or rogue's header stays dark); a shaman's or mage's fill in violet
-  (EN.HMANA_ALT), the others blue, so it never melts into their blue health bar. Painted on UNIT_POWER_UPDATE "MANA" /
-  UNIT_MAXPOWER for the boxes' own units only (EN.hmBy, made at layout), heard only while the switch, the header and the
+  Mana users (EN.MANA_CLASSES); a shaman's or mage's fill in violet (EN.HMANA_ALT), the others blue, so it never melts
+  into their blue health bar. Since the same evening rage (warrior, red) and energy (rogue, yellow), and a druid by form
+  (EN.HeadPower). Painted on UNIT_POWER_UPDATE (the box's own power) / UNIT_MAXPOWER / UNIT_DISPLAYPOWER for the boxes' own units only (EN.hmBy, made at layout), heard only while the switch, the header and the
   deck are on (EN.ArmHeadMana). ]]
 EN.HMANA_COL = { 0.20, 0.45, 1.00, 0.55 }                -- blue, see-through so the name reads over it -- art
 EN.HMANA_ALT = { 0.62, 0.36, 1.00, 0.55 }                -- violet: a shaman's or mage's (their class blue is the bar's) -- art
 EN.HMANA_TINT = { SHAMAN = true, MAGE = true }
+-- RAGE AND ENERGY TOO (5 Dec 2026, Arn: "can we fill in a warrior and rogue too ? yellow rogue red warrior?" - "druid
+-- special because they have all 3"). The power is the class's (EN.HPOWER_CLASS); a druid's is whatever the client says
+-- they use now (UnitPowerType, plain only - a secret or no answer reads as mana), so bear = rage, cat = energy, else
+-- mana; UNIT_DISPLAYPOWER (a shapeshift) repaints. The colour goes by the power, not the class.
+EN.HRAGE_COL = { 0.95, 0.18, 0.15, 0.55 }                -- rage: red -- art
+EN.HENERGY_COL = { 1.00, 0.86, 0.10, 0.55 }              -- energy: yellow -- art
+EN.HPOWER = { [0] = "MANA", [1] = "RAGE", [3] = "ENERGY" }   -- the client's power numbers we fill
+EN.HPOWER_NUM = { MANA = 0, RAGE = 1, ENERGY = 3 }
+EN.HPOWER_CLASS = { WARRIOR = 1, ROGUE = 3 }
+--- Which power a box fills with: the client's number (0 / 1 / 3), or nil = none (a class we do not fill).
+function EN.HeadPower(unit, cls)
+    if EN.HPOWER_CLASS[cls] then return EN.HPOWER_CLASS[cls] end
+    if not EN.MANA_CLASSES[cls] then return nil end
+    if cls == "DRUID" and UnitPowerType then
+        local ok, t = pcall(UnitPowerType, unit)
+        t = ok and plain(t) or nil
+        if type(t) == "number" and EN.HPOWER[t] then return t end
+    end
+    return 0
+end
 EN.HMANA_FONT, EN.HMANA_SIZE = "Fonts\\ARIALN.TTF", 8
 EN.HMANA_TEXT = { 0.80, 0.90, 1.00, 1 }                  -- the % on the fill -- art
 function EN.HeadManaOn()
@@ -407,21 +427,24 @@ function EN.HeadMana(sp)
         if ok then cls = plain(token) end
     end
     local pet = type(unit) == "string" and unit:find("pet", 1, true)
-    if not (EN.HeadManaOn() and (e.headH or 0) > 0 and unit and not pet and EN.MANA_CLASSES[cls or ""]) then
+    local ptype = (unit and not pet) and EN.HeadPower(unit, cls or "") or nil
+    sp.hmPower = ptype and EN.HPOWER[ptype] or nil       -- the event's power word this box listens for
+    if not (EN.HeadManaOn() and (e.headH or 0) > 0 and ptype) then
         hm:Hide()
         return false
     end
-    local c = EN.HMANA_TINT[cls] and EN.HMANA_ALT or EN.HMANA_COL
+    local c = (ptype == 1 and EN.HRAGE_COL) or (ptype == 3 and EN.HENERGY_COL)
+        or (EN.HMANA_TINT[cls] and EN.HMANA_ALT) or EN.HMANA_COL
     hm:SetStatusBarColor(c[1], c[2], c[3], c[4])
     local scale = CurveConstants and CurveConstants.ScaleTo100
     local okP, pct = false, nil
-    if scale and UnitPowerPercent then okP, pct = pcall(UnitPowerPercent, unit, 0, true, scale) end
+    if scale and UnitPowerPercent then okP, pct = pcall(UnitPowerPercent, unit, ptype, true, scale) end
     if okP and pct ~= nil then
         pcall(hm.SetMinMaxValues, hm, 0, 100)
         pcall(hm.SetValue, hm, pct)
     else                                                  -- no percent call: the plain pair, handed over the same way
-        local okM, mx = pcall(UnitPowerMax, unit, 0)
-        local okV, v = pcall(UnitPower, unit, 0)
+        local okM, mx = pcall(UnitPowerMax, unit, ptype)
+        local okV, v = pcall(UnitPower, unit, ptype)
         if okM and okV then pcall(hm.SetMinMaxValues, hm, 0, mx) pcall(hm.SetValue, hm, v) end
     end
     local RD = NS.RD
@@ -457,7 +480,7 @@ function EN.ArmHeadMana(con)
     EN.hmBy = by
     local ev = EN.events
     if ev and ev.UnregisterEvent then
-        for _, name in ipairs({ "UNIT_POWER_UPDATE", "UNIT_MAXPOWER" }) do
+        for _, name in ipairs({ "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }) do
             if n > 0 then pcall(ev.RegisterEvent, ev, name) else ev:UnregisterEvent(name) end
         end
     end
@@ -1674,10 +1697,15 @@ pcall(ev.RegisterEvent, ev, "LOSS_OF_CONTROL_UPDATE")
 pcall(ev.RegisterEvent, ev, "UNIT_CONNECTION")            -- logged out / back: OFFLINE across their bar (EN.PaintStatus)
 pcall(ev.RegisterEvent, ev, "PLAYER_FLAGS_CHANGED")       -- AFK on / off
 ev:SetScript("OnEvent", function(_, event, unit, ptype)
-    if event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXPOWER" then  -- the header's mana fill (EN.ArmHeadMana)
-        if secret(unit) or secret(ptype) or (ptype ~= nil and ptype ~= "MANA") then return end
+    if event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXPOWER" or event == "UNIT_DISPLAYPOWER" then  -- the header's fill
+        if secret(unit) or secret(ptype) then return end
+        if ptype ~= nil and not EN.HPOWER_NUM[ptype] then return end      -- a power no header fills with
         local list = EN.hmBy and EN.hmBy[unit]
-        if list then for _, sp in ipairs(list) do EN.HeadMana(sp) end end
+        if list then
+            for _, sp in ipairs(list) do                  -- a shapeshift repaints; a power change only the box's own power
+                if event == "UNIT_DISPLAYPOWER" or ptype == nil or ptype == sp.hmPower then EN.HeadMana(sp) end
+            end
+        end
         return
     end
     if event == "LOSS_OF_CONTROL_ADDED" or event == "LOSS_OF_CONTROL_UPDATE" then

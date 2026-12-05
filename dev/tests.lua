@@ -1011,6 +1011,7 @@ STATE.powerSecret = false
 _G.CurveConstants = { ScaleTo100 = "scale100" }
 _G.UnitPowerPercent = function(unit, powerType, _, scale)
     if STATE.powerNoCall then error("no such call on this client", 2) end
+    STATE.powerAsked = powerType                     -- which power was asked (the name header: mana / rage / energy)
     if STATE.powerSecret then return secret() end
     return (STATE.power and STATE.power[unit]) or 100
 end
@@ -18774,8 +18775,29 @@ do
                 EN.HeadMana(fake)
                 col = e.hm.__color
                 ok(col and col[1] == EN.HMANA_ALT[1], "a shaman's fill is violet too")
+                -- RAGE AND ENERGY (Arn: "yellow rogue red warrior?" - "druid special because they have all 3")
                 fake.unit = "party2"
-                ok(not EN.HeadMana(fake) and not e.hm:IsShown(), "a warrior has no mana: the header stays dark")
+                ok(EN.HeadMana(fake) and e.hm:IsShown() and STATE.powerAsked == 1 and e.hm.__color[1] == EN.HRAGE_COL[1]
+                   and e.hm.__color[2] == EN.HRAGE_COL[2], "a warrior's header fills with rage, in red", tostring(STATE.powerAsked))
+                CLS.party2 = "ROGUE"
+                ok(EN.HeadMana(fake) and STATE.powerAsked == 3 and e.hm.__color[2] == EN.HENERGY_COL[2]
+                   and e.hm.__color[3] == EN.HENERGY_COL[3], "a rogue's with energy, in yellow", tostring(STATE.powerAsked))
+                CLS.party2 = "DRUID"
+                local keepPT = _G.UnitPowerType
+                local FORM = 0
+                _G.UnitPowerType = function() return FORM end
+                ok(EN.HeadMana(fake) and STATE.powerAsked == 0 and e.hm.__color[3] == EN.HMANA_COL[3],
+                   "a druid out of form: mana, blue")
+                FORM = 1
+                ok(EN.HeadMana(fake) and STATE.powerAsked == 1 and e.hm.__color[1] == EN.HRAGE_COL[1], "a bear: rage, red")
+                FORM = 3
+                ok(EN.HeadMana(fake) and STATE.powerAsked == 3 and e.hm.__color[2] == EN.HENERGY_COL[2], "a cat: energy, yellow")
+                FORM = secret()
+                ok(EN.HeadMana(fake) and STATE.powerAsked == 0, "the client will not say which: mana (nothing reads a secret)")
+                FORM = 1
+                CLS.party2 = "DEATHKNIGHT"
+                ok(not EN.HeadMana(fake) and not e.hm:IsShown(), "a class we do not fill: the header stays dark")
+                CLS.party2 = "WARRIOR"
                 fake.unit = "party1"
                 STATE.powerSecret = true
                 ok(EN.HeadMana(fake) and getmetatable(e.hm.__value) ~= nil and e.hm.pct:GetText() == "(secret)",
@@ -18806,6 +18828,22 @@ do
                 fire(EN.events, "UNIT_POWER_UPDATE", "party1", "ENERGY")
                 fire(EN.events, "UNIT_POWER_UPDATE", "party4", "MANA")
                 ok(e.hm.__value == 17, "another power type, or a unit no box shows: nothing repainted")
+                CLS.party1, FORM = "DRUID", 0
+                EN.ArmHeadMana(true)
+                ok(EN.events.__events.UNIT_DISPLAYPOWER and fake.hmPower == "MANA", "a druid's box listens for a shapeshift too")
+                local before = e.hm.__value
+                FORM, STATE.power.party1 = 3, 60
+                fire(EN.events, "UNIT_POWER_UPDATE", "party1", "ENERGY")
+                ok(e.hm.__value == before, "still in caster form: an energy tick does not repaint the mana fill")
+                fire(EN.events, "UNIT_DISPLAYPOWER", "party1")
+                ok(e.hm.__value == 60 and fake.hmPower == "ENERGY" and e.hm.__color[2] == EN.HENERGY_COL[2],
+                   "into cat: the fill turns to energy, yellow", tostring(e.hm.__value))
+                STATE.power.party1 = 80
+                fire(EN.events, "UNIT_POWER_UPDATE", "party1", "ENERGY")
+                ok(e.hm.__value == 80, "and follows the energy from then on")
+                fire(EN.events, "UNIT_POWER_UPDATE", "party1", "COMBO_POINTS")
+                CLS.party1 = "PRIEST"
+                EN.ArmHeadMana(true)
                 RD.SetSw("headmana", false)
                 ok(EN.ArmHeadMana(true) == 0 and not EN.events.__events.UNIT_POWER_UPDATE and not e.hm:IsShown(),
                    "switched off: the fill goes and the events are let go")
@@ -18813,6 +18851,7 @@ do
                 ok(EN.ArmHeadMana(false) == 0 and not EN.events.__events.UNIT_POWER_UPDATE, "out of the deck: nothing heard")
                 RD.spokes = keepSp
                 _G.UnitClass, STATE.power.party1 = keepClass, nil
+                _G.UnitPowerType = keepPT
                 NS.DB().radar.sw.headmana = keepHM
             end
             do  -- THE CLIENT'S BUTTON COMES BARE (Arn's shot, 24 Nov): it draws the aura only into a texture handed to SetIcon
