@@ -1780,7 +1780,10 @@ RD.SW = {
     { key = "smartlit", group = "LOOK",    name = "Smart lit",                layout = true,
       tip = "On: a tool's icon stays dim until you need it, then bright. Off (always lit): every icon shown in full all the time - the red and amber outlines still say what needs a click now." },
     { key = "head",   group = "LOOK",      name = "Name header",              tip = "The name and the buff / debuff icons in a dark strip at the top of each box, off the health bar (a short raid box keeps its whole height for the bar)." },
-    { key = "bb",     group = "LOOK",      name = "Black box",                tip = "The red light and the keypad under the window." },
+    -- 5 Dec 2026 (Arn: "lets make it a toggle, do you want to use the header as a mana bar on or off"): Engineer.lua EN.HeadMana
+    { key = "headmana", group = "LOOK",    name = "Mana in name header",      off = true,
+      tip = "The name header fills with that person's mana, with the % at its right end. Mana users only; a shaman's or mage's in violet so it stands apart from their blue health bar. Needs Name header on." },
+    { key = "bb",     group = "LOOK",      name = "Black box",               tip = "The red light and the keypad under the window." },
     -- RAID GROUPS (21 Nov 2026, BiS Cues sheet 6, Arn picked B + its own switch). OFF until switched on (`off`, see RD.Sw),
     -- and left alone by the presets and RESET's "everything on" - they change where boxes stand, not what a box shows.
     -- The sort switch (one setting that cycles) has its own row under these (RD.SORTS).

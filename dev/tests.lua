@@ -18677,6 +18677,76 @@ do
                 ok(EN.Head(fake) == 0 and not e.head:IsShown(), "the Name header switch off: no header")
                 NS.RD.SetSw("head", keepH)
                 ok(DC.Bar(fake) == e.bar, "the words sit on the bar under the header")
+                -- THE HEADER AS A MANA BAR (5 Dec 2026, Arn: "use the header bar ... for the power bar too" - "With a %" -
+                -- "make it a toggle" - "a slightly different tint for shaman and mages")
+                local RD = NS.RD
+                local swT = (NS.DB().radar or {}).sw
+                local keepHM = type(swT) == "table" and swT.headmana or nil
+                EN.Head(fake)
+                ok(RD.Sw("headmana") == false and not EN.HeadMana(fake) and not e.hm:IsShown(),
+                   "Mana in name header starts OFF: nobody's header changes until it is ticked")
+                RD.SetSw("headmana", true)
+                local keepClass = _G.UnitClass
+                local CLS = { party1 = "PRIEST", party2 = "WARRIOR", party3 = "MAGE" }
+                _G.UnitClass = function(u) local c = CLS[u] or "SHAMAN" return c, c end
+                STATE.power.party1 = 42
+                fake.room = nil
+                ok(EN.HeadMana(fake) and e.hm:IsShown() and e.hm.__value == 42 and e.hm.pct:IsShown()
+                   and e.hm.pct.__formatted and e.hm.pct.__formatted[1] == "%d%%" and e.hm.pct.__formatted[2] == 42,
+                   "on: the header fills with their mana and the % is handed to the client to write", tostring(e.hm.__value))
+                local lvlHM, lvlBox = e.hm:GetFrameLevel(), e.box:GetFrameLevel()
+                ok(lvlHM == lvlBox + 1 and lvlHM < pip:GetFrameLevel() + 5, "the fill sits under the name and the icons (pip + 5)",
+                   tostring(lvlHM) .. " vs pip " .. tostring(pip:GetFrameLevel()))
+                local col = e.hm.__color
+                ok(col and col[1] == EN.HMANA_COL[1] and col[3] == EN.HMANA_COL[3], "a priest's fill is blue")
+                fake.unit = "party3"
+                EN.HeadMana(fake)
+                col = e.hm.__color
+                ok(col and col[1] == EN.HMANA_ALT[1] and col[2] == EN.HMANA_ALT[2], "a mage's fill is violet (not their class blue)")
+                CLS.party3 = nil                                 -- the default: a shaman
+                EN.HeadMana(fake)
+                col = e.hm.__color
+                ok(col and col[1] == EN.HMANA_ALT[1], "a shaman's fill is violet too")
+                fake.unit = "party2"
+                ok(not EN.HeadMana(fake) and not e.hm:IsShown(), "a warrior has no mana: the header stays dark")
+                fake.unit = "party1"
+                STATE.powerSecret = true
+                ok(EN.HeadMana(fake) and getmetatable(e.hm.__value) ~= nil and e.hm.pct:GetText() == "(secret)",
+                   "in a fight the secret percent goes to the bar and the text untouched (nothing reads it)")
+                STATE.powerSecret = false
+                fake.room = { tags = false }
+                ok(EN.HeadMana(fake) and not e.hm.pct:IsShown(), "a box too small for tags: the fill, no %")
+                fake.room = nil
+                pip:SetSize(120, 24)
+                EN.Head(fake)
+                ok(not e.hm:IsShown(), "a short box (no header): no fill")
+                pip:SetSize(120, 44)
+                EN.Head(fake)
+                NS.RD.SetSw("head", false)
+                EN.Head(fake)
+                ok(not EN.HeadMana(fake) and not e.hm:IsShown(), "Name header off: no fill either")
+                NS.RD.SetSw("head", keepH)
+                EN.Head(fake)
+                -- THE EVENTS: heard only while a fill shows, and only for the boxes' own units
+                local keepSp = RD.spokes
+                RD.spokes = { fake }
+                ok(EN.ArmHeadMana(true) == 1 and EN.events.__events.UNIT_POWER_UPDATE and EN.events.__events.UNIT_MAXPOWER,
+                   "armed: the power events are heard for the box that shows a fill")
+                STATE.power.party1 = 17
+                fire(EN.events, "UNIT_POWER_UPDATE", "party1", "MANA")
+                ok(e.hm.__value == 17, "their mana changes: the fill follows", tostring(e.hm.__value))
+                STATE.power.party1 = 5
+                fire(EN.events, "UNIT_POWER_UPDATE", "party1", "ENERGY")
+                fire(EN.events, "UNIT_POWER_UPDATE", "party4", "MANA")
+                ok(e.hm.__value == 17, "another power type, or a unit no box shows: nothing repainted")
+                RD.SetSw("headmana", false)
+                ok(EN.ArmHeadMana(true) == 0 and not EN.events.__events.UNIT_POWER_UPDATE and not e.hm:IsShown(),
+                   "switched off: the fill goes and the events are let go")
+                RD.SetSw("headmana", true)
+                ok(EN.ArmHeadMana(false) == 0 and not EN.events.__events.UNIT_POWER_UPDATE, "out of the deck: nothing heard")
+                RD.spokes = keepSp
+                _G.UnitClass, STATE.power.party1 = keepClass, nil
+                NS.DB().radar.sw.headmana = keepHM
             end
             do  -- THE CLIENT'S BUTTON COMES BARE (Arn's shot, 24 Nov): it draws the aura only into a texture handed to SetIcon
                 local b = CreateFrame("Button")

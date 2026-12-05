@@ -310,6 +310,23 @@ function EN.Box(sp)
     head:SetColorTexture(EN.HEAD_BG[1], EN.HEAD_BG[2], EN.HEAD_BG[3], EN.HEAD_BG[4])
     head:Hide()
     e.head, e.headH = head, 0
+    -- THE HEADER AS A MANA BAR (5 Dec 2026, EN.HeadMana): a fill over the dark strip, under the name and the icons
+    local hm = CreateFrame("StatusBar", nil, box)
+    hm:SetPoint("TOPLEFT", head, "TOPLEFT", 0, 0)
+    hm:SetPoint("BOTTOMRIGHT", head, "BOTTOMRIGHT", 0, 0)
+    hm:SetStatusBarTexture(EN.TEX)
+    hm:SetMinMaxValues(0, 100)
+    hm:SetValue(0)
+    if hm.SetFrameLevel and box.GetFrameLevel then
+        local lvl = box:GetFrameLevel()
+        if type(lvl) == "number" then hm:SetFrameLevel(lvl + 1) end   -- the name and the icons stand at pip + 5
+    end
+    hm.pct = hm:CreateFontString(nil, "OVERLAY")
+    hm.pct:SetFont(EN.HMANA_FONT, EN.HMANA_SIZE, "OUTLINE")
+    hm.pct:SetJustifyH("RIGHT")
+    hm.pct:SetTextColor(EN.HMANA_TEXT[1], EN.HMANA_TEXT[2], EN.HMANA_TEXT[3], EN.HMANA_TEXT[4])
+    hm:Hide()
+    e.hm = hm
     e.box, e.bar, e.inc, e.ghost = box, bar, inc, ghost
     e.cur, e.mask, e.over, e.overTick, e.overHover = cur, mask, over, tick, overHover
     sp.en = e
@@ -348,7 +365,96 @@ function EN.Head(sp)
     e.over:ClearAllPoints()
     e.over:SetPoint("TOPRIGHT", e.bar, "TOPRIGHT", 0, 0)
     if want > 0 then e.head:Show() else e.head:Hide() end
+    EN.HeadMana(sp)
     return want
+end
+
+--[[ THE HEADER AS A MANA BAR (5 Dec 2026, Arn: "why don't we use the header bar for bis healing on the names for the power bar
+  too" - "With a %" - "so it does not conflict with the header lets make it a toggle" - "give it a slightly different tint for
+  shaman and mages because their class color is similar"). Switch `headmana` (LOOK, off until ticked, out of the presets): the
+  name header's dark strip fills left to right with that person's mana, and the % sits at its right end (a box with room for
+  tags only). The game's own percent handed over untouched - UnitPowerPercent(unit, 0, true, ScaleTo100) into SetValue and
+  into SetFormattedText - never read (EllesmereUI's raid frames and ForeverAuras draw a Forever power bar the same way).
+  Mana users only (EN.MANA_CLASSES: a warrior's or rogue's header stays dark); a shaman's or mage's fill in violet
+  (EN.HMANA_ALT), the others blue, so it never melts into their blue health bar. Painted on UNIT_POWER_UPDATE "MANA" /
+  UNIT_MAXPOWER for the boxes' own units only (EN.hmBy, made at layout), heard only while the switch, the header and the
+  deck are on (EN.ArmHeadMana). ]]
+EN.HMANA_COL = { 0.20, 0.45, 1.00, 0.55 }                -- blue, see-through so the name reads over it -- art
+EN.HMANA_ALT = { 0.62, 0.36, 1.00, 0.55 }                -- violet: a shaman's or mage's (their class blue is the bar's) -- art
+EN.HMANA_TINT = { SHAMAN = true, MAGE = true }
+EN.HMANA_FONT, EN.HMANA_SIZE = "Fonts\\ARIALN.TTF", 8
+EN.HMANA_TEXT = { 0.80, 0.90, 1.00, 1 }                  -- the % on the fill -- art
+function EN.HeadManaOn()
+    local RD = NS.RD
+    return RD and RD.Sw and RD.Sw("headmana") and RD.Sw("head") or false
+end
+--- One box's fill and %. Answers true when it shows.
+function EN.HeadMana(sp)
+    local e = sp and sp.en
+    local hm = e and e.hm
+    if not hm then return false end
+    local unit = sp.unit
+    local cls
+    if unit and UnitClass then
+        local ok, _, token = pcall(UnitClass, unit)
+        if ok then cls = plain(token) end
+    end
+    local pet = type(unit) == "string" and unit:find("pet", 1, true)
+    if not (EN.HeadManaOn() and (e.headH or 0) > 0 and unit and not pet and EN.MANA_CLASSES[cls or ""]) then
+        hm:Hide()
+        return false
+    end
+    local c = EN.HMANA_TINT[cls] and EN.HMANA_ALT or EN.HMANA_COL
+    hm:SetStatusBarColor(c[1], c[2], c[3], c[4])
+    local scale = CurveConstants and CurveConstants.ScaleTo100
+    local okP, pct = false, nil
+    if scale and UnitPowerPercent then okP, pct = pcall(UnitPowerPercent, unit, 0, true, scale) end
+    if okP and pct ~= nil then
+        pcall(hm.SetMinMaxValues, hm, 0, 100)
+        pcall(hm.SetValue, hm, pct)
+    else                                                  -- no percent call: the plain pair, handed over the same way
+        local okM, mx = pcall(UnitPowerMax, unit, 0)
+        local okV, v = pcall(UnitPower, unit, 0)
+        if okM and okV then pcall(hm.SetMinMaxValues, hm, 0, mx) pcall(hm.SetValue, hm, v) end
+    end
+    local RD = NS.RD
+    local room = not (RD and RD.BoxHas) or RD.BoxHas(sp, "tags")
+    local t = sp.deckTag
+    local corner = (t and t.group and t.group.IsShown and t.group:IsShown() and RD and RD.CORNER_W) or 0
+    hm.pct:ClearAllPoints()
+    hm.pct:SetPoint("RIGHT", hm, "RIGHT", -2 - corner, 0)
+    if room and okP and pct ~= nil and pcall(hm.pct.SetFormattedText, hm.pct, "%d%%", pct) then
+        hm.pct:Show()
+    else
+        hm.pct:SetText("")
+        hm.pct:Hide()
+    end
+    hm:Show()
+    return true
+end
+--- Out of a fight (the layouts): which box shows whom, and the power events only while a fill can show.
+function EN.ArmHeadMana(con)
+    local by, n = {}, 0
+    local want = con and EN.HeadManaOn()
+    for _, sp in ipairs((NS.RD and NS.RD.spokes) or {}) do
+        if sp.en then
+            if want and EN.HeadMana(sp) and type(sp.unit) == "string" then
+                by[sp.unit] = by[sp.unit] or {}
+                table.insert(by[sp.unit], sp)
+                n = n + 1
+            elseif not want and sp.en.hm then
+                sp.en.hm:Hide()
+            end
+        end
+    end
+    EN.hmBy = by
+    local ev = EN.events
+    if ev and ev.UnregisterEvent then
+        for _, name in ipairs({ "UNIT_POWER_UPDATE", "UNIT_MAXPOWER" }) do
+            if n > 0 then pcall(ev.RegisterEvent, ev, name) else ev:UnregisterEvent(name) end
+        end
+    end
+    return n
 end
 
 --- A box's width, for the ghost to match (the pip is resized by the console's class).
@@ -1257,6 +1363,7 @@ function EN.Layout(con)
         if con then pcall(EN.events.RegisterEvent, EN.events, "UNIT_HEAL_PREDICTION")
         else EN.events:UnregisterEvent("UNIT_HEAL_PREDICTION") end
     end
+    EN.ArmHeadMana(con)                                                 -- the header's mana fill: who, and its events
 end
 
 --[[ THE FUEL STRIP ON TOP (Arn, 12 Nov: "all engineering can get a barebones mana guage on top from the rader its own
@@ -1478,7 +1585,13 @@ pcall(ev.RegisterEvent, ev, "LOSS_OF_CONTROL_ADDED")      -- yours: the loss of 
 pcall(ev.RegisterEvent, ev, "LOSS_OF_CONTROL_UPDATE")
 pcall(ev.RegisterEvent, ev, "UNIT_CONNECTION")            -- logged out / back: OFFLINE across their bar (EN.PaintStatus)
 pcall(ev.RegisterEvent, ev, "PLAYER_FLAGS_CHANGED")       -- AFK on / off
-ev:SetScript("OnEvent", function(_, event, unit)
+ev:SetScript("OnEvent", function(_, event, unit, ptype)
+    if event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXPOWER" then  -- the header's mana fill (EN.ArmHeadMana)
+        if secret(unit) or secret(ptype) or (ptype ~= nil and ptype ~= "MANA") then return end
+        local list = EN.hmBy and EN.hmBy[unit]
+        if list then for _, sp in ipairs(list) do EN.HeadMana(sp) end end
+        return
+    end
     if event == "LOSS_OF_CONTROL_ADDED" or event == "LOSS_OF_CONTROL_UPDATE" then
         if console() then EN.LossPaint() end
         return
