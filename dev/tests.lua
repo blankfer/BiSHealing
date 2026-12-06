@@ -1332,7 +1332,7 @@ end
 -- ready" - and nothing throws, and nothing is created by being asked.
 do
     local A = _G.BiSHealingAPI
-    ok(type(A) == "table" and A.major == 1 and A.version == 4, "BiSHealingAPI is there, major 1 version 4")
+    ok(type(A) == "table" and A.major == 1 and A.version == 5, "BiSHealingAPI is there, major 1 version 5")
     ok(A.Look() == nil and A.RadarEdge() == nil, "version 2's Look and RadarEdge: nil before login too")
     ok(NS.FG and NS.FG.anchor == nil, "(the grid is not started yet, as before PLAYER_LOGIN)")
     local hadDB = _G.BiSHealingDB
@@ -16626,11 +16626,36 @@ do
                     fire(ev, "LOSS_OF_CONTROL_ADDED")
                     fire(ev, "UI_ERROR_MESSAGE", 52, "Can't do that while stunned")
                     ok(said[7] and said[7][1] == "Stunned 3 sec" and said[7][2] == "RAID", "in a raid: to the raid")
-                    now = 175
+                    -- COURTESY (6 Dec 2026, Arn installed Safeguard): it posts every loss of control to the party by default
+                    ok(BiSHealingAPI.SaysLossOfControl() == true, "the API: we say it (switch on, no neighbour)")
+                    local keepLoaded, keepSG, keepPrint = _G.C_AddOns, _G.SAFEGUARD_SETTINGS, NS.Print
+                    local printed = {}
+                    NS.Print = function(m) printed[#printed + 1] = m end
+                    _G.C_AddOns = { IsAddOnLoaded = function(n) return n == "Safeguard" end }
+                    _G.SAFEGUARD_SETTINGS = { Options = { EnableChatMessages = true, EnableChatMessagesLossOfControl = true } }
+                    now = 170
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "Can't do that while stunned")
+                    now = 171
+                    cc:GetScript("OnMouseDown")(cc, "LeftButton")
+                    ok(#said == 7 and #printed == 1 and printed[1]:find("Safeguard already tells your party", 1, true)
+                       and printed[1]:find("You Are Crowd Controlled", 1, true),
+                       "Safeguard says it already: ours steps aside, told to you once with where its switch is", printed[1])
+                    ok(BiSHealingAPI.SaysLossOfControl() == false, "the API answers false while we step aside")
+                    _G.SAFEGUARD_SETTINGS.Options.EnableChatMessagesLossOfControl = false
+                    now = 172
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "Can't do that while stunned")
+                    ok(#said == 8 and said[8][1] == "Stunned 3 sec", "its switch unticked: ours speaks again", said[8] and said[8][1])
+                    _G.SAFEGUARD_SETTINGS.Options.EnableChatMessagesLossOfControl = true
+                    _G.C_AddOns = { IsAddOnLoaded = function() return false end }
+                    ok(EN.NeighbourSays() == nil, "its settings left behind but the addon not loaded: no neighbour")
+                    _G.C_AddOns, _G.SAFEGUARD_SETTINGS, NS.Print = keepLoaded, keepSG, keepPrint
+                    now = 185
                     _G.IsInGroup, _G.IsInRaid = function() return false end, function() return false end
                     data = { displayText = "Feared", locType = "FEAR", timeRemaining = 6 }
                     fire(ev, "LOSS_OF_CONTROL_ADDED")
-                    ok(EN.LossSay("cast", "Can't do that while fleeing") == "Feared 6 sec" and #said == 7, "alone: printed to you, nothing sent")
+                    ok(EN.LossSay("cast", "Can't do that while fleeing") == "Feared 6 sec" and #said == 8, "alone: printed to you, nothing sent")
                     count = 0
                     fire(ev, "LOSS_OF_CONTROL_UPDATE")
                     ok(not ev.__events.UI_ERROR_MESSAGE, "free again: it stops listening to your presses")

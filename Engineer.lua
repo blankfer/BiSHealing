@@ -745,6 +745,32 @@ function EN.HeldWord(msg)
     if w == EN.LOCKOUT and EN.kickedGen ~= (EN.lossGen or 0) then return nil end   -- just a cooldown
     return w
 end
+--[[ COURTESY (6 Dec 2026, Arn installed Safeguard; standing order 26 Oct: "be the first to do courtesy checks"). Safeguard
+  posts "[Safeguard] I am stunned." to the party on every loss of control by default. While a neighbour here already says
+  it, our line steps aside - said ONCE to you, with where their switch is (untick it there and ours speaks again). ]]
+EN.NEIGHBOURS = {
+    { folder = "Safeguard", says = function()                   -- seen installed 6 Dec 2026 (Safeguard 1.3.1, Forever toc)
+        local s = _G.SAFEGUARD_SETTINGS
+        local o = type(s) == "table" and s.Options
+        return type(o) == "table" and o.EnableChatMessages ~= false and o.EnableChatMessagesLossOfControl ~= false
+      end, where = "Safeguard's options, chat messages: \"You Are Crowd Controlled\"" },
+}
+--- The neighbour that already tells your party you are held, or nil.
+function EN.NeighbourSays()
+    local loaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+    if not loaded then return nil end
+    for _, nb in ipairs(EN.NEIGHBOURS) do
+        local okL, on = pcall(loaded, nb.folder)
+        if okL and on and nb.says() then return nb end
+    end
+    return nil
+end
+--- Would our line speak now (the switch on, no neighbour saying it)? For BiSHealingAPI.SaysLossOfControl.
+function EN.SaysLoss()
+    local RD = NS.RD
+    return (RD and RD.Sw and RD.Sw("ccsay") and not EN.NeighbourSays()) and true or false
+end
+
 --- A loss of control came (LOSS_OF_CONTROL_ADDED): a new one, and a school lockout if your cast was just cut short.
 function EN.LossAdded()
     EN.lossGen = (EN.lossGen or 0) + 1
@@ -791,6 +817,15 @@ end
 function EN.LossSay(why, msg)
     local RD = NS.RD
     if not (RD and RD.Sw and RD.Sw("ccsay")) then return nil end
+    local nb = EN.NeighbourSays()
+    if nb then                                            -- they say it already: step aside, tell you once
+        if not EN.toldNeighbour and NS.Print then
+            EN.toldNeighbour = true
+            NS.Print(nb.folder .. " already tells your party when you are held, so \"Say when I'm locked out\" stays quiet."
+                .. " To use ours instead, untick " .. nb.where .. ".")
+        end
+        return nil
+    end
     local LC = C_LossOfControl
     local ok, data = false, nil
     if LC and LC.GetActiveLossOfControlData then ok, data = pcall(LC.GetActiveLossOfControlData, 1) end
