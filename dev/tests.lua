@@ -15527,6 +15527,25 @@ do
         ok(not RD.pending and tankSp.deckTag.text.__text == "RAGEFANG", "the fight over: laid out again, back to RAGEFANG")
         STATE.inCombat, RD.Active = keepCombat, keepActive
     end
+    do  -- THE WORDS STAY READABLE (5 Dec 2026, Arn's shot at the smallest size: "can we still make it legible")
+        local rdb = NS.DB().radar
+        local keepScale = rdb.scale
+        rdb.scale = 1
+        RD.DeckTag(tankSp, 100)
+        ok(RD.TextBoost() == 1 and tankSp.deckTag.text.__size == RD.DECK_TAG.size, "full size: the name at its own size")
+        rdb.scale = 0.8
+        ok(RD.TextBoost() == 1, "down to 80%: nothing grows")
+        rdb.scale = 0.5
+        RD.DeckTag(tankSp, 100)
+        local want = math.floor(RD.DECK_TAG.size * 1.6 + 0.5)
+        ok(math.abs(RD.TextBoost() - 1.6) < 1e-9 and tankSp.deckTag.text.__size == want,
+           "at the 50% floor the name grows back x1.6, so on screen it stays at 80% of its size", tankSp.deckTag.text.__size)
+        ok(tankSp.deckTag.text.__text == "RAGEFANG", "still the name")
+        rdb.scale = 1
+        RD.DeckTag(tankSp, 100)
+        ok(tankSp.deckTag.text.__size == RD.DECK_TAG.size, "back to full size: back to its own size")
+        rdb.scale = keepScale
+    end
     local meSp
     for _, sp in ipairs(RD.spokes) do if sp.unit == "player" then meSp = sp end end
     ok(meSp and meSp.deckTag and meSp.deckTag.text.__w == meSp.deckPlate.__w - 6,
@@ -18816,6 +18835,20 @@ do
                 ok(not EN.HeadMana(fake) and not e.hm:IsShown(), "Name header off: no fill either")
                 NS.RD.SetSw("head", keepH)
                 EN.Head(fake)
+                -- THE SMALLEST SIZES (5 Dec 2026, "can we still make it legible"): the header and its % grow with the words
+                local rdb = NS.DB().radar
+                local keepScale = rdb.scale
+                rdb.scale = 0.5
+                ok(EN.HeadH() == 21 and EN.Head(fake) == 21 and e.head.__h == 21 and e.bar.points[1][5] == -21,
+                   "at the 50% floor the header grows to 21 px and the bar starts under it", tostring(e.head.__h))
+                ok(e.hm.pct.__size == math.floor(EN.HMANA_SIZE * 21 / EN.HEAD_H + 0.5) and DC.Px(fake) == 19,
+                   "the % and the debuff icons grow with it", tostring(e.hm.pct.__size))
+                pip:SetSize(120, 38)
+                ok(EN.Head(fake) == 0, "a box with no room for the bigger header under it: no header (the bar keeps its room)")
+                pip:SetSize(120, 44)
+                rdb.scale = keepScale
+                ok(EN.Head(fake) == EN.HEAD_H and e.head.__h == EN.HEAD_H and e.hm.pct.__size == EN.HMANA_SIZE,
+                   "full size again: the header and the % at their own size")
                 -- THE EVENTS: heard only while a fill shows, and only for the boxes' own units
                 local keepSp = RD.spokes
                 RD.spokes = { fake }

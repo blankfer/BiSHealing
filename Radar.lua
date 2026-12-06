@@ -1335,6 +1335,14 @@ end
 --- can make it so only the scale work on the rader and nothing else"): the radar's own scale, the same one the corner
 --- grip sets, the top-left corner held. Out of a fight only (a secure frame). Answers the scale it has.
 function RD.Scale() return math.max(RD.SCALE_MIN, math.min(RD.SCALE_MAX, tonumber(db().scale) or 1)) end
+--[[ THE WORDS STAY READABLE (5 Dec 2026, Arn's shot at the smallest size: "can we still make it legible"). Under
+  RD.TEXT_FLOOR the box names, the group tag, the name header and its % grow back by RD.TextBoost() in the frame's own
+  pixels, so on screen they never shrink below RD.TEXT_FLOOR of their size (at the 50% floor: x1.6). Read at layout
+  (RD.Arm, out of a fight), which the grip's release and the options' size row now run. ]]
+RD.TEXT_FLOOR = 0.8
+function RD.TextBoost()
+    return math.max(1, RD.TEXT_FLOOR / RD.Scale())
+end
 function RD.SetScale(v)
     local f = RD.frame
     local s = math.floor(math.max(RD.SCALE_MIN, math.min(RD.SCALE_MAX, tonumber(v) or 1)) * 100 + 0.5) / 100
@@ -1352,6 +1360,7 @@ function RD.SetScale(v)
         else
             f:SetScale(s)
         end
+        if RD.Active and RD.Active() then RD.Arm() end      -- the words' size follows the scale (RD.TextBoost)
     end
     return s
 end
@@ -1440,6 +1449,7 @@ function RD.EndGrip()
         if ok and type(p) == "string" and type(x) == "number" and type(y) == "number" then
             db().pos = { p, type(rp) == "string" and rp or p, x, y }
         end
+        if RD.Active and RD.Active() then RD.Arm() end      -- the words' size follows the scale (RD.TextBoost)
     end
     return true
 end
@@ -2868,21 +2878,27 @@ function RD.DeckTag(sp, w, room, group, paw)
         t = CreateFrame("Frame", nil, plate)          -- on the plate: the whole box, not the middle alone (takes no click)
         t:SetAllPoints(plate)
         t.text = t:CreateFontString(nil, "OVERLAY")
-        t.text:SetFont(RD.DECK_TAG.font, RD.DECK_TAG.size, "OUTLINE")
-        t.text:SetPoint("TOPLEFT", t, "TOPLEFT", RD.DECK_TAG.x, RD.DECK_TAG.y)   -- clear of the edge (Arn's shot, 16 Nov)
         t.text:SetJustifyH("LEFT")
         local c = RD.DECK_TAG.col
         t.text:SetTextColor(c[1], c[2], c[3], c[4])
         sp.deckTag = t
     end
     t:SetFrameLevel(sp.heal:GetFrameLevel() + 5)            -- over the bar and the icons (they sit below its line)
+    local boost = RD.TextBoost()                            -- the smallest sizes: the name grows back (RD.TEXT_FLOOR)
+    if t.boost ~= boost then
+        t.boost = boost
+        t.text:SetFont(RD.DECK_TAG.font, math.floor(RD.DECK_TAG.size * boost + 0.5), "OUTLINE")
+        t.text:ClearAllPoints()
+        t.text:SetPoint("TOPLEFT", t, "TOPLEFT", RD.DECK_TAG.x, math.floor(RD.DECK_TAG.y * boost + 0.5))   -- clear of the edge (Arn's shot, 16 Nov)
+        if t.group then t.group:SetFont(RD.DECK_TAG.font, math.floor(RD.GTAG.size * boost + 0.5), "OUTLINE") end
+    end
     local corner = (group or paw) and RD.CORNER_W or 0
     if w then t.text:SetWidth(math.max(8, w - 6 - corner)) end
     t.text:SetText(RD.DeckName(sp))
     -- THE GROUP TAG (21 Nov 2026, sheet 6 B): "G2" in the box's top-right corner, its own switch (RD.Sw("gtag")), a raid only
     if group and not t.group then
         t.group = t:CreateFontString(nil, "OVERLAY")
-        t.group:SetFont(RD.DECK_TAG.font, RD.GTAG.size, "OUTLINE")
+        t.group:SetFont(RD.DECK_TAG.font, math.floor(RD.GTAG.size * boost + 0.5), "OUTLINE")
         t.group:SetPoint("TOPRIGHT", t, "TOPRIGHT", -2, RD.DECK_TAG.y)
         t.group:SetJustifyH("RIGHT")
         t.group:SetWidth(RD.CORNER_W - 1)

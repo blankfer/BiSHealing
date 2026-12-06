@@ -349,19 +349,32 @@ end
   takes the heal click - nothing new is clickable. ]]
 EN.HEAD_H, EN.HEAD_MIN = 13, 30
 EN.HEAD_BG = { 0.02, 0.025, 0.035, 0.94 }
+--- The header's height now: EN.HEAD_H, grown with the words at the smallest sizes (RD.TextBoost, 5 Dec 2026).
+function EN.HeadH()
+    local RD = NS.RD
+    local k = (RD and RD.TextBoost and RD.TextBoost()) or 1
+    return math.floor(EN.HEAD_H * k + 0.5)
+end
 function EN.HeadOn(sp)
     local b = sp and sp.heal
     local h = b and b.GetHeight and b:GetHeight()
     local RD = NS.RD
-    return type(h) == "number" and h - 2 >= EN.HEAD_MIN and not (RD and RD.Sw and not RD.Sw("head")) or false
+    local need = EN.HeadH() + (EN.HEAD_MIN - EN.HEAD_H)       -- the bar under it keeps the same room
+    return type(h) == "number" and h - 2 >= need and not (RD and RD.Sw and not RD.Sw("head")) or false
 end
 --- Lays the header out on a box (out of a fight or in - the box and its bars are plain frames). Answers its height.
 function EN.Head(sp)
     local e = sp and sp.en
     if not (e and e.bar and e.head) then return 0 end
-    local want = EN.HeadOn(sp) and EN.HEAD_H or 0
+    local want = EN.HeadOn(sp) and EN.HeadH() or 0
     if e.headH == want and e.headLaid then return want end
     e.headH, e.headLaid = want, true
+    if want > 0 then
+        e.head:SetHeight(want)
+        if e.hm then                                      -- the % grows with the header
+            e.hm.pct:SetFont(EN.HMANA_FONT, math.floor(EN.HMANA_SIZE * want / EN.HEAD_H + 0.5), "OUTLINE")
+        end
+    end
     e.bar:ClearAllPoints()
     e.bar:SetPoint("TOPLEFT", e.box, "TOPLEFT", 0, -want)
     e.bar:SetPoint("BOTTOMRIGHT", e.box, "BOTTOMRIGHT", 0, 0)
