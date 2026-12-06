@@ -1335,6 +1335,14 @@ end
 --- can make it so only the scale work on the rader and nothing else"): the radar's own scale, the same one the corner
 --- grip sets, the top-left corner held. Out of a fight only (a secure frame). Answers the scale it has.
 function RD.Scale() return math.max(RD.SCALE_MIN, math.min(RD.SCALE_MAX, tonumber(db().scale) or 1)) end
+--[[ THE WORDS STAY READABLE (5 Dec 2026, Arn's shot at the smallest size: "can we still make it legible"). Under
+  RD.TEXT_FLOOR the box names, the group tag, the name header and its % grow back by RD.TextBoost() in the frame's own
+  pixels, so on screen they never shrink below RD.TEXT_FLOOR of their size (at the 50% floor: x1.6). Read at layout
+  (RD.Arm, out of a fight), which the grip's release and the options' size row now run. ]]
+RD.TEXT_FLOOR = 0.8
+function RD.TextBoost()
+    return math.max(1, RD.TEXT_FLOOR / RD.Scale())
+end
 function RD.SetScale(v)
     local f = RD.frame
     local s = math.floor(math.max(RD.SCALE_MIN, math.min(RD.SCALE_MAX, tonumber(v) or 1)) * 100 + 0.5) / 100
@@ -1352,6 +1360,7 @@ function RD.SetScale(v)
         else
             f:SetScale(s)
         end
+        if RD.Active and RD.Active() then RD.Arm() end      -- the words' size follows the scale (RD.TextBoost)
     end
     return s
 end
@@ -1440,6 +1449,7 @@ function RD.EndGrip()
         if ok and type(p) == "string" and type(x) == "number" and type(y) == "number" then
             db().pos = { p, type(rp) == "string" and rp or p, x, y }
         end
+        if RD.Active and RD.Active() then RD.Arm() end      -- the words' size follows the scale (RD.TextBoost)
     end
     return true
 end
@@ -1780,7 +1790,10 @@ RD.SW = {
     { key = "smartlit", group = "LOOK",    name = "Smart lit",                layout = true,
       tip = "On: a tool's icon stays dim until you need it, then bright. Off (always lit): every icon shown in full all the time - the red and amber outlines still say what needs a click now." },
     { key = "head",   group = "LOOK",      name = "Name header",              tip = "The name and the buff / debuff icons in a dark strip at the top of each box, off the health bar (a short raid box keeps its whole height for the bar)." },
-    { key = "bb",     group = "LOOK",      name = "Black box",                tip = "The red light and the keypad under the window." },
+    -- 5 Dec 2026 (Arn: "lets make it a toggle, do you want to use the header as a mana bar on or off"): Engineer.lua EN.HeadMana
+    { key = "headmana", group = "LOOK",    name = "Mana in name header",      off = true,
+      tip = "The name header fills with that person's mana, with the % at its right end. A shaman's or mage's in violet so it stands apart from their blue health bar; a warrior's rage in red, a rogue's energy in orange, a druid's by form (bear rage red, cat energy yellow, else mana). Needs Name header on." },
+    { key = "bb",     group = "LOOK",      name = "Black box",               tip = "The red light and the keypad under the window." },
     -- RAID GROUPS (21 Nov 2026, BiS Cues sheet 6, Arn picked B + its own switch). OFF until switched on (`off`, see RD.Sw),
     -- and left alone by the presets and RESET's "everything on" - they change where boxes stand, not what a box shows.
     -- The sort switch (one setting that cycles) has its own row under these (RD.SORTS).
@@ -1794,7 +1807,10 @@ RD.SW = {
     { key = "cast",   group = "THE FIGHT", name = "Mini cast bars",           tip = "A red line under whoever a caster targets; grey when you cannot kick it." },
     { key = "alerts", group = "THE FIGHT", name = "LOS / RANGE / OVER boxes", tip = "Three boxes on top for a failed heal or a big overheal. Off: the word shows on the box itself." },
     { key = "cc",     group = "THE FIGHT", name = "Loss of control box",      tip = "A fourth box on top: how long you are stunned, silenced, feared or locked out of a school, counting down." },
-    { key = "fuel",   group = "MANA",      name = "Mana vs boss",             tip = "Above the window: your mana against the boss's health - the boss's red past your mana means you run dry first; the hot band = drink soon at this pace; the small % at the end is your regen." },
+    -- 5 Dec 2026 (Arn: "a smart announcement only says it once per trigger"): Engineer.lua EN.LossSay
+    { key = "ccsay",  group = "THE FIGHT", name = "Say when I'm locked out",  off = true,
+      tip = "When you try to cast while stunned, silenced, feared or locked out of a school, your party (or raid) is told once: \"Silenced 8 sec\". Once per stun - never spam. Click the loss of control box to say it again. Alone it only prints to you." },
+    { key = "fuel",   group = "MANA",     name = "Mana vs boss",             tip = "Above the window: your mana against the boss's health - the boss's red past your mana means you run dry first; the hot band = drink soon at this pace; the small % at the end is your regen." },
     { key = "tools",  group = "MANA",      name = "Tools row",                tip = "Mana Tide, potion, Mana Spring, drink, rations, Grounding." },
     { key = "mana",   group = "MANA",      name = "Party mana",               tip = "In the Mana vs boss strip: a bar per mana user in your group, shown once they drop under half - and Mana Tide lights up when all of them have." },
     { key = "totems", group = "SHAMAN",    name = "Totem buttons",            tip = "CALL, BRING, RECALL." },
@@ -2862,21 +2878,27 @@ function RD.DeckTag(sp, w, room, group, paw)
         t = CreateFrame("Frame", nil, plate)          -- on the plate: the whole box, not the middle alone (takes no click)
         t:SetAllPoints(plate)
         t.text = t:CreateFontString(nil, "OVERLAY")
-        t.text:SetFont(RD.DECK_TAG.font, RD.DECK_TAG.size, "OUTLINE")
-        t.text:SetPoint("TOPLEFT", t, "TOPLEFT", RD.DECK_TAG.x, RD.DECK_TAG.y)   -- clear of the edge (Arn's shot, 16 Nov)
         t.text:SetJustifyH("LEFT")
         local c = RD.DECK_TAG.col
         t.text:SetTextColor(c[1], c[2], c[3], c[4])
         sp.deckTag = t
     end
     t:SetFrameLevel(sp.heal:GetFrameLevel() + 5)            -- over the bar and the icons (they sit below its line)
+    local boost = RD.TextBoost()                            -- the smallest sizes: the name grows back (RD.TEXT_FLOOR)
+    if t.boost ~= boost then
+        t.boost = boost
+        t.text:SetFont(RD.DECK_TAG.font, math.floor(RD.DECK_TAG.size * boost + 0.5), "OUTLINE")
+        t.text:ClearAllPoints()
+        t.text:SetPoint("TOPLEFT", t, "TOPLEFT", RD.DECK_TAG.x, math.floor(RD.DECK_TAG.y * boost + 0.5))   -- clear of the edge (Arn's shot, 16 Nov)
+        if t.group then t.group:SetFont(RD.DECK_TAG.font, math.floor(RD.GTAG.size * boost + 0.5), "OUTLINE") end
+    end
     local corner = (group or paw) and RD.CORNER_W or 0
     if w then t.text:SetWidth(math.max(8, w - 6 - corner)) end
     t.text:SetText(RD.DeckName(sp))
     -- THE GROUP TAG (21 Nov 2026, sheet 6 B): "G2" in the box's top-right corner, its own switch (RD.Sw("gtag")), a raid only
     if group and not t.group then
         t.group = t:CreateFontString(nil, "OVERLAY")
-        t.group:SetFont(RD.DECK_TAG.font, RD.GTAG.size, "OUTLINE")
+        t.group:SetFont(RD.DECK_TAG.font, math.floor(RD.GTAG.size * boost + 0.5), "OUTLINE")
         t.group:SetPoint("TOPRIGHT", t, "TOPRIGHT", -2, RD.DECK_TAG.y)
         t.group:SetJustifyH("RIGHT")
         t.group:SetWidth(RD.CORNER_W - 1)

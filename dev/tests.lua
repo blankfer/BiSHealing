@@ -1011,6 +1011,7 @@ STATE.powerSecret = false
 _G.CurveConstants = { ScaleTo100 = "scale100" }
 _G.UnitPowerPercent = function(unit, powerType, _, scale)
     if STATE.powerNoCall then error("no such call on this client", 2) end
+    STATE.powerAsked = powerType                     -- which power was asked (the name header: mana / rage / energy)
     if STATE.powerSecret then return secret() end
     return (STATE.power and STATE.power[unit]) or 100
 end
@@ -15526,6 +15527,25 @@ do
         ok(not RD.pending and tankSp.deckTag.text.__text == "RAGEFANG", "the fight over: laid out again, back to RAGEFANG")
         STATE.inCombat, RD.Active = keepCombat, keepActive
     end
+    do  -- THE WORDS STAY READABLE (5 Dec 2026, Arn's shot at the smallest size: "can we still make it legible")
+        local rdb = NS.DB().radar
+        local keepScale = rdb.scale
+        rdb.scale = 1
+        RD.DeckTag(tankSp, 100)
+        ok(RD.TextBoost() == 1 and tankSp.deckTag.text.__size == RD.DECK_TAG.size, "full size: the name at its own size")
+        rdb.scale = 0.8
+        ok(RD.TextBoost() == 1, "down to 80%: nothing grows")
+        rdb.scale = 0.5
+        RD.DeckTag(tankSp, 100)
+        local want = math.floor(RD.DECK_TAG.size * 1.6 + 0.5)
+        ok(math.abs(RD.TextBoost() - 1.6) < 1e-9 and tankSp.deckTag.text.__size == want,
+           "at the 50% floor the name grows back x1.6, so on screen it stays at 80% of its size", tankSp.deckTag.text.__size)
+        ok(tankSp.deckTag.text.__text == "RAGEFANG", "still the name")
+        rdb.scale = 1
+        RD.DeckTag(tankSp, 100)
+        ok(tankSp.deckTag.text.__size == RD.DECK_TAG.size, "back to full size: back to its own size")
+        rdb.scale = keepScale
+    end
     local meSp
     for _, sp in ipairs(RD.spokes) do if sp.unit == "player" then meSp = sp end end
     ok(meSp and meSp.deckTag and meSp.deckTag.text.__w == meSp.deckPlate.__w - 6,
@@ -16508,6 +16528,73 @@ do
                 RD.SetSw("cc", false)
                 ok(not cc:IsShown(), "switched off: no fourth box")
                 RD.SetSw("cc", true)
+                -- SAY IT ONCE (5 Dec 2026, Arn: "a smart announcement only says it once per trigger ... i try and cast itll say
+                -- locked or silenced 8 sec" - "or if i click the loss of control box")
+                do
+                    local said = {}
+                    local keepSCM, keepIG, keepIR, keepT = _G.SendChatMessage, _G.IsInGroup, _G.IsInRaid, _G.GetTime
+                    _G.SendChatMessage = function(msg, chan) said[#said + 1] = { msg, chan } end
+                    _G.IsInGroup, _G.IsInRaid = function() return true end, function() return false end
+                    local now = 100
+                    _G.GetTime = function() return now end
+                    local data = { displayText = "Silenced", locType = "SILENCE", timeRemaining = 7.2 }
+                    local count = 1
+                    _G.C_LossOfControl = { GetActiveLossOfControlData = function() return data end,
+                                           GetActiveLossOfControlDataCount = function() return count end }
+                    local ev = EN.events
+                    local swT = NS.DB().radar.sw or {}
+                    local keepSay = swT.ccsay
+                    ok(RD.Sw("ccsay") == false, "Say when I'm locked out starts OFF")
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    ok(not ev.__events.UI_ERROR_MESSAGE and EN.LossSay("cast") == nil and #said == 0,
+                       "off: nothing listens for your presses, nothing is said")
+                    RD.SetSw("ccsay", true)
+                    ok(cc:IsMouseEnabled(), "on: the box takes a click")
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    ok(ev.__events.UI_ERROR_MESSAGE and #said == 0, "silenced: nothing said yet - it listens for your next press")
+                    fire(ev, "UI_ERROR_MESSAGE", 51, "Can't do that while silenced")
+                    ok(#said == 1 and said[1][1] == "Silenced 8 sec" and said[1][2] == "PARTY",
+                       "you press a spell: \"Silenced 8 sec\" to the party", said[1] and said[1][1])
+                    fire(ev, "UI_ERROR_MESSAGE", 51, "Can't do that while silenced")
+                    fire(ev, "UI_ERROR_MESSAGE", 51, "Can't do that while silenced")
+                    ok(#said == 1, "pressing again: never said twice for one silence (no spam)")
+                    cc:GetScript("OnMouseDown")(cc, "LeftButton")
+                    ok(#said == 1, "a click right after: not within 2 s")
+                    now = 103
+                    data.timeRemaining = 4.1
+                    cc:GetScript("OnMouseDown")(cc, "LeftButton")
+                    ok(#said == 2 and said[2][1] == "Silenced 5 sec", "a click on the box: said again, the time left now", said[2] and said[2][1])
+                    data = { displayText = "Interrupted", locType = "SCHOOL_INTERRUPT", lockoutSchool = 8, startTime = 100, duration = 8 }
+                    now = 104
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "Not now")
+                    ok(#said == 3 and said[3][1] == "Locked out of Nature 4 sec", "a new one (a school lockout): said once, the school named",
+                       said[3] and said[3][1])
+                    data = { displayText = "Rooted", locType = "ROOT", timeRemaining = 3 }
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "x")
+                    ok(#said == 3, "rooted: your heals still go out - nothing said")
+                    data = { displayText = secretString(), locType = secret(), timeRemaining = secret() }
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "x")
+                    ok(#said == 4 and said[4][1] == "Locked out", "everything hidden: a plain word, nothing hidden put in chat", said[4] and said[4][1])
+                    _G.IsInRaid = function() return true end
+                    data = { displayText = "Stunned", locType = "STUN", timeRemaining = 2.5 }
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "x")
+                    ok(said[5] and said[5][1] == "Stunned 3 sec" and said[5][2] == "RAID", "in a raid: to the raid")
+                    _G.IsInGroup, _G.IsInRaid = function() return false end, function() return false end
+                    data = { displayText = "Feared", locType = "FEAR", timeRemaining = 6 }
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    ok(EN.LossSay("cast") == "Feared 6 sec" and #said == 5, "alone: printed to you, nothing sent")
+                    count = 0
+                    fire(ev, "LOSS_OF_CONTROL_UPDATE")
+                    ok(not ev.__events.UI_ERROR_MESSAGE, "free again: it stops listening to your presses")
+                    RD.SetSw("ccsay", false)
+                    ok(not cc:IsMouseEnabled(), "switched off: the box takes no click")
+                    NS.DB().radar.sw.ccsay = keepSay
+                    _G.SendChatMessage, _G.IsInGroup, _G.IsInRaid, _G.GetTime = keepSCM, keepIG, keepIR, keepT
+                end
                 _G.C_LossOfControl = keepLC
             end
             -- THE MANA TIDE PING (Arn: "every time i drop it" - "a ping can be a ping")
@@ -18677,6 +18764,128 @@ do
                 ok(EN.Head(fake) == 0 and not e.head:IsShown(), "the Name header switch off: no header")
                 NS.RD.SetSw("head", keepH)
                 ok(DC.Bar(fake) == e.bar, "the words sit on the bar under the header")
+                -- THE HEADER AS A MANA BAR (5 Dec 2026, Arn: "use the header bar ... for the power bar too" - "With a %" -
+                -- "make it a toggle" - "a slightly different tint for shaman and mages")
+                local RD = NS.RD
+                local swT = (NS.DB().radar or {}).sw
+                local keepHM = type(swT) == "table" and swT.headmana or nil
+                EN.Head(fake)
+                ok(RD.Sw("headmana") == false and not EN.HeadMana(fake) and not e.hm:IsShown(),
+                   "Mana in name header starts OFF: nobody's header changes until it is ticked")
+                RD.SetSw("headmana", true)
+                local keepClass = _G.UnitClass
+                local CLS = { party1 = "PRIEST", party2 = "WARRIOR", party3 = "MAGE" }
+                _G.UnitClass = function(u) local c = CLS[u] or "SHAMAN" return c, c end
+                STATE.power.party1 = 42
+                fake.room = nil
+                ok(EN.HeadMana(fake) and e.hm:IsShown() and e.hm.__value == 42 and e.hm.pct:IsShown()
+                   and e.hm.pct.__formatted and e.hm.pct.__formatted[1] == "%d%%" and e.hm.pct.__formatted[2] == 42,
+                   "on: the header fills with their mana and the % is handed to the client to write", tostring(e.hm.__value))
+                local lvlHM, lvlBox = e.hm:GetFrameLevel(), e.box:GetFrameLevel()
+                ok(lvlHM == lvlBox + 1 and lvlHM < pip:GetFrameLevel() + 5, "the fill sits under the name and the icons (pip + 5)",
+                   tostring(lvlHM) .. " vs pip " .. tostring(pip:GetFrameLevel()))
+                local col = e.hm.__color
+                ok(col and col[1] == EN.HMANA_COL[1] and col[3] == EN.HMANA_COL[3], "a priest's fill is blue")
+                fake.unit = "party3"
+                EN.HeadMana(fake)
+                col = e.hm.__color
+                ok(col and col[1] == EN.HMANA_ALT[1] and col[2] == EN.HMANA_ALT[2], "a mage's fill is violet (not their class blue)")
+                CLS.party3 = nil                                 -- the default: a shaman
+                EN.HeadMana(fake)
+                col = e.hm.__color
+                ok(col and col[1] == EN.HMANA_ALT[1], "a shaman's fill is violet too")
+                -- RAGE AND ENERGY (Arn: "yellow rogue red warrior?" - "druid special because they have all 3")
+                fake.unit = "party2"
+                ok(EN.HeadMana(fake) and e.hm:IsShown() and STATE.powerAsked == 1 and e.hm.__color[1] == EN.HRAGE_COL[1]
+                   and e.hm.__color[2] == EN.HRAGE_COL[2], "a warrior's header fills with rage, in red", tostring(STATE.powerAsked))
+                CLS.party2 = "ROGUE"
+                ok(EN.HeadMana(fake) and STATE.powerAsked == 3 and e.hm.__color[2] == EN.HENERGY_ALT[2]
+                   and e.hm.__color[3] == EN.HENERGY_ALT[3], "a rogue's with energy, in orange (their bar is yellow)", tostring(STATE.powerAsked))
+                CLS.party2 = "DRUID"
+                local keepPT = _G.UnitPowerType
+                local FORM = 0
+                _G.UnitPowerType = function() return FORM end
+                ok(EN.HeadMana(fake) and STATE.powerAsked == 0 and e.hm.__color[3] == EN.HMANA_COL[3],
+                   "a druid out of form: mana, blue")
+                FORM = 1
+                ok(EN.HeadMana(fake) and STATE.powerAsked == 1 and e.hm.__color[1] == EN.HRAGE_COL[1], "a bear: rage, red")
+                FORM = 3
+                ok(EN.HeadMana(fake) and STATE.powerAsked == 3 and e.hm.__color[2] == EN.HENERGY_COL[2], "a cat: energy, yellow (their bar is orange)")
+                FORM = secret()
+                ok(EN.HeadMana(fake) and STATE.powerAsked == 0, "the client will not say which: mana (nothing reads a secret)")
+                FORM = 1
+                CLS.party2 = "DEATHKNIGHT"
+                ok(not EN.HeadMana(fake) and not e.hm:IsShown(), "a class we do not fill: the header stays dark")
+                CLS.party2 = "WARRIOR"
+                fake.unit = "party1"
+                STATE.powerSecret = true
+                ok(EN.HeadMana(fake) and getmetatable(e.hm.__value) ~= nil and e.hm.pct:GetText() == "(secret)",
+                   "in a fight the secret percent goes to the bar and the text untouched (nothing reads it)")
+                STATE.powerSecret = false
+                fake.room = { tags = false }
+                ok(EN.HeadMana(fake) and not e.hm.pct:IsShown(), "a box too small for tags: the fill, no %")
+                fake.room = nil
+                pip:SetSize(120, 24)
+                EN.Head(fake)
+                ok(not e.hm:IsShown(), "a short box (no header): no fill")
+                pip:SetSize(120, 44)
+                EN.Head(fake)
+                NS.RD.SetSw("head", false)
+                EN.Head(fake)
+                ok(not EN.HeadMana(fake) and not e.hm:IsShown(), "Name header off: no fill either")
+                NS.RD.SetSw("head", keepH)
+                EN.Head(fake)
+                -- THE SMALLEST SIZES (5 Dec 2026, "can we still make it legible"): the header and its % grow with the words
+                local rdb = NS.DB().radar
+                local keepScale = rdb.scale
+                rdb.scale = 0.5
+                ok(EN.HeadH() == 21 and EN.Head(fake) == 21 and e.head.__h == 21 and e.bar.points[1][5] == -21,
+                   "at the 50% floor the header grows to 21 px and the bar starts under it", tostring(e.head.__h))
+                ok(e.hm.pct.__size == math.floor(EN.HMANA_SIZE * 21 / EN.HEAD_H + 0.5) and DC.Px(fake) == 19,
+                   "the % and the debuff icons grow with it", tostring(e.hm.pct.__size))
+                pip:SetSize(120, 38)
+                ok(EN.Head(fake) == 0, "a box with no room for the bigger header under it: no header (the bar keeps its room)")
+                pip:SetSize(120, 44)
+                rdb.scale = keepScale
+                ok(EN.Head(fake) == EN.HEAD_H and e.head.__h == EN.HEAD_H and e.hm.pct.__size == EN.HMANA_SIZE,
+                   "full size again: the header and the % at their own size")
+                -- THE EVENTS: heard only while a fill shows, and only for the boxes' own units
+                local keepSp = RD.spokes
+                RD.spokes = { fake }
+                ok(EN.ArmHeadMana(true) == 1 and EN.events.__events.UNIT_POWER_UPDATE and EN.events.__events.UNIT_MAXPOWER,
+                   "armed: the power events are heard for the box that shows a fill")
+                STATE.power.party1 = 17
+                fire(EN.events, "UNIT_POWER_UPDATE", "party1", "MANA")
+                ok(e.hm.__value == 17, "their mana changes: the fill follows", tostring(e.hm.__value))
+                STATE.power.party1 = 5
+                fire(EN.events, "UNIT_POWER_UPDATE", "party1", "ENERGY")
+                fire(EN.events, "UNIT_POWER_UPDATE", "party4", "MANA")
+                ok(e.hm.__value == 17, "another power type, or a unit no box shows: nothing repainted")
+                CLS.party1, FORM = "DRUID", 0
+                EN.ArmHeadMana(true)
+                ok(EN.events.__events.UNIT_DISPLAYPOWER and fake.hmPower == "MANA", "a druid's box listens for a shapeshift too")
+                local before = e.hm.__value
+                FORM, STATE.power.party1 = 3, 60
+                fire(EN.events, "UNIT_POWER_UPDATE", "party1", "ENERGY")
+                ok(e.hm.__value == before, "still in caster form: an energy tick does not repaint the mana fill")
+                fire(EN.events, "UNIT_DISPLAYPOWER", "party1")
+                ok(e.hm.__value == 60 and fake.hmPower == "ENERGY" and e.hm.__color[2] == EN.HENERGY_COL[2],
+                   "into cat: the fill turns to energy, yellow", tostring(e.hm.__value))
+                STATE.power.party1 = 80
+                fire(EN.events, "UNIT_POWER_UPDATE", "party1", "ENERGY")
+                ok(e.hm.__value == 80, "and follows the energy from then on")
+                fire(EN.events, "UNIT_POWER_UPDATE", "party1", "COMBO_POINTS")
+                CLS.party1 = "PRIEST"
+                EN.ArmHeadMana(true)
+                RD.SetSw("headmana", false)
+                ok(EN.ArmHeadMana(true) == 0 and not EN.events.__events.UNIT_POWER_UPDATE and not e.hm:IsShown(),
+                   "switched off: the fill goes and the events are let go")
+                RD.SetSw("headmana", true)
+                ok(EN.ArmHeadMana(false) == 0 and not EN.events.__events.UNIT_POWER_UPDATE, "out of the deck: nothing heard")
+                RD.spokes = keepSp
+                _G.UnitClass, STATE.power.party1 = keepClass, nil
+                _G.UnitPowerType = keepPT
+                NS.DB().radar.sw.headmana = keepHM
             end
             do  -- THE CLIENT'S BUTTON COMES BARE (Arn's shot, 24 Nov): it draws the aura only into a texture handed to SetIcon
                 local b = CreateFrame("Button")

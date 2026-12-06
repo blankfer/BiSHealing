@@ -173,6 +173,13 @@ function EN.HeadBoxes()
         q:ClearAllPoints()
         q:SetPoint("CENTER", f, "TOPLEFT", x0 + h.x + h.w / 2, y)
         q:SetShown(wanted(h.key))
+        if h.key == "cc" then                         -- a click says it again (EN.LossSay): a plain frame, fine in a fight
+            if not q.saysOnClick then
+                q:SetScript("OnMouseDown", function() EN.LossSay("click") end)
+                q.saysOnClick = true
+            end
+            q:EnableMouse(deck and RD.Sw("ccsay") and true or false)
+        end
     end
     for key, q in pairs(set) do                       -- a box this surface does not list (the cc box off the deck)
         local listed = false
@@ -310,6 +317,23 @@ function EN.Box(sp)
     head:SetColorTexture(EN.HEAD_BG[1], EN.HEAD_BG[2], EN.HEAD_BG[3], EN.HEAD_BG[4])
     head:Hide()
     e.head, e.headH = head, 0
+    -- THE HEADER AS A MANA BAR (5 Dec 2026, EN.HeadMana): a fill over the dark strip, under the name and the icons
+    local hm = CreateFrame("StatusBar", nil, box)
+    hm:SetPoint("TOPLEFT", head, "TOPLEFT", 0, 0)
+    hm:SetPoint("BOTTOMRIGHT", head, "BOTTOMRIGHT", 0, 0)
+    hm:SetStatusBarTexture(EN.TEX)
+    hm:SetMinMaxValues(0, 100)
+    hm:SetValue(0)
+    if hm.SetFrameLevel and box.GetFrameLevel then
+        local lvl = box:GetFrameLevel()
+        if type(lvl) == "number" then hm:SetFrameLevel(lvl + 1) end   -- the name and the icons stand at pip + 5
+    end
+    hm.pct = hm:CreateFontString(nil, "OVERLAY")
+    hm.pct:SetFont(EN.HMANA_FONT, EN.HMANA_SIZE, "OUTLINE")
+    hm.pct:SetJustifyH("RIGHT")
+    hm.pct:SetTextColor(EN.HMANA_TEXT[1], EN.HMANA_TEXT[2], EN.HMANA_TEXT[3], EN.HMANA_TEXT[4])
+    hm:Hide()
+    e.hm = hm
     e.box, e.bar, e.inc, e.ghost = box, bar, inc, ghost
     e.cur, e.mask, e.over, e.overTick, e.overHover = cur, mask, over, tick, overHover
     sp.en = e
@@ -325,19 +349,32 @@ end
   takes the heal click - nothing new is clickable. ]]
 EN.HEAD_H, EN.HEAD_MIN = 13, 30
 EN.HEAD_BG = { 0.02, 0.025, 0.035, 0.94 }
+--- The header's height now: EN.HEAD_H, grown with the words at the smallest sizes (RD.TextBoost, 5 Dec 2026).
+function EN.HeadH()
+    local RD = NS.RD
+    local k = (RD and RD.TextBoost and RD.TextBoost()) or 1
+    return math.floor(EN.HEAD_H * k + 0.5)
+end
 function EN.HeadOn(sp)
     local b = sp and sp.heal
     local h = b and b.GetHeight and b:GetHeight()
     local RD = NS.RD
-    return type(h) == "number" and h - 2 >= EN.HEAD_MIN and not (RD and RD.Sw and not RD.Sw("head")) or false
+    local need = EN.HeadH() + (EN.HEAD_MIN - EN.HEAD_H)       -- the bar under it keeps the same room
+    return type(h) == "number" and h - 2 >= need and not (RD and RD.Sw and not RD.Sw("head")) or false
 end
 --- Lays the header out on a box (out of a fight or in - the box and its bars are plain frames). Answers its height.
 function EN.Head(sp)
     local e = sp and sp.en
     if not (e and e.bar and e.head) then return 0 end
-    local want = EN.HeadOn(sp) and EN.HEAD_H or 0
+    local want = EN.HeadOn(sp) and EN.HeadH() or 0
     if e.headH == want and e.headLaid then return want end
     e.headH, e.headLaid = want, true
+    if want > 0 then
+        e.head:SetHeight(want)
+        if e.hm then                                      -- the % grows with the header
+            e.hm.pct:SetFont(EN.HMANA_FONT, math.floor(EN.HMANA_SIZE * want / EN.HEAD_H + 0.5), "OUTLINE")
+        end
+    end
     e.bar:ClearAllPoints()
     e.bar:SetPoint("TOPLEFT", e.box, "TOPLEFT", 0, -want)
     e.bar:SetPoint("BOTTOMRIGHT", e.box, "BOTTOMRIGHT", 0, 0)
@@ -348,7 +385,120 @@ function EN.Head(sp)
     e.over:ClearAllPoints()
     e.over:SetPoint("TOPRIGHT", e.bar, "TOPRIGHT", 0, 0)
     if want > 0 then e.head:Show() else e.head:Hide() end
+    EN.HeadMana(sp)
     return want
+end
+
+--[[ THE HEADER AS A MANA BAR (5 Dec 2026, Arn: "why don't we use the header bar for bis healing on the names for the power bar
+  too" - "With a %" - "so it does not conflict with the header lets make it a toggle" - "give it a slightly different tint for
+  shaman and mages because their class color is similar"). Switch `headmana` (LOOK, off until ticked, out of the presets): the
+  name header's dark strip fills left to right with that person's mana, and the % sits at its right end (a box with room for
+  tags only). The game's own percent handed over untouched - UnitPowerPercent(unit, 0, true, ScaleTo100) into SetValue and
+  into SetFormattedText - never read (EllesmereUI's raid frames and ForeverAuras draw a Forever power bar the same way).
+  Mana users (EN.MANA_CLASSES); a shaman's or mage's fill in violet (EN.HMANA_ALT), the others blue, so it never melts
+  into their blue health bar. Since the same evening rage (warrior, red) and energy (rogue, yellow), and a druid by form
+  (EN.HeadPower). Painted on UNIT_POWER_UPDATE (the box's own power) / UNIT_MAXPOWER / UNIT_DISPLAYPOWER for the boxes' own units only (EN.hmBy, made at layout), heard only while the switch, the header and the
+  deck are on (EN.ArmHeadMana). ]]
+EN.HMANA_COL = { 0.20, 0.45, 1.00, 0.55 }                -- blue, see-through so the name reads over it -- art
+EN.HMANA_ALT = { 0.62, 0.36, 1.00, 0.55 }                -- violet: a shaman's or mage's (their class blue is the bar's) -- art
+EN.HMANA_TINT = { SHAMAN = true, MAGE = true }
+-- RAGE AND ENERGY TOO (5 Dec 2026, Arn: "can we fill in a warrior and rogue too ? yellow rogue red warrior?" - "druid
+-- special because they have all 3"). The power is the class's (EN.HPOWER_CLASS); a druid's is whatever the client says
+-- they use now (UnitPowerType, plain only - a secret or no answer reads as mana), so bear = rage, cat = energy, else
+-- mana; UNIT_DISPLAYPOWER (a shapeshift) repaints. The colour goes by the power, not the class.
+EN.HRAGE_COL = { 0.95, 0.18, 0.15, 0.55 }                -- rage: red -- art
+EN.HENERGY_COL = { 1.00, 0.86, 0.10, 0.55 }              -- energy: yellow (a cat druid: their bar is orange) -- art
+EN.HENERGY_ALT = { 1.00, 0.50, 0.05, 0.55 }              -- a rogue's energy: orange (Arn: "make rogue orange" - their bar is yellow) -- art
+EN.HPOWER = { [0] = "MANA", [1] = "RAGE", [3] = "ENERGY" }   -- the client's power numbers we fill
+EN.HPOWER_NUM = { MANA = 0, RAGE = 1, ENERGY = 3 }
+EN.HPOWER_CLASS = { WARRIOR = 1, ROGUE = 3 }
+--- Which power a box fills with: the client's number (0 / 1 / 3), or nil = none (a class we do not fill).
+function EN.HeadPower(unit, cls)
+    if EN.HPOWER_CLASS[cls] then return EN.HPOWER_CLASS[cls] end
+    if not EN.MANA_CLASSES[cls] then return nil end
+    if cls == "DRUID" and UnitPowerType then
+        local ok, t = pcall(UnitPowerType, unit)
+        t = ok and plain(t) or nil
+        if type(t) == "number" and EN.HPOWER[t] then return t end
+    end
+    return 0
+end
+EN.HMANA_FONT, EN.HMANA_SIZE = "Fonts\\ARIALN.TTF", 8
+EN.HMANA_TEXT = { 0.80, 0.90, 1.00, 1 }                  -- the % on the fill -- art
+function EN.HeadManaOn()
+    local RD = NS.RD
+    return RD and RD.Sw and RD.Sw("headmana") and RD.Sw("head") or false
+end
+--- One box's fill and %. Answers true when it shows.
+function EN.HeadMana(sp)
+    local e = sp and sp.en
+    local hm = e and e.hm
+    if not hm then return false end
+    local unit = sp.unit
+    local cls
+    if unit and UnitClass then
+        local ok, _, token = pcall(UnitClass, unit)
+        if ok then cls = plain(token) end
+    end
+    local pet = type(unit) == "string" and unit:find("pet", 1, true)
+    local ptype = (unit and not pet) and EN.HeadPower(unit, cls or "") or nil
+    sp.hmPower = ptype and EN.HPOWER[ptype] or nil       -- the event's power word this box listens for
+    if not (EN.HeadManaOn() and (e.headH or 0) > 0 and ptype) then
+        hm:Hide()
+        return false
+    end
+    local c = (ptype == 1 and EN.HRAGE_COL) or (ptype == 3 and (cls == "ROGUE" and EN.HENERGY_ALT or EN.HENERGY_COL))
+        or (EN.HMANA_TINT[cls] and EN.HMANA_ALT) or EN.HMANA_COL
+    hm:SetStatusBarColor(c[1], c[2], c[3], c[4])
+    local scale = CurveConstants and CurveConstants.ScaleTo100
+    local okP, pct = false, nil
+    if scale and UnitPowerPercent then okP, pct = pcall(UnitPowerPercent, unit, ptype, true, scale) end
+    if okP and pct ~= nil then
+        pcall(hm.SetMinMaxValues, hm, 0, 100)
+        pcall(hm.SetValue, hm, pct)
+    else                                                  -- no percent call: the plain pair, handed over the same way
+        local okM, mx = pcall(UnitPowerMax, unit, ptype)
+        local okV, v = pcall(UnitPower, unit, ptype)
+        if okM and okV then pcall(hm.SetMinMaxValues, hm, 0, mx) pcall(hm.SetValue, hm, v) end
+    end
+    local RD = NS.RD
+    local room = not (RD and RD.BoxHas) or RD.BoxHas(sp, "tags")
+    local t = sp.deckTag
+    local corner = (t and t.group and t.group.IsShown and t.group:IsShown() and RD and RD.CORNER_W) or 0
+    hm.pct:ClearAllPoints()
+    hm.pct:SetPoint("RIGHT", hm, "RIGHT", -2 - corner, 0)
+    if room and okP and pct ~= nil and pcall(hm.pct.SetFormattedText, hm.pct, "%d%%", pct) then
+        hm.pct:Show()
+    else
+        hm.pct:SetText("")
+        hm.pct:Hide()
+    end
+    hm:Show()
+    return true
+end
+--- Out of a fight (the layouts): which box shows whom, and the power events only while a fill can show.
+function EN.ArmHeadMana(con)
+    local by, n = {}, 0
+    local want = con and EN.HeadManaOn()
+    for _, sp in ipairs((NS.RD and NS.RD.spokes) or {}) do
+        if sp.en then
+            if want and EN.HeadMana(sp) and type(sp.unit) == "string" then
+                by[sp.unit] = by[sp.unit] or {}
+                table.insert(by[sp.unit], sp)
+                n = n + 1
+            elseif not want and sp.en.hm then
+                sp.en.hm:Hide()
+            end
+        end
+    end
+    EN.hmBy = by
+    local ev = EN.events
+    if ev and ev.UnregisterEvent then
+        for _, name in ipairs({ "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }) do
+            if n > 0 then pcall(ev.RegisterEvent, ev, name) else ev:UnregisterEvent(name) end
+        end
+    end
+    return n
 end
 
 --- A box's width, for the ghost to match (the pip is resized by the console's class).
@@ -532,6 +682,86 @@ function EN.LossStatus()
         tostring(EN.heads and EN.heads.cc and EN.heads.cc:IsShown() or false))
     if NS.Print then NS.Print(line) end
     return line
+end
+
+--[[ SAY IT ONCE (5 Dec 2026, Arn: "i saw an addon spam <im stunned 3 seconds> when they got stunned, i want to make a smart
+  announcement only says it once per trigger, if i get locked out of a school of magic and i try and cast itll say locked or
+  silenced 8 sec" - "or if i click the loss of control box"). Switch `ccsay` (THE FIGHT, off until ticked). Nothing is said
+  when the stun lands: the line goes out when you TRY TO CAST while one holds you (the game's red error, UI_ERROR_MESSAGE,
+  heard only while a loss of control is up and the switch is on - EN.ArmLossSay), once per loss of control (each
+  LOSS_OF_CONTROL_ADDED is a new one, EN.lossGen); a click on the loss of control box says it again (EN.SAY_GAP apart).
+  Only what stops a heal (EN.SAY_KINDS: no root, disarm or pacify). Your own loss of control reads plainly on Forever, in a
+  fight too (solved.md, 1 Oct: "SILENCE" mid-fight); a hidden piece is left out of the line, never guessed. Party chat, raid
+  chat in a raid (an addon's party line works mid-fight - solved.md, the Mana Tide line); alone it is printed to you only. ]]
+EN.SAY_KINDS = { STUN = true, STUN_MECHANIC = true, SILENCE = true, PACIFYSILENCE = true, FEAR = true, FEAR_MECHANIC = true,
+                 CHARM = true, CONFUSE = true, POSSESS = true, SCHOOL_INTERRUPT = true }
+EN.SAY_WORD = { STUN = "Stunned", STUN_MECHANIC = "Stunned", SILENCE = "Silenced", PACIFYSILENCE = "Silenced",
+                FEAR = "Feared", FEAR_MECHANIC = "Feared", CHARM = "Charmed", CONFUSE = "Incapacitated", POSSESS = "Possessed" }
+EN.SAY_GAP = 2
+local function title(s) return s:sub(1, 1) .. s:sub(2):lower() end
+--- The line for the game's first loss of control on you: "Silenced 8 sec", "Locked out of Nature 4 sec". nil = none / not a
+--- kind that stops a heal.
+function EN.LossLine(data)
+    if type(data) ~= "table" then return nil end
+    local kind = plain(data.locType)
+    if kind ~= nil and not EN.SAY_KINDS[kind] then return nil end
+    local school = plain(data.lockoutSchool)
+    local word
+    if kind == "SCHOOL_INTERRUPT" then
+        word = EN.SCHOOLS[school or 0] and ("Locked out of " .. title(EN.SCHOOLS[school])) or "Locked out"
+    else
+        local shown = plain(data.displayText)
+        word = (type(shown) == "string" and shown ~= "" and shown) or EN.SAY_WORD[kind or ""] or "Locked out"
+    end
+    local left = plain(data.timeRemaining)
+    if type(left) ~= "number" then
+        local st, du = plain(data.startTime), plain(data.duration)
+        if type(st) == "number" and type(du) == "number" and GetTime then left = du - (GetTime() - st) end
+    end
+    if type(left) == "number" and left > 0 then return word .. " " .. math.ceil(left) .. " sec" end
+    return word
+end
+--- Say it, if it is due. `why` = "cast" (a press while held: once per loss of control) or "click" (the box: again, EN.SAY_GAP
+--- apart). Answers the line said (or printed), else nil.
+function EN.LossSay(why)
+    local RD = NS.RD
+    if not (RD and RD.Sw and RD.Sw("ccsay")) then return nil end
+    local LC = C_LossOfControl
+    local ok, data = false, nil
+    if LC and LC.GetActiveLossOfControlData then ok, data = pcall(LC.GetActiveLossOfControlData, 1) end
+    if not ok then return nil end
+    local line = EN.LossLine(data)
+    if not line then return nil end
+    local now = GetTime()
+    if why == "click" then
+        if EN.saidAt and now - EN.saidAt < EN.SAY_GAP then return nil end
+    elseif EN.saidGen == (EN.lossGen or 0) then
+        return nil                                        -- said already for this one
+    end
+    EN.saidGen, EN.saidAt = EN.lossGen or 0, now
+    local chan = (IsInRaid and IsInRaid()) and "RAID" or ((IsInGroup and IsInGroup()) and "PARTY" or nil)
+    if not chan then
+        if NS.Print then NS.Print(line .. "  |cff888888(alone: not sent)|r") end
+        return line
+    end
+    local sent, err = pcall(SendChatMessage, line, chan)
+    EN.sayErr = (not sent) and tostring(err) or nil
+    return sent and line or nil
+end
+--- The press listener: only while the switch is on AND a loss of control holds you. Answers whether it listens.
+function EN.ArmLossSay()
+    local ev = EN.events
+    if not (ev and ev.UnregisterEvent) then return false end
+    local RD, want = NS.RD, false
+    if RD and RD.Sw and RD.Sw("ccsay") then
+        local LC = C_LossOfControl
+        local okN, n = false, nil
+        if LC and LC.GetActiveLossOfControlDataCount then okN, n = pcall(LC.GetActiveLossOfControlDataCount) end
+        n = okN and plain(n) or nil
+        want = n == nil and okN or (type(n) == "number" and n > 0)   -- hidden count: listen (the line checks again)
+    end
+    if want then pcall(ev.RegisterEvent, ev, "UI_ERROR_MESSAGE") else ev:UnregisterEvent("UI_ERROR_MESSAGE") end
+    return want and true or false
 end
 
 -- THE RIPTIDE BAR (16 Nov 2026; Radar.lua RD.RipCast keeps the clock). Six segments, one Chain Heal each; the bar drains
@@ -1257,6 +1487,8 @@ function EN.Layout(con)
         if con then pcall(EN.events.RegisterEvent, EN.events, "UNIT_HEAL_PREDICTION")
         else EN.events:UnregisterEvent("UNIT_HEAL_PREDICTION") end
     end
+    EN.ArmHeadMana(con)                                                 -- the header's mana fill: who, and its events
+    EN.ArmLossSay()                                                     -- the switch may have changed
 end
 
 --[[ THE FUEL STRIP ON TOP (Arn, 12 Nov: "all engineering can get a barebones mana guage on top from the rader its own
@@ -1478,11 +1710,25 @@ pcall(ev.RegisterEvent, ev, "LOSS_OF_CONTROL_ADDED")      -- yours: the loss of 
 pcall(ev.RegisterEvent, ev, "LOSS_OF_CONTROL_UPDATE")
 pcall(ev.RegisterEvent, ev, "UNIT_CONNECTION")            -- logged out / back: OFFLINE across their bar (EN.PaintStatus)
 pcall(ev.RegisterEvent, ev, "PLAYER_FLAGS_CHANGED")       -- AFK on / off
-ev:SetScript("OnEvent", function(_, event, unit)
+ev:SetScript("OnEvent", function(_, event, unit, ptype)
+    if event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXPOWER" or event == "UNIT_DISPLAYPOWER" then  -- the header's fill
+        if secret(unit) or secret(ptype) then return end
+        if ptype ~= nil and not EN.HPOWER_NUM[ptype] then return end      -- a power no header fills with
+        local list = EN.hmBy and EN.hmBy[unit]
+        if list then
+            for _, sp in ipairs(list) do                  -- a shapeshift repaints; a power change only the box's own power
+                if event == "UNIT_DISPLAYPOWER" or ptype == nil or ptype == sp.hmPower then EN.HeadMana(sp) end
+            end
+        end
+        return
+    end
     if event == "LOSS_OF_CONTROL_ADDED" or event == "LOSS_OF_CONTROL_UPDATE" then
+        if event == "LOSS_OF_CONTROL_ADDED" then EN.lossGen = (EN.lossGen or 0) + 1 end   -- a new one: may be said once
+        EN.ArmLossSay()
         if console() then EN.LossPaint() end
         return
     end
+    if event == "UI_ERROR_MESSAGE" then EN.LossSay("cast") return end   -- a press while held (EN.ArmLossSay)
     if event == "UNIT_CONNECTION" or event == "PLAYER_FLAGS_CHANGED" then
         if console() then EN.PaintStatusAll() end
         if NS.RD and NS.RD.RipMarks then NS.RD.RipMarks() end   -- (offline: no heal cue on them)

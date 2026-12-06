@@ -255,7 +255,7 @@ end
 --- THE ICONS' SIZE: in the name header (Arn's pick, 24 Nov - sketch A) they fit the strip; without it the deck's own size.
 function DC.Px(sp)
     local EN = NS.EN
-    if EN and EN.HeadOn and EN.HeadOn(sp) then return EN.HEAD_H - 2, true end
+    if EN and EN.HeadOn and EN.HeadOn(sp) then return (EN.HeadH and EN.HeadH() or EN.HEAD_H) - 2, true end
     local px, RD = 14, NS.RD
     if RD and RD.IconPx then
         local okP, v = pcall(RD.IconPx, sp.heal.GetWidth and sp.heal:GetWidth() or 60)
