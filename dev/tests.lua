@@ -16564,43 +16564,80 @@ do
                     data.timeRemaining = 4.1
                     cc:GetScript("OnMouseDown")(cc, "LeftButton")
                     ok(#said == 2 and said[2][1] == "Silenced 5 sec", "a click on the box: said again, the time left now", said[2] and said[2][1])
-                    data = { displayText = "Interrupted", locType = "SCHOOL_INTERRUPT", lockoutSchool = 8, startTime = 100, duration = 8 }
-                    now = 104
+                    -- THE GAME'S OWN WORDS (6 Dec 2026, Arn's Stratholme log: every field hidden in a fight, six bare "Locked out"
+                    -- in 70 s, "make it spam less"): only an error that says you are held, never closer than EN.SAY_EVERY
+                    ok(ev.__events.UNIT_SPELLCAST_INTERRUPTED, "on: your own cut-short casts are heard (a school lockout comes with one)")
+                    now = 114
+                    data = { displayText = "Interrupted", locType = "SCHOOL_INTERRUPT", lockoutSchool = 8, startTime = 111, duration = 8 }
                     fire(ev, "LOSS_OF_CONTROL_ADDED")
                     fire(ev, "UI_ERROR_MESSAGE", 52, "Not now")
-                    ok(#said == 3 and said[3][1] == "Locked out of Nature 4 sec", "a new one (a school lockout): said once, the school named",
-                       said[3] and said[3][1])
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "Out of range.")
+                    ok(#said == 2, "an error that is not \"you are held\": nothing said")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "Spell is not ready yet.")
+                    ok(#said == 2, "\"not ready\" with no cast of yours cut short: just a cooldown, nothing said")
+                    now = 115
+                    fire(ev, "UNIT_SPELLCAST_INTERRUPTED", "player")
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "Spell is not ready yet.")
+                    ok(#said == 3 and said[3][1] == "Locked out of Nature 4 sec",
+                       "your cast cut short + a loss of control: a school lockout, its \"not ready\" press says it", said[3] and said[3][1])
+                    now = 126
                     data = { displayText = "Rooted", locType = "ROOT", timeRemaining = 3 }
                     fire(ev, "LOSS_OF_CONTROL_ADDED")
-                    fire(ev, "UI_ERROR_MESSAGE", 52, "x")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "Can't do that while stunned")
                     ok(#said == 3, "rooted: your heals still go out - nothing said")
                     data = { displayText = secretString(), locType = secret(), timeRemaining = secret() }
                     fire(ev, "LOSS_OF_CONTROL_ADDED")
-                    fire(ev, "UI_ERROR_MESSAGE", 52, "x")
-                    ok(#said == 4 and said[4][1] == "Locked out", "everything hidden: a plain word, nothing hidden put in chat", said[4] and said[4][1])
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "Out of range.")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "Not enough mana")
+                    ok(#said == 3, "all hidden (a root, maybe) and an everyday error: nothing said - the Stratholme spam")
+                    now = 127
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "Can't do that while stunned")
+                    ok(#said == 4 and said[4][1] == "Stunned", "all hidden, the game says stunned: \"Stunned\" (its word, no hidden seconds)",
+                       said[4] and said[4][1])
                     -- WHAT THE GAME HANDED OVER (6 Dec, Arn's Stratholme line was a bare "Locked out"): kept for the cc command
-                    ok(EN.lastSaid == "Locked out" and EN.lastLoss:find("locType=hidden", 1, true)
+                    ok(EN.lastSaid == "Stunned" and EN.lastLoss:find("locType=hidden", 1, true)
                        and EN.lastLoss:find("displayText=hidden", 1, true) and EN.lastLoss:find("duration=-", 1, true),
                        "the fields as they came are kept: hidden / none, nothing read", EN.lastLoss)
-                    ok(EN.LossStatus():find('last said "Locked out" from locType=hidden', 1, true),
+                    ok(EN.LossStatus():find('last said "Stunned" from locType=hidden', 1, true),
                        "/bish alpha radar cc prints them")
                     ok(EN.LossDump({ locType = "SCHOOL_INTERRUPT", lockoutSchool = 8, timeRemaining = 4 })
                        == "locType=SCHOOL_INTERRUPT displayText=- lockoutSchool=8 timeRemaining=4 duration=- startTime=- spellID=-",
                        "plain fields print as they are")
+                    now = 130
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "Can't do that while silenced")
+                    ok(#said == 4, "a new one 3 s later: not said - never closer than " .. EN.SAY_EVERY .. " s")
+                    now = 140
+                    fire(ev, "LOSS_OF_CONTROL_ADDED")                      -- this time the loss of control comes first
+                    now = 140.4
+                    fire(ev, "UNIT_SPELLCAST_INTERRUPTED", "player")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "Out of range.")
+                    ok(#said == 4, "locked out, an everyday error: still nothing")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "Spell is not ready yet.")
+                    ok(said[5] and said[5][1] == "Locked out", "all hidden, cut short just after: \"Locked out\"", said[5] and said[5][1])
+                    now = 143
+                    cc:GetScript("OnMouseDown")(cc, "LeftButton")
+                    ok(said[6] and said[6][1] == "Locked out", "a click with everything hidden: the last word again", said[6] and said[6][1])
+                    now = 160
                     _G.IsInRaid = function() return true end
                     data = { displayText = "Stunned", locType = "STUN", timeRemaining = 2.5 }
                     fire(ev, "LOSS_OF_CONTROL_ADDED")
-                    fire(ev, "UI_ERROR_MESSAGE", 52, "x")
-                    ok(said[5] and said[5][1] == "Stunned 3 sec" and said[5][2] == "RAID", "in a raid: to the raid")
+                    fire(ev, "UI_ERROR_MESSAGE", 52, "Can't do that while stunned")
+                    ok(said[7] and said[7][1] == "Stunned 3 sec" and said[7][2] == "RAID", "in a raid: to the raid")
+                    now = 175
                     _G.IsInGroup, _G.IsInRaid = function() return false end, function() return false end
                     data = { displayText = "Feared", locType = "FEAR", timeRemaining = 6 }
                     fire(ev, "LOSS_OF_CONTROL_ADDED")
-                    ok(EN.LossSay("cast") == "Feared 6 sec" and #said == 5, "alone: printed to you, nothing sent")
+                    ok(EN.LossSay("cast", "Can't do that while fleeing") == "Feared 6 sec" and #said == 7, "alone: printed to you, nothing sent")
                     count = 0
                     fire(ev, "LOSS_OF_CONTROL_UPDATE")
                     ok(not ev.__events.UI_ERROR_MESSAGE, "free again: it stops listening to your presses")
                     RD.SetSw("ccsay", false)
-                    ok(not cc:IsMouseEnabled(), "switched off: the box takes no click")
+                    EN.ArmLossSay()
+                    ok(not cc:IsMouseEnabled() and not ev.__events.UNIT_SPELLCAST_INTERRUPTED,
+                       "switched off: the box takes no click, your casts are not heard")
                     NS.DB().radar.sw.ccsay = keepSay
                     _G.SendChatMessage, _G.IsInGroup, _G.IsInRaid, _G.GetTime = keepSCM, keepIG, keepIR, keepT
                 end
