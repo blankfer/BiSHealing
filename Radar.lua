@@ -1782,7 +1782,7 @@ RD.SW = {
     { key = "head",   group = "LOOK",      name = "Name header",              tip = "The name and the buff / debuff icons in a dark strip at the top of each box, off the health bar (a short raid box keeps its whole height for the bar)." },
     -- 5 Dec 2026 (Arn: "lets make it a toggle, do you want to use the header as a mana bar on or off"): Engineer.lua EN.HeadMana
     { key = "headmana", group = "LOOK",    name = "Mana in name header",      off = true,
-      tip = "The name header fills with that person's mana, with the % at its right end. A shaman's or mage's in violet so it stands apart from their blue health bar; a warrior's rage in red, a rogue's energy in yellow, a druid's by form (bear rage, cat energy, else mana). Needs Name header on." },
+      tip = "The name header fills with that person's mana, with the % at its right end. A shaman's or mage's in violet so it stands apart from their blue health bar; a warrior's rage in red, a rogue's energy in orange, a druid's by form (bear rage red, cat energy yellow, else mana). Needs Name header on." },
     { key = "bb",     group = "LOOK",      name = "Black box",               tip = "The red light and the keypad under the window." },
     -- RAID GROUPS (21 Nov 2026, BiS Cues sheet 6, Arn picked B + its own switch). OFF until switched on (`off`, see RD.Sw),
     -- and left alone by the presets and RESET's "everything on" - they change where boxes stand, not what a box shows.

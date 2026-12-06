@@ -394,7 +394,8 @@ EN.HMANA_TINT = { SHAMAN = true, MAGE = true }
 -- they use now (UnitPowerType, plain only - a secret or no answer reads as mana), so bear = rage, cat = energy, else
 -- mana; UNIT_DISPLAYPOWER (a shapeshift) repaints. The colour goes by the power, not the class.
 EN.HRAGE_COL = { 0.95, 0.18, 0.15, 0.55 }                -- rage: red -- art
-EN.HENERGY_COL = { 1.00, 0.86, 0.10, 0.55 }              -- energy: yellow -- art
+EN.HENERGY_COL = { 1.00, 0.86, 0.10, 0.55 }              -- energy: yellow (a cat druid: their bar is orange) -- art
+EN.HENERGY_ALT = { 1.00, 0.50, 0.05, 0.55 }              -- a rogue's energy: orange (Arn: "make rogue orange" - their bar is yellow) -- art
 EN.HPOWER = { [0] = "MANA", [1] = "RAGE", [3] = "ENERGY" }   -- the client's power numbers we fill
 EN.HPOWER_NUM = { MANA = 0, RAGE = 1, ENERGY = 3 }
 EN.HPOWER_CLASS = { WARRIOR = 1, ROGUE = 3 }
@@ -433,7 +434,7 @@ function EN.HeadMana(sp)
         hm:Hide()
         return false
     end
-    local c = (ptype == 1 and EN.HRAGE_COL) or (ptype == 3 and EN.HENERGY_COL)
+    local c = (ptype == 1 and EN.HRAGE_COL) or (ptype == 3 and (cls == "ROGUE" and EN.HENERGY_ALT or EN.HENERGY_COL))
         or (EN.HMANA_TINT[cls] and EN.HMANA_ALT) or EN.HMANA_COL
     hm:SetStatusBarColor(c[1], c[2], c[3], c[4])
     local scale = CurveConstants and CurveConstants.ScaleTo100

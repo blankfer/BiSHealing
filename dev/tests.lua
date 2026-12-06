@@ -18780,8 +18780,8 @@ do
                 ok(EN.HeadMana(fake) and e.hm:IsShown() and STATE.powerAsked == 1 and e.hm.__color[1] == EN.HRAGE_COL[1]
                    and e.hm.__color[2] == EN.HRAGE_COL[2], "a warrior's header fills with rage, in red", tostring(STATE.powerAsked))
                 CLS.party2 = "ROGUE"
-                ok(EN.HeadMana(fake) and STATE.powerAsked == 3 and e.hm.__color[2] == EN.HENERGY_COL[2]
-                   and e.hm.__color[3] == EN.HENERGY_COL[3], "a rogue's with energy, in yellow", tostring(STATE.powerAsked))
+                ok(EN.HeadMana(fake) and STATE.powerAsked == 3 and e.hm.__color[2] == EN.HENERGY_ALT[2]
+                   and e.hm.__color[3] == EN.HENERGY_ALT[3], "a rogue's with energy, in orange (their bar is yellow)", tostring(STATE.powerAsked))
                 CLS.party2 = "DRUID"
                 local keepPT = _G.UnitPowerType
                 local FORM = 0
@@ -18791,7 +18791,7 @@ do
                 FORM = 1
                 ok(EN.HeadMana(fake) and STATE.powerAsked == 1 and e.hm.__color[1] == EN.HRAGE_COL[1], "a bear: rage, red")
                 FORM = 3
-                ok(EN.HeadMana(fake) and STATE.powerAsked == 3 and e.hm.__color[2] == EN.HENERGY_COL[2], "a cat: energy, yellow")
+                ok(EN.HeadMana(fake) and STATE.powerAsked == 3 and e.hm.__color[2] == EN.HENERGY_COL[2], "a cat: energy, yellow (their bar is orange)")
                 FORM = secret()
                 ok(EN.HeadMana(fake) and STATE.powerAsked == 0, "the client will not say which: mana (nothing reads a secret)")
                 FORM = 1
