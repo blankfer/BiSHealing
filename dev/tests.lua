@@ -16578,6 +16578,15 @@ do
                     fire(ev, "LOSS_OF_CONTROL_ADDED")
                     fire(ev, "UI_ERROR_MESSAGE", 52, "x")
                     ok(#said == 4 and said[4][1] == "Locked out", "everything hidden: a plain word, nothing hidden put in chat", said[4] and said[4][1])
+                    -- WHAT THE GAME HANDED OVER (6 Dec, Arn's Stratholme line was a bare "Locked out"): kept for the cc command
+                    ok(EN.lastSaid == "Locked out" and EN.lastLoss:find("locType=hidden", 1, true)
+                       and EN.lastLoss:find("displayText=hidden", 1, true) and EN.lastLoss:find("duration=-", 1, true),
+                       "the fields as they came are kept: hidden / none, nothing read", EN.lastLoss)
+                    ok(EN.LossStatus():find('last said "Locked out" from locType=hidden', 1, true),
+                       "/bish alpha radar cc prints them")
+                    ok(EN.LossDump({ locType = "SCHOOL_INTERRUPT", lockoutSchool = 8, timeRemaining = 4 })
+                       == "locType=SCHOOL_INTERRUPT displayText=- lockoutSchool=8 timeRemaining=4 duration=- startTime=- spellID=-",
+                       "plain fields print as they are")
                     _G.IsInRaid = function() return true end
                     data = { displayText = "Stunned", locType = "STUN", timeRemaining = 2.5 }
                     fire(ev, "LOSS_OF_CONTROL_ADDED")

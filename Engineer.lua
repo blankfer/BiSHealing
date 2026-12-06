@@ -680,8 +680,23 @@ function EN.LossStatus()
     local line = string.format("loss of control: api %s, count %s, last look %s, countdown %s, box %s",
         LC and "yes" or "no", nK, tostring(EN.lossSeen or "never"), tostring(EN.lossWay or "none yet"),
         tostring(EN.heads and EN.heads.cc and EN.heads.cc:IsShown() or false))
+    if EN.lastSaid then line = line .. " | last said \"" .. EN.lastSaid .. "\" from " .. tostring(EN.lastLoss) end
     if NS.Print then NS.Print(line) end
     return line
+end
+--[[ WHAT THE GAME HANDED OVER (6 Dec 2026, Arn's Stratholme shot: the line went out as a bare "Locked out" - no kind, no
+  seconds). Each field the line reads, as it came: its plain value, "hidden" (secret) or "-" (none). Kept with the line
+  said (EN.lastSaid / EN.lastLoss) and printed by /bish alpha radar cc. Nothing secret is read: only asked IF it is one. ]]
+EN.LOSS_FIELDS = { "locType", "displayText", "lockoutSchool", "timeRemaining", "duration", "startTime", "spellID" }
+function EN.LossDump(data)
+    if type(data) ~= "table" then return type(data) end
+    local out = {}
+    for _, k in ipairs(EN.LOSS_FIELDS) do
+        local v = data[k]
+        local s = (v == nil and "-") or (secret(v) and "hidden") or tostring(v)
+        out[#out + 1] = k .. "=" .. s
+    end
+    return table.concat(out, " ")
 end
 
 --[[ SAY IT ONCE (5 Dec 2026, Arn: "i saw an addon spam <im stunned 3 seconds> when they got stunned, i want to make a smart
@@ -739,6 +754,7 @@ function EN.LossSay(why)
         return nil                                        -- said already for this one
     end
     EN.saidGen, EN.saidAt = EN.lossGen or 0, now
+    EN.lastSaid, EN.lastLoss = line, EN.LossDump(data)    -- for /bish alpha radar cc
     local chan = (IsInRaid and IsInRaid()) and "RAID" or ((IsInGroup and IsInGroup()) and "PARTY" or nil)
     if not chan then
         if NS.Print then NS.Print(line .. "  |cff888888(alone: not sent)|r") end
