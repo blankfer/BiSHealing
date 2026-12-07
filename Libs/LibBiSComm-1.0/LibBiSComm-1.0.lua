@@ -60,7 +60,11 @@
 -- two were switched on and off from timers (joining a group, an ask running out), and Forever refuses that while
 -- its gamepad UI is on (_bisdev/docs/solved.md, "Registering events can itself be guarded"). Now registered once at
 -- load and gated in the handlers (lib._fjGrouped, lib._bisinWant).
-local MAJOR, MINOR = "LibBiSComm-1.0", 20
+-- minor 20 (13 Nov 2026): Forever's Tanaris - Riverglades boat on the ride clock.
+-- minor 21 (7 Dec 2026): DROP - the raid loot recorder. In a guild raid every guildie with any BiS addon keeps what
+-- dropped and who got it (the last 10 nights), shares it on GUILD when the night ends, and merges only by adding;
+-- lib:LootStore(db.x) / LootNights / LootNight / LootRemove, /biscomm loot. Handlers can ask lib._chan.
+local MAJOR, MINOR = "LibBiSComm-1.0", 21
 
 local lib = _G.LibBiSComm
 if lib and (lib.MINOR or 0) >= MINOR then return end   -- an equal or newer copy won
@@ -701,6 +705,7 @@ function lib:OnMessage(prefix, msg, channel, sender)
 
     local args = {}
     for i = 4, #p do args[i - 3] = p[i] end
+    self._chan = channel                 -- minor 21: a handler that must hear only GUILD (DROP) asks this
 
     local core = self._core[cmd]
     if mod == "CORE" and core then
@@ -980,6 +985,7 @@ function lib:Boot()
     if self.StartFojji then self:StartFojji() end -- minor 16: FojjiCore's Experience and Campfires windows
     if self.StartBisIn then self:StartBisIn() end -- minor 19: BiS> in's two events, registered once, here
     if self.StartVersions then self:StartVersions() end -- minor 18: who runs which version
+    if self.StartLoot then self:StartLoot() end         -- minor 21: the raid loot recorder
 
     f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
         if event == "CHAT_MSG_ADDON" then
@@ -2708,6 +2714,730 @@ end
 if lib._booted then lib:StartVersions() end
 
 --------------------------------------------------------------------
+-- LOOT (minor 21, 7 Dec 2026): what dropped in a guild raid, and who got it
+--------------------------------------------------------------------
+-- Arn, 7 Dec: a small loot recorder in the shared library, "so any guildie with at least one BiS addon keeps a list
+-- of what dropped in a raid and who got it". THE LIB STILL DRAWS NOTHING: it records, shares, merges and answers.
+-- BiS Guild's SIMS tab (later) reads lib:LootNights() / lib:LootNight(id); /biscomm loot prints the newest night.
+--
+-- ARN'S RULES, all firm:
+--   * RAID ONLY: inside a raid instance AND in a raid group. Off in the world, dungeons and battlegrounds.
+--   * SMALL: the last LOOT_NIGHTS raid nights, the oldest falls off. Epic or better (a store may say green).
+--   * NEVER ERASE FROM A BLANK (people reinstall; Gargul/RCLC data gets corrupted): a merge only ever ADDS. One drop
+--     = item + winner + raid instance, inside a night; each drop counts who saw it. Two answers for one item (Bob vs
+--     Joe) are both kept and flagged, never overwritten. Only an officer removes a drop: marked with their name,
+--     never deleted.
+--   * NO LEAKS: a raid is ours only when more than LOOT_GUILD_SHARE of it is in our guild. Shared on the GUILD
+--     channel only, taken only from guild members (guard 3) and only off GUILD. One book per guild per character
+--     (the fence, as Nebbinator's); a character seen leaving the guild loses that book from this PC.
+--   * PUGS: our member raiding outside a guild raid keeps only their OWN items, marked pug - never shared, never
+--     counted as guild loot, nothing kept about the other players.
+--   * SPLIT NIGHTS (a 10 and a 20 the same night): everybody shares what they saw when their night ends, on GUILD,
+--     so each group gets the other's.
+--
+-- Three sources, any one enough: the loot line (CHAT_MSG_LOOT), the roll history (C_LootHistory, group loot), and
+-- Gargul's awards (GargulDB.AwardHistory - Gargul syncs them to every raider) read when the night ends. On Forever
+-- chat can come back SECRET inside an instance: a hidden line is COUNTED (lib.lootSeen.hidden), so the first raid
+-- (9 Dec) says whether the line is readable there at all.
+--
+-- Wire (MOD DROP, guild-scoped, every field plain - BiS Loot's old TBC ledger had "LOOT"):
+--   SAW  |night|inst|item.who.boss.n.k;...   what I saw MYSELF (n = copies, k = how many saw it in my book)
+--   HAD  |night|inst|item.who.boss.n.k;...   an answer to an ASK: what my book holds (I am not a witness of it)
+--   BOSS |night|encounterId|name             a boss's name, once per night per sender
+--   ASK  |night,night,...                    the nights I already hold; send me the others
+--   DEL  |night|item|who|inst                an officer removes a drop (the SENDER's guild rank decides)
+-- Store (the embedder's table, lib:LootStore(db.lootBook)): tbl.books[guild][character] = { nights = { [YYYYMMDD] =
+-- { drops = { ["item:who:inst"] = drop }, t0, inst, ours, pug, sentBoss = {}, rolls = {}, gg = {} } },
+-- bossNames = {} }; tbl.q = the lowest quality kept. drop = { item, who, inst, boss, n, k, t, by = {witness = true},
+-- c = {source = copies}, pug, sh (I shared my sighting), rm = { by, t } }.
+
+lib.LOOT_NIGHTS      = 10
+lib.LOOT_MIN_Q       = 4              -- epic
+lib.LOOT_GUILD_SHARE = 0.5            -- more than half the raid in our guild = a guild raid (officers may move it later)
+lib.LOOT_BOSS_FOR    = 600            -- a drop within this many seconds of a kill belongs to that boss
+lib.LOOT_NIGHT_SHIFT = 10 * 3600      -- a US evening raid runs past midnight UTC: still that night
+lib.LOOT_OFFICER     = 1              -- a guild rank index at or under this may remove a drop (0 = guild master)
+lib.LOOT_SHARE_WAIT  = { 10, 50 }     -- after the night ends, a random wait: 25 raiders must not send as one
+lib.LOOT_ASK_WAIT    = { 60, 90 }     -- after login, once a session: ask for the nights I lack
+lib.LOOT_ANSWER_WAIT = { 2, 8 }       -- an answer waits, and is skipped when somebody answered first
+lib.LOOT_PER_PASS    = 6              -- messages queued per share pass; the outbox drains one a second
+lib.LOOT_PACK        = 210            -- payload bytes a SAW may carry (the whole line stays under the 250 limit)
+lib.LOOT_FALLBACK = {                 -- the English lines, where the client offers none (a harness, an odd build)
+  LOOT_ITEM = "%s receives loot: %s.", LOOT_ITEM_MULTIPLE = "%s receives loot: %sx%d.",
+  LOOT_ITEM_SELF = "You receive loot: %s.", LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %sx%d.",
+}
+
+lib.lootStores = lib.lootStores or {}
+lib._lootMem   = lib._lootMem or { books = {} }   -- the session's own store: kept until an embedder hands one over
+lib.lootSeen   = lib.lootSeen or { lines = 0, hidden = 0, kept = 0, low = 0, odd = 0, rolls = 0, gargul = 0,
+                                   heard = 0, shared = 0, refused = 0 }
+lib._lootHeard = lib._lootHeard or {}             -- night -> when a SAW/HAD for it last arrived (an answer's skip)
+
+do
+  local function plainStr(v)
+    if v == nil or Secret(v) or type(v) ~= "string" then return nil end
+    return v
+  end
+  local function count(t) local n = 0 for _ in pairs(t or {}) do n = n + 1 end return n end
+  local function wait(range) return range[1] + math.random() * (range[2] - range[1]) end
+  local function stores()
+    local out = { lib._lootMem }
+    for _, s in ipairs(lib.lootStores) do out[#out + 1] = s end
+    return out
+  end
+
+  --- The night a moment belongs to: YYYYMMDD of server time, shifted so a raid past midnight stays one night.
+  function lib:LootNightId(t)
+    local d = date or (os and os.date)
+    return tonumber(d("!%Y%m%d", (t or ServerNow()) - self.LOOT_NIGHT_SHIFT))
+  end
+
+  --- This character's guild, as the fence keys it - nil until the client answers (seconds after login).
+  function lib:LootGuild()
+    if not (IsInGuild and IsInGuild()) then return nil end
+    local ok, g = pcall(GetGuildInfo, "player")
+    g = ok and plainStr(g) or nil
+    if not g or g == "" then return nil end
+    return g
+  end
+
+  local function nightIds(book)
+    local ids = {}
+    for id in pairs(book.nights) do ids[#ids + 1] = id end
+    table.sort(ids, function(a, b) return a > b end)
+    return ids
+  end
+
+  local function trim(book)
+    local ids = nightIds(book)
+    for i = lib.LOOT_NIGHTS + 1, #ids do book.nights[ids[i]] = nil end
+  end
+
+  -- ADDS ONLY: everything b holds comes into a; nothing a holds is ever taken away or replaced by b's.
+  local function joinDrop(a, b)
+    for w in pairs(b.by or {}) do a.by[w] = true end
+    a.n = math.max(a.n or 1, b.n or 1)
+    if (b.k or 0) > (a.k or 0) then a.k = b.k end
+    if (not a.boss or a.boss == 0) and b.boss and b.boss ~= 0 then a.boss = b.boss end
+    if b.c then
+      a.c = a.c or {}
+      for src, v in pairs(b.c) do if v > (a.c[src] or 0) then a.c[src] = v end end
+    end
+    a.rm = a.rm or b.rm
+    a.sh = a.sh or b.sh
+    a.pug = a.pug or b.pug
+  end
+  local function joinBook(a, b)
+    for id, nb in pairs(b.nights or {}) do
+      local na = a.nights[id]
+      if not na then a.nights[id] = nb
+      elseif na ~= nb then
+        for key, d in pairs(nb.drops or {}) do
+          if na.drops[key] then joinDrop(na.drops[key], d) else na.drops[key] = d end
+        end
+        for _, set in ipairs({ "sentBoss", "rolls", "gg" }) do
+          if nb[set] then na[set] = na[set] or {} for k in pairs(nb[set]) do na[set][k] = true end end
+        end
+        na.t0 = math.min(na.t0 or nb.t0 or 0, nb.t0 or na.t0 or 0)
+        na.ours, na.pug, na.inst = na.ours or nb.ours, na.pug or nb.pug, na.inst or nb.inst
+      end
+    end
+    for id, name in pairs(b.bossNames or {}) do a.bossNames[id] = a.bossNames[id] or name end
+  end
+
+  --- This character's book in this guild: every store's copy joined into one table (adds only), handed back to all
+  --- of them, so whichever BiS addon is still installed next week has it all. nil while the fence is shut.
+  function lib:LootBook()
+    -- kept until the guild can have changed (PLAYER_GUILD_UPDATE, the fence check, a new store): a loot line in a
+    -- raid must not ask the client who we are every time
+    if self._lootBook then return self._lootBook end
+    local g, me = self:LootGuild(), PlayerName()
+    if not (g and me) then return nil end
+    local key = g .. "\1" .. me
+    local book
+    for _, s in ipairs(stores()) do
+      if type(s.books) ~= "table" then s.books = {} end
+      if type(s.books[g]) ~= "table" then s.books[g] = {} end
+      local b = s.books[g][me]
+      if type(b) == "table" and type(b.nights) == "table" then
+        b.bossNames = type(b.bossNames) == "table" and b.bossNames or {}
+        if not book then book = b elseif b ~= book then joinBook(book, b) end
+      end
+    end
+    book = book or { nights = {}, bossNames = {} }
+    for _, s in ipairs(stores()) do s.books[g][me] = book end
+    trim(book)
+    self._lootBook, self._lootBookKey = book, key
+    return book
+  end
+
+  --- An embedder's saved table (one line, like RideStore). Without one the book lasts the session.
+  function lib:LootStore(tbl)
+    if type(tbl) ~= "table" then return nil end
+    for _, s in ipairs(self.lootStores) do if s == tbl then return tbl end end
+    self.lootStores[#self.lootStores + 1] = tbl
+    self._lootBook = nil
+    return tbl
+  end
+
+  function lib:LootQuality()
+    for _, s in ipairs(self.lootStores) do if tonumber(s.q) then return tonumber(s.q) end end
+    return tonumber(self._lootMem.q) or self.LOOT_MIN_Q
+  end
+  function lib:SetLootQuality(q)
+    q = tonumber(q)
+    if not q then return nil end
+    for _, s in ipairs(stores()) do s.q = q end
+    return q
+  end
+
+  --- THE FENCE MOVES. In a guild now: any other guild's book of this character is from a guild they left. Seen in a
+  --- guild this session and plainly in none now: that book goes. A blank answer (the seconds after login) moves
+  --- nothing; another character's book is never touched.
+  function lib:LootGuildCheck()
+    local g, me = self:LootGuild(), PlayerName()
+    self._lootBook = nil
+    if not me then return end
+    if g then
+      self._lootGuildSeen = g
+      for _, s in ipairs(stores()) do
+        for gk, chars in pairs(s.books or {}) do
+          if gk ~= g and type(chars) == "table" then chars[me] = nil end
+        end
+      end
+    elseif self._lootGuildSeen and IsInGuild and not IsInGuild() then
+      for _, s in ipairs(stores()) do
+        local chars = s.books and s.books[self._lootGuildSeen]
+        if type(chars) == "table" then chars[me] = nil end
+      end
+      self._lootGuildSeen = nil
+    end
+  end
+
+  --- Is this raid ours? More than LOOT_GUILD_SHARE of its members in our guild. Asked at most every 5 s.
+  function lib:LootOurs()
+    local now = Now()
+    if self._lootOursAt and now - self._lootOursAt < 5 then return self._lootOurs end
+    local n, ours = 0, 0
+    ForEachMember(function(unit, name)
+      n = n + 1
+      local ok, v = pcall(UnitIsInMyGuild, unit)
+      if ok and v ~= nil and not Secret(v) then
+        if v then ours = ours + 1 end
+      elseif name and self:InGuild(name) then
+        ours = ours + 1
+      end
+    end)
+    self._lootOurs = n > 0 and ours / n > self.LOOT_GUILD_SHARE
+    self._lootOursAt = now
+    return self._lootOurs
+  end
+
+  --- Where loot is recorded: "guild" or "pug" (and the raid's instance id), or nil. A raid instance AND a raid group
+  --- AND a guild book - nothing else ever records.
+  --- (Read from the flag LootRecheck keeps on every loading screen, zone and roster change - asked once per line.)
+  function lib:LootWhere()
+    if not (self.enabled and self._lootIn) then return nil end
+    if not self:LootBook() then return nil end
+    return self:LootOurs() and "guild" or "pug", self._lootInst or 0
+  end
+
+  -- the in-raid flag the loot line reads first, so a loot storm outside a raid costs nothing
+  function lib:LootRecheck()
+    local was = self._lootIn
+    local ok, _, kind, _, _, _, _, _, inst = pcall(GetInstanceInfo)
+    self._lootIn = ok and not Secret(kind) and kind == "raid" and (IsInRaid and IsInRaid()) and true or false
+    self._lootInst = ok and plainNum(inst) or 0
+    self._lootOursAt = nil
+    if was and not self._lootIn then self:LootShareSoon(wait(self.LOOT_SHARE_WAIT)) end
+    return self._lootIn
+  end
+
+  local function nightFor(book, id, create)
+    local night = book.nights[id]
+    if night or not create then return night end
+    night = { drops = {} }
+    book.nights[id] = night
+    trim(book)                       -- a night older than all ten kept is trimmed at once: nil, nothing taken
+    return book.nights[id]
+  end
+
+  local function quality(item, link)
+    local ok, q = pcall(C_Item.GetItemQualityByID, item)
+    if ok and plainNum(q) then return q end
+    if link then
+      local iq = string.match(link, "|cnIQ(%d):")
+      if iq then return tonumber(iq) end
+      local hex = string.match(link, "|c(%x%x%x%x%x%x%x%x)")
+      local byHex = { ffa335ee = 4, ff0070dd = 3, ff1eff00 = 2, ffff8000 = 5, ffe6cc80 = 6, ffffffff = 1, ff9d9d9d = 0 }
+      if hex then return byHex[string.lower(hex)] end
+    end
+    return nil
+  end
+
+  --- A name as the book keeps it: the member's whole name when the raid has them, else the name as given.
+  local function whole(name)
+    name = Short(name)
+    if not name then return nil end
+    local unit = UnitOf(name)
+    return (unit and FullName(unit)) or name
+  end
+
+  --- Add one drop to a night. src: "line" | "roll" | "gargul" (my own sighting, copies counted per source so two
+  --- sources of one copy count once) or nil (heard from a guildmate: n and k only ever grow).
+  function lib:LootAdd(id, d, witness, src)
+    local book = self:LootBook()
+    if not book then return nil end
+    local night = nightFor(book, id, true)
+    if not night then return nil end
+    local key = d.item .. ":" .. d.who .. ":" .. (d.inst or 0)
+    local e, new = night.drops[key], false
+    if not e then
+      e = { item = d.item, who = d.who, inst = d.inst or 0, by = {}, n = 0, t = d.t or ServerNow() }
+      night.drops[key], new = e, true
+    end
+    if witness then e.by[witness] = true end
+    if (not e.boss or e.boss == 0) and d.boss and d.boss ~= 0 then e.boss = d.boss end
+    if d.pug then e.pug = true end
+    if src then
+      e.c = e.c or {}
+      e.c[src] = (e.c[src] or 0) + (d.n or 1)
+      for _, v in pairs(e.c) do if v > e.n then e.n = v end end
+    elseif (d.n or 1) > e.n then
+      e.n = d.n or 1
+    end
+    if (d.k or 0) > (e.k or 0) then e.k = d.k end
+    if new then fire("LOOT", id, key, e) end
+    return e, new
+  end
+
+  --- I saw a drop. who: a name, or "player". Gated on the raid, the quality, and (in a pug) on it being mine.
+  function lib:LootSaw(item, who, link, n, src)
+    if (quality(item, link) or 0) < self:LootQuality() then     -- most raid lines are trash: asked first, alone
+      self.lootSeen.low = self.lootSeen.low + 1
+      return nil
+    end
+    local where, inst = self:LootWhere()
+    if not where then return nil end
+    local me = PlayerName()
+    who = (who == "player") and me or whole(who)
+    if not who then self.lootSeen.odd = self.lootSeen.odd + 1 return nil end
+    if where == "pug" and who ~= me then return nil end              -- nothing about other players in a pug
+    local id = self:LootNightId()
+    local book = self:LootBook()
+    local night = nightFor(book, id, true)
+    if not night then return nil end
+    night.t0 = night.t0 or ServerNow()
+    night.inst = inst
+    if where == "guild" then night.ours = true else night.pug = true end
+    local boss = self._lootBoss
+    boss = (boss and Now() - boss.t <= self.LOOT_BOSS_FOR) and boss.id or 0
+    local e = self:LootAdd(id, { item = item, who = who, inst = inst, boss = boss, n = n or 1,
+                                 pug = (where == "pug") or nil }, me, src)
+    if e then self.lootSeen.kept = self.lootSeen.kept + 1 end
+    return e
+  end
+
+  -- the client's loot lines turned into patterns: %s -> (.+), %d -> (%d+); the trailing full stop optional
+  local function patterns()
+    local key = tostring(_G.LOOT_ITEM) .. tostring(_G.LOOT_ITEM_SELF) .. tostring(_G.LOOT_ITEM_MULTIPLE)
+                .. tostring(_G.LOOT_ITEM_SELF_MULTIPLE)
+    if lib._lootPat and lib._lootPatKey == key then return lib._lootPat end
+    local out = {}
+    for _, f in ipairs({ { "LOOT_ITEM_SELF_MULTIPLE", true, true }, { "LOOT_ITEM_SELF", true },
+                         { "LOOT_ITEM_MULTIPLE", false, true }, { "LOOT_ITEM", false } }) do
+      local fmt = _G[f[1]]
+      if type(fmt) ~= "string" then fmt = lib.LOOT_FALLBACK[f[1]] end
+      fmt = string.gsub(fmt, "%.$", "")
+      local p = string.gsub(fmt, "([%(%)%.%[%]%*%+%-%?%^%$])", "%%%1")
+      p = string.gsub(p, "%%s", "(.+)")
+      p = string.gsub(p, "%%d", "(%%d+)")
+      out[#out + 1] = { "^" .. p .. "%.?$", f[2], f[3] }
+    end
+    lib._lootPat, lib._lootPatKey = out, key
+    return out
+  end
+  lib._LootPatterns = patterns
+
+  --- CHAT_MSG_LOOT. Outside a raid: one flag, nothing else. A hidden line is counted, never read.
+  function lib:OnLootLine(msg)
+    if not self._lootIn then return nil end
+    self.lootSeen.lines = self.lootSeen.lines + 1
+    if Secret(msg) then self.lootSeen.hidden = self.lootSeen.hidden + 1 return nil end
+    if type(msg) ~= "string" or not string.find(msg, "|Hitem:", 1, true) then return nil end
+    for _, p in ipairs(patterns()) do
+      local a, b, c = string.match(msg, p[1])
+      if a then
+        local who, link, n
+        if p[2] then who, link, n = "player", a, b else who, link, n = a, b, c end
+        local item = tonumber(string.match(link or "", "|Hitem:(%d+)"))
+        if not item then return nil end
+        return self:LootSaw(item, who, link, tonumber(n) or 1, "line")
+      end
+    end
+    return nil
+  end
+
+  --- LOOT_HISTORY_UPDATE_DROP: a group-loot roll has a winner. Read once per drop (the update fires again and again).
+  --- Forever names the list key lootListKey, and one encounter + key can hold two drops: keyed with the item too.
+  function lib:OnLootRoll(enc, list)
+    if not self._lootIn then return nil end
+    enc, list = plainNum(enc), plainNum(list)
+    if not (enc and list and C_LootHistory) then return nil end
+    local ok, drop = pcall(C_LootHistory.GetSortedInfoForDrop, enc, list)
+    if not ok or type(drop) ~= "table" or type(drop.winner) ~= "table" then return nil end
+    local link, who = plainStr(drop.itemHyperlink), plainStr(drop.winner.playerName)
+    if not (link and who) then self.lootSeen.hidden = self.lootSeen.hidden + 1 return nil end
+    local item = tonumber(string.match(link, "|Hitem:(%d+)"))
+    if not item then return nil end
+    local book = self:LootBook()
+    local night = book and nightFor(book, self:LootNightId(), true)
+    if not night then return nil end
+    local dk = enc .. ":" .. list .. ":" .. item
+    night.rolls = night.rolls or {}
+    if night.rolls[dk] then return nil end
+    local e = self:LootSaw(item, who, link, 1, "roll")
+    if e then night.rolls[dk] = true self.lootSeen.rolls = self.lootSeen.rolls + 1 end
+    return e
+  end
+
+  --- ENCOUNTER_END: the last kill names the drops after it.
+  function lib:OnLootBoss(id, name, success)
+    id, success = plainNum(id), plainNum(success)
+    if not (id and success == 1) then return nil end
+    self._lootBoss = { id = id, t = Now() }
+    local book = self._lootIn and self:LootBook()
+    name = plainStr(name)
+    if book and name then book.bossNames[id] = name end
+    return id
+  end
+
+  --- Gargul's awards for a night I raided (Gargul syncs them to every raider): read when the night ends.
+  function lib:LootGargul(id)
+    local db = _G.GargulDB
+    local hist = type(db) == "table" and type(db.AwardHistory) == "table" and db.AwardHistory or nil
+    local book = self:LootBook()
+    local night = book and book.nights[id]
+    if not (hist and night and (night.ours or night.pug)) then return 0 end
+    local me, n = PlayerName(), 0
+    night.gg = night.gg or {}
+    for sum, a in pairs(hist) do
+      if type(sum) == "string" and type(a) == "table" and not night.gg[sum] then
+        local t, item, who = tonumber(a.timestamp), tonumber(a.itemID), plainStr(a.awardedTo)
+        if t and item and who and not string.find(who, "||de||", 1, true) and self:LootNightId(t) == id
+           and t >= (night.t0 or 0) - 300 and (quality(item, plainStr(a.itemLink)) or 0) >= self:LootQuality() then
+          who = whole(who)
+          local pug = not night.ours
+          if who and (not pug or who == me) then
+            self:LootAdd(id, { item = item, who = who, inst = night.inst or 0, n = 1, pug = pug or nil, t = t }, me,
+                         "gargul")
+            n = n + 1
+          end
+          night.gg[sum] = true
+        end
+      end
+    end
+    self.lootSeen.gargul = self.lootSeen.gargul + n
+    return n
+  end
+
+  -- one entry on the wire: item.who.boss.n.k.f (f = 1: my book flags two answers for it)
+  local function entry(e, two)
+    local k = math.max(count(e.by), e.k or 0)
+    return e.item .. "." .. e.who .. "." .. (e.boss or 0) .. "." .. (e.n or 1) .. "." .. k .. "." .. (two and 1 or 0)
+  end
+
+  -- THE LINES WAITING TO GO: a long list leaves LOOT_PER_PASS lines at a time, never more than the outbox can send
+  -- before its 30 s stale limit, never in a fight or the chat lockdown. A job = one packed line.
+  lib._lootJobs = lib._lootJobs or {}
+  lib._lootQueued = lib._lootQueued or setmetatable({}, { __mode = "k" })   -- drops already in a job (this session)
+
+  local function pack(cmd, id, inst, list, mark, twos)
+    local job
+    for _, e in ipairs(list) do
+      local s = entry(e, twos and twos[e])
+      if job and job.size + #s + 1 > lib.LOOT_PACK then job = nil end
+      if not job then
+        job = { cmd = cmd, id = id, inst = inst, parts = {}, es = {}, size = 0, mark = mark }
+        lib._lootJobs[#lib._lootJobs + 1] = job
+      end
+      job.parts[#job.parts + 1] = s
+      job.es[#job.es + 1] = e
+      job.size = job.size + #s + 1
+      if mark then lib._lootQueued[e] = true end
+    end
+  end
+
+  function lib:LootPump()
+    self._lootPumpArmed = nil
+    local jobs = self._lootJobs
+    if #jobs == 0 or not self.enabled then return 0 end
+    if (InCombatLockdown and InCombatLockdown()) or ChatLocked() then
+      self._lootPumpArmed = After(30, function() lib:LootPump() end)
+      return 0
+    end
+    local sent = 0
+    while #jobs > 0 and sent < self.LOOT_PER_PASS and #self.outbox < 20 do
+      local j = jobs[1]
+      local ok
+      if j.cmd == "BOSS" then ok = self:SendTo("GUILD", "DROP", "BOSS", j.id, j.boss, j.name)
+      else ok = self:SendTo("GUILD", "DROP", j.cmd, j.id, j.inst, table.concat(j.parts, ";")) end
+      if not ok then self.lootSeen.refused = self.lootSeen.refused + 1 break end
+      table.remove(jobs, 1)
+      sent = sent + 1
+      if j.mark then for _, e in ipairs(j.es) do e.sh = true end end
+      if j.cmd == "SAW" then self.lootSeen.shared = self.lootSeen.shared + 1 end
+    end
+    if #jobs > 0 then self._lootPumpArmed = After(self.LOOT_PER_PASS + 2, function() lib:LootPump() end) end
+    return sent
+  end
+
+  local function pump()
+    if not lib._lootPumpArmed then lib:LootPump() end
+  end
+
+  --- THE NIGHT ENDED (or a login found sightings not yet shared): every sighting of mine goes to the guild.
+  --- Gargul's awards for tonight and last night are read first.
+  function lib:LootShare()
+    self._lootShareArmed = nil
+    if not self.enabled or self._lootIn then return 0 end         -- the night is not over: shared when it is
+    local book = self:LootBook()
+    if not book then return 0 end
+    local me, recent, jobs = PlayerName(), self:LootNightId(ServerNow() - 86400), #self._lootJobs
+    for _, id in ipairs(nightIds(book)) do
+      local night = book.nights[id]
+      if id >= recent then self:LootGargul(id) end
+      local byInst, bosses = {}, {}
+      for _, e in pairs(night.drops) do
+        if not e.sh and not e.pug and e.by[me] and not self._lootQueued[e] then
+          byInst[e.inst] = byInst[e.inst] or {}
+          table.insert(byInst[e.inst], e)
+          if e.boss and e.boss ~= 0 then bosses[e.boss] = true end
+        end
+      end
+      night.sentBoss = night.sentBoss or {}
+      for boss in pairs(bosses) do
+        local name = book.bossNames[boss]
+        if name and not night.sentBoss[boss] then
+          night.sentBoss[boss] = true
+          self._lootJobs[#self._lootJobs + 1] = { cmd = "BOSS", id = id, boss = boss, name = name }
+        end
+      end
+      for inst, list in pairs(byInst) do
+        table.sort(list, function(a, b) return a.item .. a.who < b.item .. b.who end)
+        pack("SAW", id, inst, list, true)
+      end
+    end
+    pump()
+    return #self._lootJobs - jobs
+  end
+
+  function lib:LootShareSoon(delay)
+    if self._lootShareArmed then return true end
+    if After(delay or 1, function() lib:LootShare() end) then self._lootShareArmed = true return true end
+    return false
+  end
+
+  --- Once a session, after login: the nights I hold, so whoever holds others sends them (a reinstall, a night missed).
+  function lib:LootAsk()
+    local book = self:LootBook()
+    if not (book and self.enabled) then return false end
+    if (InCombatLockdown and InCombatLockdown()) or ChatLocked() or self._lootIn then
+      return After(60, function() lib:LootAsk() end)
+    end
+    self._lootAsked = true
+    return self:SendTo("GUILD", "DROP", "ASK", table.concat(nightIds(book), ","))
+  end
+
+  local function guildChannel() return lib._chan == "GUILD" end
+
+  -- a drop as somebody sent it, checked field by field: nothing odd gets in
+  local function parseEntry(s)
+    local item, who, boss, n, k, f = string.match(s, "^(%d+)%.([^%.;:]+)%.(%d+)%.(%d+)%.(%d+)%.?([01]?)$")
+    item, boss, n, k = tonumber(item), tonumber(boss), tonumber(n), tonumber(k)
+    if not (item and item > 0 and item < 10000000 and who and #who <= 48 and n and n >= 1 and n <= 20
+            and k and k <= 80 and boss) then return nil end
+    return { item = item, who = who, boss = boss, n = n, k = k, two = (f == "1") or nil }
+  end
+  local function nightOk(id)
+    id = tonumber(id)
+    if not id or id < 20000101 or id > lib:LootNightId(ServerNow() + 86400) then return nil end
+    return id
+  end
+
+  local function heard(sender, id, inst, blob, witness)
+    if not guildChannel() then return nil end
+    id, inst = nightOk(id), tonumber(inst)
+    if not (id and inst and type(blob) == "string") then return nil end
+    lib._lootHeard[id] = ServerNow()
+    local took = 0
+    for s in string.gmatch(blob, "[^;]+") do
+      local d = parseEntry(s)
+      if d then
+        d.inst = inst
+        if witness then d.k = math.max(d.k, 1) end
+        local e = lib:LootAdd(id, d, witness and sender or nil, nil)
+        if e then
+          took = took + 1
+          if d.two then e.tw = true end           -- somebody's book saw two answers here: it stays flagged
+        end
+      end
+    end
+    lib.lootSeen.heard = lib.lootSeen.heard + took
+    return took
+  end
+
+  lib.handlers.DROP = lib.handlers.DROP or {}
+  lib.handlers.DROP.SAW = function(sender, id, inst, blob) return heard(sender, id, inst, blob, true) end
+  lib.handlers.DROP.HAD = function(sender, id, inst, blob) return heard(sender, id, inst, blob, false) end
+  lib.handlers.DROP.BOSS = function(sender, id, boss, name)
+    if not guildChannel() then return nil end
+    boss = tonumber(boss)
+    local book = lib:LootBook()
+    if not (book and boss and type(name) == "string" and #name <= 64) then return nil end
+    book.bossNames[boss] = book.bossNames[boss] or name
+    return true
+  end
+  lib.handlers.DROP.ASK = function(sender, list)
+    if not guildChannel() then return nil end
+    local book = lib:LootBook()
+    if not book then return nil end
+    local have = {}
+    for id in string.gmatch(list or "", "%d+") do have[tonumber(id)] = true end
+    local asked = ServerNow()
+    lib._lootAnswered = lib._lootAnswered or {}
+    if (lib._lootAnswered[sender] or 0) > asked - 60 then return nil end
+    lib._lootAnswered[sender] = asked
+    local function answer()
+      for _, id in ipairs(nightIds(book)) do
+        if not have[id] and (lib._lootHeard[id] or 0) < asked then
+          local twos = {}
+          for _, r in ipairs(lib:LootNight(id)) do if r.two then twos[book.nights[id].drops[r.key]] = true end end
+          local byInst = {}
+          for _, e in pairs(book.nights[id].drops) do
+            if not e.pug and not e.rm then
+              byInst[e.inst] = byInst[e.inst] or {}
+              table.insert(byInst[e.inst], e)
+            end
+          end
+          for inst, l in pairs(byInst) do
+            table.sort(l, function(a, b) return a.item .. a.who < b.item .. b.who end)
+            pack("HAD", id, inst, l, false, twos)
+          end
+        end
+      end
+      pump()
+    end
+    if not After(wait(lib.LOOT_ANSWER_WAIT), answer) then answer() end
+    return true
+  end
+
+  local function rankOf(name)
+    local n = (GetNumGuildMembers and GetNumGuildMembers()) or 0
+    for i = 1, n do
+      local who, _, rank = GetGuildRosterInfo(i)
+      if Short(who) == name then return plainNum(rank) end
+    end
+    return nil
+  end
+  lib.handlers.DROP.DEL = function(sender, id, item, who, inst)
+    if not guildChannel() then return nil end
+    local rank = rankOf(sender)
+    if not (rank and rank <= lib.LOOT_OFFICER) then return nil end
+    id, item, inst = nightOk(id), tonumber(item), tonumber(inst)
+    if not (id and item and inst and type(who) == "string" and who ~= "") then return nil end
+    local e = lib:LootAdd(id, { item = item, who = who, inst = inst, n = 1 }, nil, nil)
+    if e and not e.rm then e.rm = { by = sender, t = ServerNow() } end
+    return e and true or nil
+  end
+
+  --- An officer removes a drop, on purpose, with their name on it. It stays in the book, marked; the guild hears.
+  function lib:LootRemove(id, key)
+    local ok, _, _, rank = pcall(GetGuildInfo, "player")
+    rank = ok and plainNum(rank) or nil
+    if not (rank and rank <= self.LOOT_OFFICER) then return false, "officers only" end
+    local book = self:LootBook()
+    local e = book and book.nights[id] and book.nights[id].drops[key]
+    if not e then return false, "no such drop" end
+    e.rm = e.rm or { by = PlayerName(), t = ServerNow() }
+    self:SendTo("GUILD", "DROP", "DEL", id, e.item, e.who, e.inst)
+    fire("LOOT", id, key, e)
+    return true
+  end
+
+  --- The nights held, newest first.
+  function lib:LootNights()
+    local book = self:LootBook()
+    return book and nightIds(book) or {}
+  end
+
+  --- One night's drops, for any addon to draw: { key, item, who, inst, boss, bossName, n, seen, two, pug, removed,
+  --- src, t }. TWO ANSWERS: one item in one raid with more winners than any one person saw copies of - kept, both
+  --- flagged, never resolved by a guess.
+  function lib:LootNight(id)
+    local book = self:LootBook()
+    local night = book and book.nights[tonumber(id) or id]
+    if not night then return {} end
+    local out, groups = {}, {}
+    for key, e in pairs(night.drops) do
+      local r = { key = key, item = e.item, who = e.who, inst = e.inst, boss = e.boss or 0, n = e.n or 1,
+                  bossName = e.boss and book.bossNames[e.boss] or nil, seen = math.max(count(e.by), e.k or 0),
+                  pug = e.pug or nil, removed = e.rm, src = e.c, t = e.t, two = e.tw or nil }
+      out[#out + 1] = r
+      if not e.pug and not e.rm and next(e.by) then           -- only sightings can disagree; a relayed copy cannot
+        local g = e.item .. ":" .. e.inst
+        groups[g] = groups[g] or {}
+        table.insert(groups[g], { r = r, e = e })
+      end
+    end
+    for _, list in pairs(groups) do
+      if #list > 1 then
+        local per, most = {}, 0
+        for _, x in ipairs(list) do
+          for w in pairs(x.e.by) do per[w] = (per[w] or 0) + 1 end
+        end
+        for _, v in pairs(per) do if v > most then most = v end end
+        if #list > most then for _, x in ipairs(list) do x.r.two = true end end
+      end
+    end
+    table.sort(out, function(a, b) return (a.t or 0) < (b.t or 0) or ((a.t or 0) == (b.t or 0) and a.key < b.key) end)
+    return out
+  end
+
+  function lib:StartLoot()
+    if self._lootFrame or not CreateFrame then return end
+    local f = CreateFrame("Frame")
+    self._lootFrame = f
+    self:RegisterGuildMod("DROP")
+    -- registered ONCE, here, and gated in the handler (minor 19: never switched from a timer)
+    for _, ev in ipairs({ "CHAT_MSG_LOOT", "ENCOUNTER_END", "LOOT_HISTORY_UPDATE_DROP", "PLAYER_ENTERING_WORLD",
+                          "ZONE_CHANGED_NEW_AREA", "GROUP_ROSTER_UPDATE", "PLAYER_GUILD_UPDATE" }) do
+      pcall(f.RegisterEvent, f, ev)
+    end
+    f:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, a5)
+      if event == "CHAT_MSG_LOOT" then lib:OnLootLine(a1)
+      elseif event == "ENCOUNTER_END" then lib:OnLootBoss(a1, a2, a5)
+      elseif event == "LOOT_HISTORY_UPDATE_DROP" then lib:OnLootRoll(a1, a2)
+      elseif event == "PLAYER_GUILD_UPDATE" then
+        lib._lootBook = nil
+        if not After(5, function() lib:LootGuildCheck() end) then lib:LootGuildCheck() end
+      else
+        lib:LootRecheck()
+        if event == "PLAYER_ENTERING_WORLD" then
+          After(10, function() lib:LootGuildCheck() end)
+          if not lib._lootIn then lib:LootShareSoon(wait(lib.LOOT_ASK_WAIT)) end
+          if not lib._lootAskArmed then
+            lib._lootAskArmed = true
+            After(wait(lib.LOOT_ASK_WAIT), function() lib:LootAsk() end)
+          end
+        end
+      end
+    end)
+  end
+end
+if lib._booted then lib:StartLoot() end
+
+--------------------------------------------------------------------
 -- the one slash: status and the honest off switch
 --------------------------------------------------------------------
 
@@ -2740,6 +3470,29 @@ if SlashCmdList then
             end
             say("  ...the last looks:")
             for i = math.max(1, #t - 7), #t do say("  " .. t[i]) end
+        elseif msg == "loot epic" or msg == "loot green" or msg == "loot blue" then
+            local q = lib:SetLootQuality(({ ["loot epic"] = 4, ["loot blue"] = 3, ["loot green"] = 2 })[msg])
+            say(("loot: keeping %s and better from now on"):format(({ [2] = "green", [3] = "blue", [4] = "epic" })[q]))
+        elseif msg == "loot" then
+            -- minor 21: the newest raid night in the book, and what the loot line let us read
+            local s = lib.lootSeen
+            say(("loot: %d raid lines heard, %d hidden by the game, %d kept, %d from rolls, %d from Gargul, %d heard from the guild")
+                :format(s.lines, s.hidden, s.kept, s.rolls, s.gargul, s.heard))
+            local nights = lib:LootNights()
+            if not lib:LootBook() then say("loot: no guild book (not in a guild yet, or the game has not said which)") end
+            local id = nights[1]
+            if id then
+                local list = lib:LootNight(id)
+                say(("night %d (%d of %d nights kept): %d drops"):format(id, 1, #nights, #list))
+                for _, r in ipairs(list) do
+                    local ok, nm = pcall(C_Item.GetItemNameByID, r.item)
+                    nm = (ok and type(nm) == "string" and not lib.Secret(nm)) and nm or ("item " .. r.item)
+                    say(("  %s%s - %s%s - seen by %d%s%s%s"):format(nm, r.n > 1 and (" x" .. r.n) or "", r.who,
+                        r.bossName and (" (" .. r.bossName .. ")") or "", r.seen, r.two and " - TWO ANSWERS" or "",
+                        r.pug and " - earned on your own (pug)" or "", r.removed and (" - removed by " .. r.removed.by) or ""))
+                end
+            end
+            say("/biscomm loot epic | blue | green - the lowest quality kept")
         elseif msg == "share on" then
             lib:SetSharing(true); say("share on - your guild sees where you are on their map (while you move, outside instances)")
         elseif msg == "ver" or msg == "versions" then
@@ -2777,7 +3530,7 @@ if SlashCmdList then
             say(("sent %d, refused %d, waiting %d%s%s"):format(lib.sentCount or 0, lib.refusedCount or 0,
                 #(lib.outbox or {}), lib._lastError and (", last trouble: " .. lib._lastError) or "",
                 OutgoingBlocked() and " (the realm says restricted - Forever always does; ignored)" or ""))
-            say("/biscomm on | off  -  /biscomm share on | off  -  /biscomm ride (the ride clock's log)  -  /biscomm ver (who runs what)")
+            say("/biscomm on | off  -  /biscomm share on | off  -  /biscomm ride (the ride clock's log)  -  /biscomm ver (who runs what)  -  /biscomm loot (raid loot)")
         end
     end
 end
