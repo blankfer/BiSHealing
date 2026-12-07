@@ -1477,7 +1477,9 @@ function EN.PaintStatus(sp)
         local h = e.box.GetHeight and e.box:GetHeight()
         local px = math.floor(math.max(S.min, math.min(S.max, (type(h) == "number" and h > 0 and h or 20) * S.size)))
         fs:SetFont("Fonts\\ARIALN.TTF", px, "THICKOUTLINE")
-        fs:SetPoint("CENTER", e.box, "CENTER", 0, 0)
+        -- in the middle of the HEALTH BAR, not of the whole box (6 Dec 2026, Arn: "lower it so it can be right in the middle
+        -- of the health bar" - centred on the box it sat half on the name header); the bar moves with the header, so it follows
+        fs:SetPoint("CENTER", e.bar, "CENTER", 0, 0)
         e.status = fs
     end
     local fs = e.status

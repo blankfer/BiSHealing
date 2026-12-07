@@ -17288,6 +17288,9 @@ do
                     ok(holder and holder ~= tsp.en.box and holder:GetFrameLevel() > barLvl + 3,
                        "the word stands OVER the health bar and its overheal bands, not under them",
                        holder and holder.GetFrameLevel and holder:GetFrameLevel(), barLvl)
+                    local pt = fs.points and fs.points[#fs.points]
+                    ok(pt and pt[1] == "CENTER" and pt[2] == tsp.en.bar and pt[3] == "CENTER",
+                       "the word in the middle of the health bar, not of the box with its name header (Arn, 6 Dec)")
                     STATE.dead[u] = nil
                     _G.UnitIsConnected = function(x) return x ~= u end
                     EN.Paint(tsp)
