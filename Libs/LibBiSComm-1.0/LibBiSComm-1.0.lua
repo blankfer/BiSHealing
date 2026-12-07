@@ -64,7 +64,10 @@
 -- minor 21 (7 Dec 2026): DROP - the raid loot recorder. In a guild raid every guildie with any BiS addon keeps what
 -- dropped and who got it (the last 10 nights), shares it on GUILD when the night ends, and merges only by adding;
 -- lib:LootStore(db.x) / LootNights / LootNight / LootRemove, /biscomm loot. Handlers can ask lib._chan.
-local MAJOR, MINOR = "LibBiSComm-1.0", 21
+-- minor 22 (7 Dec 2026): SPOT retired - nothing sends where you are (no BiS addon draws guildmates on a map since
+-- BiS Guild's WHERE page and world-map dots went the same day). lib:Sharing / SetSharing and friends are gone;
+-- embedders' `if lib.SetSharing` rows hide themselves; /biscomm share says it is retired. The RIDE clock is untouched.
+local MAJOR, MINOR = "LibBiSComm-1.0", 22
 
 local lib = _G.LibBiSComm
 if lib and (lib.MINOR or 0) >= MINOR then return end   -- an equal or newer copy won
@@ -980,7 +983,6 @@ function lib:Boot()
     reg("CANCEL_SUMMON")
     reg("GUILD_ROSTER_UPDATE")
     reg("ADDON_RESTRICTION_STATE_CHANGED")     -- Forever: the lockdown starting or lifting (minor 10)
-    if self.StartSpots then self:StartSpots() end -- minor 12: guild spots
     if self.StartRides then self:StartRides() end -- minor 15: the ride clock
     if self.StartFojji then self:StartFojji() end -- minor 16: FojjiCore's Experience and Campfires windows
     if self.StartBisIn then self:StartBisIn() end -- minor 19: BiS> in's two events, registered once, here
@@ -1059,113 +1061,36 @@ function lib:OnRoster()
 end
 
 --------------------------------------------------------------------
--- SPOT: where your guildmates are, for a map (minor 12)
+-- SPOT: retired (minor 22)
 --------------------------------------------------------------------
--- Arn, 14 Oct 2026: "what are the chances we can show all guild locations?" - the game hands an
--- addon the GROUP's positions only, so BiS clients share their own: "on by default but toggleable,
--- lets cascading small guild 15 sec as it get bigger maybe once a min" - and in the LIBRARY, so
--- every BiS addon shares and one switch rules them all ("or does it go in a library?").
+-- Minor 12 (14 Oct 2026) had every BiS addon send your spot on the GUILD channel while you moved
+-- (SPOT|AT|uiMapID|x|y), for BiS Tools' map and later BiS Guild's WHERE page and world-map dots.
+-- Arn, 7 Dec 2026, retiring the last reader: "we can remove that too, open maps already does that" - and,
+-- for the sending: "yes go ahead". So nothing is sent, nothing is kept, and an old copy's SPOT from a
+-- guildmate is dropped at the door (no guildMods.SPOT: OnMessage refuses a GUILD mod it does not know).
+-- The RIDE clock never used any of it: it reads only your own position, here, and has its own messages.
 --
---   SPOT|AT|uiMapID|x|y     x, y 0-1 on that zone map, three decimals; GUILD channel only
---
--- Sent only while you MOVE (past SPOT_STEP of the map since the last one), never inside an
--- instance or with a hidden position, at most every 15 s with up to 20 guildmates online, 30 s up
--- to 50, 60 s beyond. Received into lib.spots[name] = { map, x, y, at } and fired as "SPOT"; a spot
--- older than SPOT_STALE is a lie about where somebody is, and dropped. The lib has no SavedVariables:
--- each embedder remembers the switch (db.commShare) beside the comm switch, as it does /biscomm off.
-lib.spots = lib.spots or {}
-if lib.share == nil then lib.share = true end
-lib.guildMods.SPOT = true
-local SPOT_CHECK, SPOT_STEP, SPOT_STALE = 5, 0.012, 180
--- STANDING STILL STILL SHOWS (minor 13; Arn, 18 Oct: a guildmate standing in Undercity was gone from
--- the map - he had sent his spot once, then stood, and three minutes on every map dropped it as
--- stale). Still, the spot goes again every SPOT_RESEND - inside SPOT_STALE, so it never lapses.
-local SPOT_RESEND = 120
-lib.SPOT_CHECK, lib.SPOT_STEP, lib.SPOT_STALE, lib.SPOT_RESEND = SPOT_CHECK, SPOT_STEP, SPOT_STALE, SPOT_RESEND
+-- Gone: lib:Sharing / SetSharing / ShareTick / ShareEvery / MySpot / Spots / StartSpots, lib.spots, lib.share,
+-- the "SPOT" callback. Every embedder asked `if lib.SetSharing then` (minor 12 said to), so their "share my
+-- spot" rows hide themselves, and an older copy of an addon running beside this lib keeps working.
+-- AN UPGRADE IN PLACE: an older copy that loaded first may already be ticking - stopped here, its state dropped.
+-- Saved `commShare` values in the embedders' own saves are left alone: harmless, read by nothing.
+if lib._spotTicker then
+    if lib._spotTicker.Cancel then pcall(lib._spotTicker.Cancel, lib._spotTicker) end
+    lib._spotTicker = nil
+end
+lib.guildMods.SPOT = nil
+lib.handlers.SPOT = nil
+lib.spots, lib.share, lib._spotSent = nil, nil, nil
+lib.SPOT_CHECK, lib.SPOT_STEP, lib.SPOT_STALE, lib.SPOT_RESEND = nil, nil, nil, nil
+for _, k in ipairs({ "Sharing", "SetSharing", "ShareTick", "ShareEvery", "MySpot", "Spots", "StartSpots" }) do
+    lib[k] = nil
+end
 
 local function plainNum(v)
     if v == nil or Secret(v) or type(v) ~= "number" then return nil end
     return v
 end
-
-function lib:Sharing() return self.share and true or false end
-function lib:SetSharing(on)
-    self.share = on and true or false
-    if not self.share then self._spotSent = nil end
-end
-
---- How often to send, by how many guildmates are online.
-function lib:ShareEvery()
-    local ok, _, online = pcall(GetNumGuildMembers)
-    online = ok and plainNum(online) or 0
-    if online <= 20 then return 15 elseif online <= 50 then return 30 end
-    return 60
-end
-
---- My spot on my zone map, or nil (an instance, a hidden position, no map).
-function lib:MySpot()
-    if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition) then return nil end
-    if IsInInstance then
-        local ok, inside = pcall(IsInInstance)
-        if not ok or Secret(inside) or inside then return nil end
-    end
-    local ok, map = pcall(C_Map.GetBestMapForUnit, "player")
-    map = ok and plainNum(map) or nil
-    if not map then return nil end
-    local ok2, pos = pcall(C_Map.GetPlayerMapPosition, map, "player")
-    if not ok2 or pos == nil or Secret(pos) then return nil end
-    local ok3, x, y = pcall(function() return pos:GetXY() end)
-    if not ok3 then return nil end
-    x = plainNum(x)
-    y = plainNum(y)
-    if not (x and y) or (x == 0 and y == 0) then return nil end
-    return map, x, y
-end
-
---- One look (every SPOT_CHECK s): send my spot if I may and should. Answers what it did.
-function lib:ShareTick()
-    if not (self.enabled and self.share) then return "off" end
-    if not (IsInGuild and IsInGuild()) then return "no guild" end
-    local map, x, y = self:MySpot()
-    if not map then return "hidden" end
-    local s, now = self._spotSent, Now()
-    if s and s.map == map and math.abs(s.x - x) < SPOT_STEP and math.abs(s.y - y) < SPOT_STEP
-        and now - s.at < SPOT_RESEND then
-        return "still"
-    end
-    if s and now - s.at < self:ShareEvery() then return "wait" end
-    if not self:SendTo("GUILD", "SPOT", "AT", tostring(map), ("%.3f"):format(x), ("%.3f"):format(y)) then
-        return "not sent"
-    end
-    self._spotSent = { map = map, x = x, y = y, at = now }
-    return "sent"
-end
-
---- Guildmates' spots, the stale ones dropped. name -> { map, x, y, at }
-function lib:Spots()
-    local now = Now()
-    for name, s in pairs(self.spots) do
-        if now - s.at > SPOT_STALE then self.spots[name] = nil end
-    end
-    return self.spots
-end
-
--- a guildmate's spot (OnMessage already let in only a guild-roster sender, never my own echo)
-lib.handlers.SPOT = lib.handlers.SPOT or {}
-lib.handlers.SPOT.AT = function(sender, map, x, y)
-    map, x, y = tonumber(map), tonumber(x), tonumber(y)
-    if not (map and x and y) or x < 0 or x > 1 or y < 0 or y > 1 then return end
-    local s = { map = map, x = x, y = y, at = Now() }
-    lib.spots[sender] = s
-    fire("SPOT", sender, s)
-end
-
-function lib:StartSpots()
-    if self._spotTicker or not (C_Timer and C_Timer.NewTicker) then return end
-    self._spotTicker = C_Timer.NewTicker(SPOT_CHECK, function() lib:ShareTick() end)
-end
--- a copy loading after the lib already booted (an upgrade in place) starts it here
-if lib._booted then lib:StartSpots() end
 
 --------------------------------------------------------------------
 -- RIDE: when the zeppelins and boats dock - learned by riding, shared with the guild (minor 15)
@@ -3454,8 +3379,9 @@ if SlashCmdList then
             lib:SetEnabled(false); say("comm off - silent and deaf until /biscomm on")
         elseif msg == "comm on" or msg == "on" then
             lib:SetEnabled(true); lib:Hi(); say("comm on")
-        elseif msg == "share off" then
-            lib:SetSharing(false); say("share off - your guild no longer sees where you are on their map")
+        elseif msg == "share off" or msg == "share on" or msg == "share" then
+            -- minor 22: spot sharing is retired - nothing sends where you are, whatever was typed
+            say("share: retired - no BiS addon sends where you are any more (the ride clock keeps working)")
         elseif msg == "ride" then
             -- the ride log: what the clock's last looks saw (a ride it missed says why)
             -- the moments that matter (carried, a departure, an arrival, a loading screen), then the last few looks
@@ -3493,8 +3419,6 @@ if SlashCmdList then
                 end
             end
             say("/biscomm loot epic | blue | green - the lowest quality kept")
-        elseif msg == "share on" then
-            lib:SetSharing(true); say("share on - your guild sees where you are on their map (while you move, outside instances)")
         elseif msg == "ver" or msg == "versions" then
             -- minor 18: who runs which BiS addon, from the guild and the group (nothing is fetched - this is what
             -- the people around you said)
@@ -3507,8 +3431,8 @@ if SlashCmdList then
                 say(("  %s   %s%s%s   - %d run it"):format(e.addon, mine, newest, crit, e.runs or 0))
             end
         else
-            say(("comm %s, share %s, lib %d, %d peer(s), running %s")
-                :format(lib:Enabled() and "on" or "off", lib:Sharing() and "on" or "off", lib.MINOR, lib:Count(),
+            say(("comm %s, lib %d, %d peer(s), running %s")
+                :format(lib:Enabled() and "on" or "off", lib.MINOR, lib:Count(),
                         lib:AddonsBlob() ~= "" and lib:AddonsBlob() or "nothing"))
             -- what left and what did not (minor 13: the night "sent 0" took four /run lines to see)
             local timed = 0
@@ -3530,7 +3454,7 @@ if SlashCmdList then
             say(("sent %d, refused %d, waiting %d%s%s"):format(lib.sentCount or 0, lib.refusedCount or 0,
                 #(lib.outbox or {}), lib._lastError and (", last trouble: " .. lib._lastError) or "",
                 OutgoingBlocked() and " (the realm says restricted - Forever always does; ignored)" or ""))
-            say("/biscomm on | off  -  /biscomm share on | off  -  /biscomm ride (the ride clock's log)  -  /biscomm ver (who runs what)  -  /biscomm loot (raid loot)")
+            say("/biscomm on | off  -  /biscomm ride (the ride clock's log)  -  /biscomm ver (who runs what)  -  /biscomm loot (raid loot)")
         end
     end
 end

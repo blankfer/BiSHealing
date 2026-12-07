@@ -2042,20 +2042,20 @@ do
     ok(toc:find("Libs\\LibBiSComm-1.0\\LibBiSComm-1.0.lua", 1, true) ~= nil, "the TOC loads it")
     local loaded, err = pcall(function() assert(loadfile("Libs/LibBiSComm-1.0/LibBiSComm-1.0.lua"))() end)
     local lib = _G.LibBiSComm
-    ok(loaded and lib and lib.MINOR == 21, "LibBiSComm minor 21 loads in this client's shape", tostring(err))
+    ok(loaded and lib and lib.MINOR == 22, "LibBiSComm minor 22 loads in this client's shape", tostring(err))
     if lib then
         ok(NS.Comm.Boot() and lib:AddonsBlob():find("BiSHealing", 1, true), "booted at login, BiS Healing named in it",
            lib:AddonsBlob())
-        -- /biscomm share off survives a logout
-        lib:SetSharing(false)
-        NS.Comm.Save()
-        ok(NS.DB().commShare == false, "share off is saved")
-        lib:SetSharing(true)
-        NS.Comm.Boot()
-        ok(lib:Sharing() == false, "and the next login keeps it off")
-        lib:SetSharing(true)
-        NS.Comm.Save()
-        ok(NS.DB().commShare == true, "share on again")
+        -- spot sharing is retired (minor 22, 7 Dec 2026): no switch in the lib, and a save that had it off still
+        -- boots and logs out cleanly (Core.lua asks `if lib.SetSharing` first)
+        ok(lib.Sharing == nil and lib.SetSharing == nil, "no share switch in the lib any more")
+        NS.DB().commShare = false
+        ok(pcall(NS.Comm.Boot) and pcall(NS.Comm.Save), "an old save's share off: boot and save still fine")
+        local share
+        for _, sec in ipairs(NS.CFG and NS.CFG.Entries and NS.CFG.Entries() or {}) do
+            for _, o in ipairs(sec.options or {}) do if o.key == "commshare" then share = o end end
+        end
+        ok(share == nil, "and no 'share where I am' row on the channel's page")
     end
 end
 -- AND SHOWS ITS WORKING (7 Oct). Arn read "Healing Wave" and could not tell if that was the

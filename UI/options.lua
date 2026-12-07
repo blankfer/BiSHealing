@@ -664,7 +664,7 @@ function CFG.Entries()
                          if NS.Comm then NS.Comm.Save() end
                      end },
           options = share, db = db,
-          usage = "/biscomm on|off  -  /biscomm share on|off  -  /biscomm ver" }
+          usage = "/biscomm on|off  -  /biscomm ver" }
     end
     return list
 end

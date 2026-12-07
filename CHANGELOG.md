@@ -1,5 +1,9 @@
 # BiS Healing
 
+## Unreleased
+
+- **"Share where I am" is gone** from the channel's options. No BiS addon sends where you are any more.
+
 ## 1.13.0
 
 - **Mana in the name header (off to start):** tick "Mana in name header" in the deck's LOOK settings and the strip each name sits on fills with that person's mana, with the percent at the right. Shamans and mages fill violet so it stands apart from their blue health bar; warriors fill red with rage, rogues orange with energy, and a druid's follows the form they're in. Needs Name header on.
