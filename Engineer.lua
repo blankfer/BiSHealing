@@ -1465,7 +1465,15 @@ function EN.PaintStatus(sp)
     if not e.status and not word then return nil end
     if not e.status then
         local S = EN.STATUS
-        local fs = e.box:CreateFontString(nil, "OVERLAY", nil, 7)
+        -- ITS OWN LAYER OVER THE BAR (6 Dec 2026, Arn's shot: "whats hiding between the mana bar and the health bar" -
+        -- an AFK written on the box itself sat UNDER the health bar, a child frame, and only its top showed through
+        -- the see-through mana header). Above the overheal bands (bar + 3), so a full bar cannot cover it.
+        local top = CreateFrame("Frame", nil, e.box)
+        top:SetAllPoints(e.box)
+        local lvl = e.bar.GetFrameLevel and e.bar:GetFrameLevel()
+        if type(lvl) == "number" and top.SetFrameLevel then top:SetFrameLevel(lvl + 4) end
+        e.statusTop = top
+        local fs = top:CreateFontString(nil, "OVERLAY", nil, 7)
         local h = e.box.GetHeight and e.box:GetHeight()
         local px = math.floor(math.max(S.min, math.min(S.max, (type(h) == "number" and h > 0 and h or 20) * S.size)))
         fs:SetFont("Fonts\\ARIALN.TTF", px, "THICKOUTLINE")

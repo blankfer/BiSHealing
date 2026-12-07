@@ -237,14 +237,45 @@ local function people()
     return out
 end
 
+--- SOMEONE OUTSIDE THE GROUP YOU TARGETED (6 Dec 2026, Arn: "if i target someone that is not in the party itll also light
+--- up the bottons so i can buff people outiside the party"). "red" / "amber" when your target is a friendly player who is
+--- not in your group, alive, connected, in reach of the spell, and missing the buff or low on it (the same 1% / 10% as the
+--- group); nil otherwise. A deliberate target beats the group's pick. Out of a fight only.
+function FU.Outsider(fam, now)
+    if InCombatLockdown and InCombatLockdown() then return nil end
+    if type(fam) == "string" then fam = FU.Family(fam) end
+    if not (fam and UnitExists and UnitExists("target")) then return nil end
+    if not plainTrue(UnitIsPlayer, "target") then return nil end
+    if plainTrue(UnitIsUnit and function(u) return UnitIsUnit(u, "player") end, "target") then return nil end
+    if plainTrue(UnitInParty, "target") or plainTrue(UnitInRaid and function(u) return UnitInRaid(u) ~= nil end, "target") then
+        return nil
+    end
+    if UnitCanAssist then
+        local ok, v = pcall(UnitCanAssist, "player", "target")
+        if not ok or plain(v) ~= true then return nil end
+    end
+    if fam.who == "tank" or (fam.who == "mana" and not usesMana("target")) then return nil end
+    if (UnitIsConnected and not plainTrue(UnitIsConnected, "target")) or plainTrue(UnitIsDeadOrGhost, "target") then return nil end
+    local left, len = FU.Left("target", fam, now)
+    if not left or left == math.huge then return nil end
+    local share = (type(len) == "number" and len > 0) and (left / len) or (left <= 0 and 0 or 1)
+    local bad = (left <= 0 or share <= FU.RED_LEFT) and "red" or (share <= FU.AMBER_LEFT and "amber") or nil
+    if bad and not inRange("target", fam) then return nil end
+    return bad
+end
+
 --- THE BEST PERSON TO BUFF NOW, for one buff: unit, rank, and how many still need it (in reach / out of reach).
 --- Missing it beats running low; tanks, then healers, then group order; the soonest to run out among the rest.
---- Anyone AFK comes after all of that, but still comes.
+--- Anyone AFK comes after all of that, but still comes. Your target outside the group, if it needs it, comes first.
 function FU.Target(fam)
     if InCombatLockdown and InCombatLockdown() then return nil end
     if type(fam) == "string" then fam = FU.Family(fam) end
     if not fam then return nil end
     local now = (GetTime and GetTime()) or 0
+    if FU.Outsider(fam, now) then
+        local level = plain(ask(UnitLevel, "target"))
+        return "target", FU.RankFor(fam, type(level) == "number" and level or nil), 1, 0
+    end
     local best, bestKey, near, far = nil, nil, 0, 0
     for i, u in ipairs(people()) do
         if UnitExists and UnitExists(u) then
@@ -288,7 +319,8 @@ function FU.Judge(fam)
     if type(fam) == "string" then fam = FU.Family(fam) end
     if not fam then return nil end
     local now = (GetTime and GetTime()) or 0
-    local worst = nil
+    local worst = FU.Outsider(fam, now)                 -- your target outside the group lights it too
+    if worst == "red" then return "red" end
     for _, u in ipairs(people()) do
         -- the kept answer first: someone with plenty left costs nothing more (a buffed raid looked at every beat)
         local left, len = FU.Left(u, fam, now)
@@ -318,6 +350,10 @@ function FU.Who(fam, max)
     if not fam then return {} end
     local now = (GetTime and GetTime()) or 0
     local out = {}
+    if FU.Outsider(fam, now) then                       -- your target outside the group: on top, it is who the click goes to
+        local left, len = FU.Left("target", fam, now)
+        out[1] = { unit = "target", left = left, len = len, tank = false, outside = true, key = -1 }
+    end
     for i, u in ipairs(people()) do
         if UnitExists and UnitExists(u) then
             local tank = isTank(u)
@@ -459,16 +495,34 @@ function FU.Changed()
     if FU.OnChange then pcall(FU.OnChange) end
 end
 
+--- Your target changed: every shown buff button re-aimed now (BiS> now's, and the class row's through FU.OnTarget).
+--- Out of a fight only; a button that should appear or vanish still waits for FU.Soon's layout.
+function FU.AimNow()
+    if InCombatLockdown and InCombatLockdown() then return false end
+    local FN = NS.FN
+    for _, fam in ipairs(FU.FAMILIES) do
+        local b = FN and FN.buttons and FN.buttons[fam.key]
+        if b and b:IsShown() then FU.Aim(b) end
+    end
+    if FU.OnTarget then pcall(FU.OnTarget) end
+    return true
+end
+
 -- RANGE AND TIME FIRE NO EVENT: someone walks into reach, a buff passes five minutes left. So while the helper is on
 -- and you are out of a fight, it looks again every few seconds - from the kept answers, which costs next to nothing.
 FU.EVERY = 3
 do
     local w = CreateFrame("Frame")
     for _, e in ipairs({ "UNIT_AURA", "GROUP_ROSTER_UPDATE", "PLAYER_REGEN_ENABLED", "UNIT_LEVEL",
-                         "PLAYER_FLAGS_CHANGED", "UNIT_CONNECTION", "SPELLS_CHANGED" }) do
+                         "PLAYER_FLAGS_CHANGED", "UNIT_CONNECTION", "SPELLS_CHANGED", "PLAYER_TARGET_CHANGED" }) do
         pcall(w.RegisterEvent, w, e)
     end
     w:SetScript("OnEvent", function(_, event, unit)
+        if event == "PLAYER_TARGET_CHANGED" then
+            -- re-aimed AT ONCE, not half a second later: a quick click must not go to the group's pick
+            FU.Forget("target")
+            FU.AimNow()
+        end
         if event == "UNIT_AURA" then FU.Forget(unit)
         elseif event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_REGEN_ENABLED" then FU.Forget()
         elseif event == "SPELLS_CHANGED" then for _, f in ipairs(FU.FAMILIES) do f.__all = nil end end

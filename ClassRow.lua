@@ -597,7 +597,7 @@ function CR.MenuLines(b)
     end
     -- who it is for: the tank(s), you, then least time left (Thorns: exactly its order)
     for _, w in ipairs(FU.Who(fam, 5)) do
-        local who = w.unit == "player" and "You" or (nameOf(w.unit) .. (w.tank and " (tank)" or ""))
+        local who = w.unit == "player" and "You" or (nameOf(w.unit) .. (w.tank and " (tank)" or (w.outside and " (target)" or "")))
         out[#out + 1] = { tex(fam.name), who, w.left <= 0 and "missing" or (w.left == math.huge and "" or CR.Clock(w.left)) }
     end
     if combat() then out[#out + 1] = { nil, "In a fight: times are hidden", "" } end
@@ -691,6 +691,8 @@ function CR.Soon()
     return true
 end
 FU.OnChange = CR.Soon
+--- Your target changed (Buffs.lua): aimed at once, so a quick click goes to someone you just targeted outside the group.
+FU.OnTarget = function() if RD.Sw("cbtns") and not combat() then CR.Aim() end end
 
 local onCast = RD.OnCast
 function RD.OnCast(unit, spellID, ...)

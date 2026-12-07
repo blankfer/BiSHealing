@@ -15816,6 +15816,69 @@ do
         STATE.shift, mk.__mouseOver = false, false
         CR.Hide()
 
+        -- SOMEONE OUTSIDE THE GROUP (6 Dec 2026, Arn: "if i target someone that is not in the party itll also light up the
+        -- bottons so i can buff people outiside the party")
+        do
+            local kp = { UnitIsPlayer = _G.UnitIsPlayer, UnitInParty = _G.UnitInParty, UnitInRaid = _G.UnitInRaid,
+                         UnitCanAssist = _G.UnitCanAssist, UnitIsUnit = _G.UnitIsUnit, timer = rawget(_G, "C_Timer") }
+            local inGroup = { player = true, party1 = true, party2 = true }
+            local hostile, far = {}, {}
+            _G.UnitIsPlayer = function(u) return STATE.units[u] and u ~= "npc" and true or false end
+            _G.UnitInParty = function(u) return inGroup[u] == true end
+            _G.UnitInRaid = function() return nil end
+            _G.UnitCanAssist = function(_, u) return not hostile[u] end
+            _G.UnitIsUnit = function(a, b) return a == b end
+            local range = _G.C_Spell.IsSpellInRange
+            _G.C_Spell.IsSpellInRange = function(s, u) if far[u] then return false end return range(s, u) end
+            local later = {}
+            rawset(_G, "C_Timer", { After = function(_, fn) later[#later + 1] = fn end })   -- only "at once" may aim now
+            wear(9885, 1700, 1800) FU.Forget()                    -- the whole group has Mark
+            CR.Aim()
+            ok(mk:GetAttribute("*macrotext1") == nil and FU.Judge("mark") == nil, "the group all marked: Mark has nobody, no outline")
+            STATE.units.target = true                             -- a stranger without it
+            local function retarget() FU.watcher:GetScript("OnEvent")(FU.watcher, "PLAYER_TARGET_CHANGED") end
+            retarget()
+            ok(mk:GetAttribute("*macrotext1") == "/cast [@target] Mark of the Wild(Rank 7)" and mk.judge == "red",
+               "you target someone outside the group without Mark: lit red and the click goes to them - at once, no wait",
+               mk:GetAttribute("*macrotext1"))
+            local w = FU.Who("mark", 5)[1]
+            ok(w and w.unit == "target" and w.outside and w.left <= 0, "the Shift menu: your target on top")
+            ok(th:GetAttribute("*macrotext1") == "/cast [@target] Thorns(Rank 6)", "Thorns too: a deliberate target beats the tank",
+               th:GetAttribute("*macrotext1"))
+            WEAR.target = { [9885] = t0 + 170 } FU.Forget("target")
+            ok(FU.Outsider("mark") == "amber" and FU.Target("mark") == "target", "they run low (under 10%): amber, still theirs")
+            WEAR.target = { [9885] = t0 + 1700 } FU.Forget("target")
+            ok(FU.Outsider("mark") == nil and FU.Target("mark") == nil and FU.Judge("mark") == nil, "they have plenty: nothing lights")
+            WEAR.target = nil FU.Forget("target")
+            inGroup.target = true
+            ok(FU.Outsider("mark") == nil, "your target IS in the group: the group's own order decides, as before")
+            inGroup.target = nil
+            far.target = true
+            ok(FU.Outsider("mark") == nil, "out of reach: not lit (a click would only fail)")
+            far.target = nil
+            hostile.target = true
+            ok(FU.Outsider("mark") == nil, "the other faction (cannot be helped): never")
+            hostile.target = nil
+            STATE.dead.target = true
+            ok(FU.Outsider("mark") == nil, "dead: never")
+            STATE.dead.target = nil
+            STATE.units.npc, STATE.units.target = true, nil
+            ok(FU.Outsider("mark") == nil, "no target: nothing")
+            STATE.units.npc, STATE.units.target = nil, true
+            STATE.inCombat = true
+            ok(FU.Outsider("mark") == nil and FU.Target("mark") == nil, "in a fight: nothing asked")
+            STATE.inCombat = false
+            ok(FU.Outsider("mark") == "red", "and back: the stranger without Mark lights it again")
+            STATE.units.target = nil
+            retarget()
+            ok(mk:GetAttribute("*macrotext1") == nil, "target cleared: back to the group (all marked - nobody)")
+            _G.UnitIsPlayer, _G.UnitInParty, _G.UnitInRaid = kp.UnitIsPlayer, kp.UnitInParty, kp.UnitInRaid
+            _G.UnitCanAssist, _G.UnitIsUnit, _G.C_Spell.IsSpellInRange = kp.UnitCanAssist, kp.UnitIsUnit, range
+            rawset(_G, "C_Timer", kp.timer)
+            WEAR.party2[9885] = nil FU.Forget()
+            CR.Aim()
+        end
+
         -- THE TIMERS: our clock, never the client's GCD
         ok(inn:GetAttribute("*macrotext1") == "/cast [@target,help,nodead][@player] Innervate"
            and reb:GetAttribute("*macrotext1") == "/cast [@target,help,dead] Rebirth" and brk:GetAttribute("*macrotext1") == "/cast Barkskin",
@@ -17219,6 +17282,12 @@ do
                     local fs = tsp.en and tsp.en.status
                     ok(fs and fs:IsShown() and fs:GetText() == "DEAD" and fs.__color and fs.__color[1] > 0.6 and fs.__color[2] < 0.2,
                        "dead: DEAD across the bar in dark red", fs and fs:GetText())
+                    -- Arn's shot 6 Dec: AFK on a full bar showed only its top, under the bar, through the mana header
+                    local holder = fs and fs:GetParent()
+                    local barLvl = tsp.en.bar:GetFrameLevel()
+                    ok(holder and holder ~= tsp.en.box and holder:GetFrameLevel() > barLvl + 3,
+                       "the word stands OVER the health bar and its overheal bands, not under them",
+                       holder and holder.GetFrameLevel and holder:GetFrameLevel(), barLvl)
                     STATE.dead[u] = nil
                     _G.UnitIsConnected = function(x) return x ~= u end
                     EN.Paint(tsp)

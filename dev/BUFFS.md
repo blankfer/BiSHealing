@@ -175,3 +175,12 @@ Left out: Lightwell (ids in the client, Wowhead lists it, but not in the sim's t
 page - probably gone). Swiftmend, Prayer of Mending, Light's Vigil, Wild Growth have their own cues / effects already.
 UNVERIFIED and to see live: the group spells' second rank levels, Mark / Thorns / Divine Spirit durations (the aura's own
 `duration` is used when it says), whether `C_Item.GetItemCount` answers for reagents on Forever.
+
+## 11. Your target outside the group (6 Dec 2026, Arn: "if i target someone that is not in the party itll also light up the bottons")
+
+`FU.Outsider(fam)`: your target is a friendly player outside the group, alive, online, in reach of the spell, and missing
+the buff or under 10% of it -> "red" / "amber". Then `FU.Target` gives "target" (a deliberate target beats the group's pick,
+Thorns' tank included), `FU.Judge` counts it, and `FU.Who` puts it on top of the Shift menu as "(target)". On
+PLAYER_TARGET_CHANGED every shown button (BiS> now's and the class row's, via `FU.OnTarget`) is re-aimed at once, so a
+quick click never lands on the group's pick. Out of a fight only. Untested live: `UnitInParty` / `UnitInRaid` /
+`UnitCanAssist` answers on Forever for a stranger.
