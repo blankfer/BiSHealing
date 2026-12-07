@@ -680,8 +680,23 @@ function EN.LossStatus()
     local line = string.format("loss of control: api %s, count %s, last look %s, countdown %s, box %s",
         LC and "yes" or "no", nK, tostring(EN.lossSeen or "never"), tostring(EN.lossWay or "none yet"),
         tostring(EN.heads and EN.heads.cc and EN.heads.cc:IsShown() or false))
+    if EN.lastSaid then line = line .. " | last said \"" .. EN.lastSaid .. "\" from " .. tostring(EN.lastLoss) end
     if NS.Print then NS.Print(line) end
     return line
+end
+--[[ WHAT THE GAME HANDED OVER (6 Dec 2026, Arn's Stratholme shot: the line went out as a bare "Locked out" - no kind, no
+  seconds). Each field the line reads, as it came: its plain value, "hidden" (secret) or "-" (none). Kept with the line
+  said (EN.lastSaid / EN.lastLoss) and printed by /bish alpha radar cc. Nothing secret is read: only asked IF it is one. ]]
+EN.LOSS_FIELDS = { "locType", "displayText", "lockoutSchool", "timeRemaining", "duration", "startTime", "spellID" }
+function EN.LossDump(data)
+    if type(data) ~= "table" then return type(data) end
+    local out = {}
+    for _, k in ipairs(EN.LOSS_FIELDS) do
+        local v = data[k]
+        local s = (v == nil and "-") or (secret(v) and "hidden") or tostring(v)
+        out[#out + 1] = k .. "=" .. s
+    end
+    return table.concat(out, " ")
 end
 
 --[[ SAY IT ONCE (5 Dec 2026, Arn: "i saw an addon spam <im stunned 3 seconds> when they got stunned, i want to make a smart
@@ -698,13 +713,89 @@ EN.SAY_KINDS = { STUN = true, STUN_MECHANIC = true, SILENCE = true, PACIFYSILENC
 EN.SAY_WORD = { STUN = "Stunned", STUN_MECHANIC = "Stunned", SILENCE = "Silenced", PACIFYSILENCE = "Silenced",
                 FEAR = "Feared", FEAR_MECHANIC = "Feared", CHARM = "Charmed", CONFUSE = "Incapacitated", POSSESS = "Possessed" }
 EN.SAY_GAP = 2
+--[[ THE GAME'S OWN WORDS (6 Dec 2026, Arn's Stratholme log: six bare "Locked out" in 70 s, "/claude make it spam less",
+  and /bish alpha radar cc: in a fight EVERY field of your loss of control came hidden - kind, text, school, seconds). So
+  the line goes out only on a red error that SAYS you are held ("Can't do that while stunned"...) - plain words; a root,
+  an out of range or a no mana never again - and takes its word from it. A school lockout's error is the plain "not
+  ready" one, so it counts only when this loss of control came with your own cast cut short (EN.Kicked, within
+  EN.KICK_WIN). Never closer than EN.SAY_EVERY. The seconds only where the client shows them. ]]
+EN.SAY_EVERY = 10
+EN.KICK_WIN = 1.5
+EN.LOCKOUT = "Locked out"
+local heldWords
+function EN.HeldWords()
+    if heldWords then return heldWords end
+    heldWords = {}
+    local function add(s, w) if type(s) == "string" and s ~= "" and not secret(s) then heldWords[s] = w end end
+    for g, w in pairs({ SPELL_FAILED_STUNNED = "Stunned", SPELL_FAILED_SILENCED = "Silenced", SPELL_FAILED_FLEEING = "Feared",
+                        SPELL_FAILED_CONFUSED = "Incapacitated", SPELL_FAILED_CHARMED = "Charmed",
+                        SPELL_FAILED_POSSESSED = "Possessed" }) do add(_G[g], w) end
+    for s, w in pairs({ ["Can't do that while stunned"] = "Stunned", ["Can't do that while silenced"] = "Silenced",
+                        ["Can't do that while fleeing"] = "Feared", ["Can't do that while confused"] = "Incapacitated",
+                        ["Can't do that while charmed"] = "Charmed", ["Can't do that while possessed"] = "Possessed",
+                        ["You are stunned"] = "Stunned" }) do add(s, w) end   -- the English, as a net
+    local notReady = { _G.SPELL_FAILED_NOT_READY, _G.ERR_SPELL_COOLDOWN, "Spell is not ready yet.", "Spell is not ready yet" }
+    for i = 1, 4 do add(notReady[i], EN.LOCKOUT) end      -- (a missing global is a hole: ipairs would stop there)
+    return heldWords
+end
+--- The word a red error means for the line, or nil (an error that is not "you are held").
+function EN.HeldWord(msg)
+    if type(msg) ~= "string" or secret(msg) then return nil end
+    local w = EN.HeldWords()[msg]
+    if w == EN.LOCKOUT and EN.kickedGen ~= (EN.lossGen or 0) then return nil end   -- just a cooldown
+    return w
+end
+--[[ COURTESY (6 Dec 2026, Arn installed Safeguard; standing order 26 Oct: "be the first to do courtesy checks"). Safeguard
+  posts "[Safeguard] I am stunned." to the party on every loss of control by default. While a neighbour here already says
+  it, our line steps aside - said ONCE to you, with where their switch is (untick it there and ours speaks again). ]]
+EN.NEIGHBOURS = {
+    { folder = "Safeguard", says = function()                   -- seen installed 6 Dec 2026 (Safeguard 1.3.1, Forever toc)
+        local s = _G.SAFEGUARD_SETTINGS
+        local o = type(s) == "table" and s.Options
+        return type(o) == "table" and o.EnableChatMessages ~= false and o.EnableChatMessagesLossOfControl ~= false
+      end, where = "Safeguard's options, chat messages: \"You Are Crowd Controlled\"" },
+}
+--- The neighbour that already tells your party you are held, or nil.
+function EN.NeighbourSays()
+    local loaded = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+    if not loaded then return nil end
+    for _, nb in ipairs(EN.NEIGHBOURS) do
+        local okL, on = pcall(loaded, nb.folder)
+        if okL and on and nb.says() then return nb end
+    end
+    return nil
+end
+--- Would our line speak now (the switch on, no neighbour saying it)? For BiSHealingAPI.SaysLossOfControl.
+function EN.SaysLoss()
+    local RD = NS.RD
+    return (RD and RD.Sw and RD.Sw("ccsay") and not EN.NeighbourSays()) and true or false
+end
+
+--- A loss of control came (LOSS_OF_CONTROL_ADDED): a new one, and a school lockout if your cast was just cut short.
+function EN.LossAdded()
+    EN.lossGen = (EN.lossGen or 0) + 1
+    local now = GetTime()
+    EN.lossAt = now
+    if EN.kickAt and now - EN.kickAt <= EN.KICK_WIN then EN.kickedGen = EN.lossGen end
+end
+--- Your own cast cut short (UNIT_SPELLCAST_INTERRUPTED, player): the loss of control around it is a school lockout.
+function EN.Kicked()
+    local now = GetTime()
+    EN.kickAt = now
+    if EN.lossAt and now - EN.lossAt <= EN.KICK_WIN then EN.kickedGen = EN.lossGen end
+end
 local function title(s) return s:sub(1, 1) .. s:sub(2):lower() end
 --- The line for the game's first loss of control on you: "Silenced 8 sec", "Locked out of Nature 4 sec". nil = none / not a
 --- kind that stops a heal.
-function EN.LossLine(data)
+function EN.LossLine(data, heard)
     if type(data) ~= "table" then return nil end
     local kind = plain(data.locType)
     if kind ~= nil and not EN.SAY_KINDS[kind] then return nil end
+    if kind == nil and heard then                         -- the kind hidden (in a fight on Forever): the error's word
+        local left = plain(data.timeRemaining)
+        if type(left) == "number" and left > 0 then return heard .. " " .. math.ceil(left) .. " sec" end
+        return heard
+    end
     local school = plain(data.lockoutSchool)
     local word
     if kind == "SCHOOL_INTERRUPT" then
@@ -723,22 +814,37 @@ function EN.LossLine(data)
 end
 --- Say it, if it is due. `why` = "cast" (a press while held: once per loss of control) or "click" (the box: again, EN.SAY_GAP
 --- apart). Answers the line said (or printed), else nil.
-function EN.LossSay(why)
+function EN.LossSay(why, msg)
     local RD = NS.RD
     if not (RD and RD.Sw and RD.Sw("ccsay")) then return nil end
+    local nb = EN.NeighbourSays()
+    if nb then                                            -- they say it already: step aside, tell you once
+        if not EN.toldNeighbour and NS.Print then
+            EN.toldNeighbour = true
+            NS.Print(nb.folder .. " already tells your party when you are held, so \"Say when I'm locked out\" stays quiet."
+                .. " To use ours instead, untick " .. nb.where .. ".")
+        end
+        return nil
+    end
     local LC = C_LossOfControl
     local ok, data = false, nil
     if LC and LC.GetActiveLossOfControlData then ok, data = pcall(LC.GetActiveLossOfControlData, 1) end
     if not ok then return nil end
-    local line = EN.LossLine(data)
-    if not line then return nil end
     local now = GetTime()
-    if why == "click" then
-        if EN.saidAt and now - EN.saidAt < EN.SAY_GAP then return nil end
-    elseif EN.saidGen == (EN.lossGen or 0) then
-        return nil                                        -- said already for this one
+    local word
+    if why == "cast" then
+        word = EN.HeldWord(msg)                           -- only the game's "you are held" words (6 Dec: no more spam)
+        if not word then return nil end
+        if EN.saidGen == (EN.lossGen or 0) then return nil end          -- said already for this one
+        if EN.saidAt and now - EN.saidAt < EN.SAY_EVERY then return nil end   -- and never closer than this
+    elseif EN.saidAt and now - EN.saidAt < EN.SAY_GAP then
+        return nil
     end
+    local line = EN.LossLine(data, word or EN.lastWord)
+    if not line then return nil end
+    if word then EN.lastWord = word end
     EN.saidGen, EN.saidAt = EN.lossGen or 0, now
+    EN.lastSaid, EN.lastLoss = line, EN.LossDump(data)    -- for /bish alpha radar cc
     local chan = (IsInRaid and IsInRaid()) and "RAID" or ((IsInGroup and IsInGroup()) and "PARTY" or nil)
     if not chan then
         if NS.Print then NS.Print(line .. "  |cff888888(alone: not sent)|r") end
@@ -761,6 +867,9 @@ function EN.ArmLossSay()
         want = n == nil and okN or (type(n) == "number" and n > 0)   -- hidden count: listen (the line checks again)
     end
     if want then pcall(ev.RegisterEvent, ev, "UI_ERROR_MESSAGE") else ev:UnregisterEvent("UI_ERROR_MESSAGE") end
+    local on = RD and RD.Sw and RD.Sw("ccsay")             -- your own cast cut short: heard while the switch is on (rare)
+    if on and ev.RegisterUnitEvent then pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_INTERRUPTED", "player")
+    elseif not on then ev:UnregisterEvent("UNIT_SPELLCAST_INTERRUPTED") end
     return want and true or false
 end
 
@@ -1723,12 +1832,13 @@ ev:SetScript("OnEvent", function(_, event, unit, ptype)
         return
     end
     if event == "LOSS_OF_CONTROL_ADDED" or event == "LOSS_OF_CONTROL_UPDATE" then
-        if event == "LOSS_OF_CONTROL_ADDED" then EN.lossGen = (EN.lossGen or 0) + 1 end   -- a new one: may be said once
+        if event == "LOSS_OF_CONTROL_ADDED" then EN.LossAdded() end   -- a new one: may be said once
         EN.ArmLossSay()
         if console() then EN.LossPaint() end
         return
     end
-    if event == "UI_ERROR_MESSAGE" then EN.LossSay("cast") return end   -- a press while held (EN.ArmLossSay)
+    if event == "UI_ERROR_MESSAGE" then EN.LossSay("cast", ptype) return end   -- a press while held (EN.ArmLossSay); the 2nd arg = its words
+    if event == "UNIT_SPELLCAST_INTERRUPTED" then EN.Kicked() return end      -- yours (a school lockout comes with one)
     if event == "UNIT_CONNECTION" or event == "PLAYER_FLAGS_CHANGED" then
         if console() then EN.PaintStatusAll() end
         if NS.RD and NS.RD.RipMarks then NS.RD.RipMarks() end   -- (offline: no heal cue on them)

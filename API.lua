@@ -94,6 +94,10 @@
 --                                 -> true; or nil, "not ready" / "in a fight" / "not known".
 --   BiSHealingAPI.Call()          -> the name of the one it drops now, or nil.
 --
+-- SINCE VERSION 5 (6 Dec 2026 - courtesy, so a neighbour can ask before it posts the same line):
+--   BiSHealingAPI.SaysLossOfControl()   -> true when BiS Healing tells the party you are stunned / silenced / locked
+--                                          out (its switch on and no other addon here already saying it), else false.
+--
 -- EVENTS (since version 1). Each callback is pcalled: a listener's error stays its own.
 --   "BiSHealing_BindsChanged"  fn(event) - the player changed a bind (dropped, cleared, stepped a
 --                              rank). Ask Binds() for the new ones.
@@ -103,7 +107,7 @@
 local _, NS = ...
 NS = NS or {}
 
-local API = { major = 1, version = 4 }
+local API = { major = 1, version = 5 }
 BiSHealingAPI = API
 
 local EVENTS = { BiSHealing_BindsChanged = true, BiSHealing_TankChanged = true, BiSHealing_Shown = true }
@@ -290,6 +294,10 @@ function API.Totems()
     local out, slots = {}, type(R.totemSlots) == "table" and R.totemSlots or {}
     for name, slot in pairs({ fire = 1, earth = 2, water = 3, air = 4 }) do out[name] = plain(slots[slot]) end
     return out
+end
+
+function API.SaysLossOfControl()
+    return NS.EN and NS.EN.SaysLoss and NS.EN.SaysLoss() or false
 end
 
 function API.Tank()
