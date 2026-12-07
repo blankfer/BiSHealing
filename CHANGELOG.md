@@ -1,5 +1,11 @@
 # BiS Healing
 
+## 1.13.0
+
+- **Mana in the name header (off to start):** tick "Mana in name header" in the deck's LOOK settings and the strip each name sits on fills with that person's mana, with the percent at the right. Shamans and mages fill violet so it stands apart from their blue health bar; warriors fill red with rage, rogues orange with energy, and a druid's follows the form they're in. Needs Name header on.
+- **Say when I'm locked out (off to start):** tick it under THE FIGHT. When you press a spell while stunned, silenced, feared or locked out of a school, your party or raid hears it once: "Stunned", "Silenced" or "Locked out", with the seconds where the game shows them. Once per stun, never closer than 10 seconds apart. Click the loss of control box to say it again. Alone, it only tells you. If Safeguard already tells your party, ours stays quiet and says once where to switch.
+- **Readable at the smallest size:** shrink the deck all the way down and the names, numbers and group tags stay big enough to read.
+
 ## 1.12.0
 
 - **Trinkets on the deck:** each trinket you wear sits on the tool row as its icon and the first word of its name, in a pink box. Click it to use it. While it cools, the time left takes the word's place and the box goes faint; when it's ready the box flashes once. A trinket with no on-use effect keeps its spot too.
