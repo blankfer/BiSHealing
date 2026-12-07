@@ -3353,6 +3353,7 @@ function RD.DeckLayout(T, order)
     local y = y0 + place.h + C.gap
     if SW("tools") then y = y + RD.DeckTools(W, y) else RD.HideTools() end
     y = y + RD.DeckTotemRow(W, y)
+    if RD.DeckClassRow then y = y + RD.DeckClassRow(W, y) end   -- the healers' class row (ClassRow.lua), under the totems
     local H = y - C.gap + C.pad
     f:SetSize(W, H)
     return { W = W, H = H, tier = T, placed = placed, place = place, deck = true, rows = { tools = yt } }

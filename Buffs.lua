@@ -31,20 +31,33 @@ NS.FU = FU
 --- the rank this character has in its own book. `learn` is the level each rank is trained at; `group` the raid
 --- version's ids, which count as "has it". `who`: all, mana (mana users only), tank (tanks only).
 --- `slot` is the digit the macro row stores this buff's switch under - a promise, never reused.
+--- `groupName` is the raid version's spell, `reagents` its reagent per rank (item ids; classic-era, UNVERIFIED on Forever -
+--- the group spells come from BOOKS there, never the trainer). `dur` = the buff's length when the client does not say
+--- (the aura's own `duration` wins). `who = "first"` (Thorns, 6 Dec 2026, Arn: "prio the tank first and then myself and
+--- then others"): everyone may have it, the tank before you before the rest - even before someone missing it.
 FU.FAMILIES = {
     { key = "fort", slot = 1, word = "Fortitude", name = "Power Word: Fortitude", who = "all",
-      ids = { 1243, 1244, 1245, 2791, 10937, 10938 }, learn = { 1, 12, 24, 36, 48, 60 }, group = { 21562, 21564 } },
+      ids = { 1243, 1244, 1245, 2791, 10937, 10938 }, learn = { 1, 12, 24, 36, 48, 60 }, group = { 21562, 21564 },
+      groupName = "Prayer of Fortitude", reagents = { 17029, 17029 }, dur = 1800 },
     { key = "spirit", slot = 2, word = "Spirit", name = "Divine Spirit", who = "mana",
-      ids = { 14752, 14818, 14819, 27841 }, learn = { 30, 40, 50, 60 }, group = { 27681 } },
+      ids = { 14752, 14818, 14819, 27841 }, learn = { 30, 40, 50, 60 }, group = { 27681 },
+      groupName = "Prayer of Spirit", reagents = { 17029 }, dur = 1800 },
     { key = "shadow", slot = 3, word = "Shadow Protection", name = "Shadow Protection", who = "all", off = true,
-      ids = { 976, 10957, 10958 }, learn = { 30, 42, 56 }, group = { 27683 } },
+      ids = { 976, 10957, 10958 }, learn = { 30, 42, 56 }, group = { 27683 },
+      groupName = "Prayer of Shadow Protection", reagents = { 17029 }, dur = 600 },
     { key = "mark", slot = 4, word = "Mark", name = "Mark of the Wild", who = "all",
-      ids = { 1126, 5232, 6756, 5234, 8907, 9884, 9885 }, learn = { 1, 10, 20, 30, 40, 50, 60 }, group = { 21849, 21850 } },
-    { key = "thorns", slot = 5, word = "Thorns", name = "Thorns", who = "tank",
-      ids = { 467, 782, 1075, 8914, 9756, 9910 }, learn = { 6, 14, 24, 34, 44, 54 } },
+      ids = { 1126, 5232, 6756, 5234, 8907, 9884, 9885 }, learn = { 1, 10, 20, 30, 40, 50, 60 }, group = { 21849, 21850 },
+      groupName = "Gift of the Wild", reagents = { 17021, 17026 }, dur = 1800 },
+    { key = "thorns", slot = 5, word = "Thorns", name = "Thorns", who = "first",
+      ids = { 467, 782, 1075, 8914, 9756, 9910 }, learn = { 6, 14, 24, 34, 44, 54 }, dur = 600 },
     { key = "int", slot = 6, word = "Intellect", name = "Arcane Intellect", who = "mana",
-      ids = { 1459, 1460, 1461, 10156, 10157 }, learn = { 1, 14, 28, 42, 56 }, group = { 23028 } },
+      ids = { 1459, 1460, 1461, 10156, 10157 }, learn = { 1, 14, 28, 42, 56 }, group = { 23028 },
+      groupName = "Arcane Brilliance", reagents = { 17020 }, dur = 1800 },
 }
+--- The colours (6 Dec 2026, Arn: "yellow when 10% time left, red when less than 1% time left"): a share of the buff's
+--- own length.
+FU.AMBER_LEFT = 0.10
+FU.RED_LEFT = 0.01
 
 --- Under five minutes left counts as needing it again: a buff that drops mid-pull cannot be put back.
 FU.SOON = 300
@@ -110,6 +123,7 @@ end
 --- What we last read about each person, until their next UNIT_AURA: cache[unit][key] = expiration (absolute
 --- GetTime, 0 = never runs out), false = not wearing it, nil = never asked or the client would not say.
 FU.cache = {}
+FU.durs = {}                                  -- durs[unit][key] = the worn buff's own length (plain), when it said
 FU.reads = 0
 
 local function idsOf(fam)
@@ -131,7 +145,7 @@ function FU.Wears(unit, fam)
     local get = C_UnitAuras and C_UnitAuras.GetUnitAuraBySpellID
     if not get then return nil end
     FU.reads = FU.reads + 1
-    local answer = false
+    local answer, length = false, nil
     for _, id in ipairs(idsOf(fam)) do
         local ok, a = pcall(get, unit, id)
         if not ok or (NS.Secret and NS.Secret(a)) then return nil end
@@ -139,11 +153,15 @@ function FU.Wears(unit, fam)
             local exp = plain(a.expirationTime)
             if type(exp) ~= "number" then return nil end
             answer = exp                     -- one rank is worn at a time: the first found is the answer
+            local d = plain(a.duration)
+            if type(d) == "number" and d > 0 then length = d end
             break
         end
     end
     FU.cache[unit] = c or {}
     FU.cache[unit][fam.key] = answer
+    FU.durs[unit] = FU.durs[unit] or {}
+    FU.durs[unit][fam.key] = length
     return answer
 end
 
@@ -154,6 +172,13 @@ local function leftOn(unit, fam, now)
     if exp == false then return 0 end
     if exp == 0 then return math.huge end
     return exp - now
+end
+--- Seconds left and the buff's whole length: (0, len) missing, nil unknown. The length is the aura's own, else `fam.dur`.
+function FU.Left(unit, fam, now)
+    local left = leftOn(unit, fam, now or (GetTime and GetTime()) or 0)
+    if left == nil then return nil end
+    local d = FU.durs[unit] and FU.durs[unit][fam.key]
+    return left, d or fam.dur
 end
 
 local function plainTrue(f, unit)
@@ -236,6 +261,10 @@ function FU.Target(fam)
                         -- AFK counts as here. Then missing first, then by role, the least time left, group order.
                         local afk = plainTrue(UnitIsAFK, u) and 1 or 0
                         local key = afk * 1e10 + (left <= 0 and 0 or 1) * 1e9 + who * 1e7 + math.max(0, left) * 10 + i
+                        if fam.who == "first" then           -- the tank, then you, then the rest - missing or not
+                            who = isTank(u) and 0 or (u == "player" and 1 or 2)
+                            key = afk * 1e10 + who * 1e9 + (left <= 0 and 0 or 1) * 1e8 + math.max(0, left) * 10 + i
+                        end
                         if not bestKey or key < bestKey then best, bestKey = u, key end
                     else
                         far = far + 1
@@ -248,6 +277,87 @@ function FU.Target(fam)
     local level = plain(ask(UnitLevel, best))
     return best, FU.RankFor(fam, type(level) == "number" and level or nil), near, far
 end
+
+--- THE COLOUR, out of a fight (6 Dec 2026, Arn: "red if [the] tank does not have it or me ... yellow when 10% time left,
+--- red when less than 1% time left same with mark of the wild"): "red" = someone it is for has under 1% of the buff left
+--- or is missing it, "amber" = under 10%, nil = all good (or nothing readable). Thorns (`who = "first"`) and the tank-only
+--- buffs are judged on the tank(s) and you only; the rest on everyone in reach it is for. Unreadable = never missing.
+--- In a fight: nil and nothing asked (the caller keeps the last colour).
+function FU.Judge(fam)
+    if InCombatLockdown and InCombatLockdown() then return nil end
+    if type(fam) == "string" then fam = FU.Family(fam) end
+    if not fam then return nil end
+    local now = (GetTime and GetTime()) or 0
+    local worst = nil
+    for _, u in ipairs(people()) do
+        -- the kept answer first: someone with plenty left costs nothing more (a buffed raid looked at every beat)
+        local left, len = FU.Left(u, fam, now)
+        if left and left < math.huge then
+            local share = (type(len) == "number" and len > 0) and (left / len) or (left <= 0 and 0 or 1)
+            local bad = (left <= 0 or share <= FU.RED_LEFT) and "red" or (share <= FU.AMBER_LEFT and "amber") or nil
+            if bad and not (bad == "amber" and worst == "amber") and UnitExists and UnitExists(u) then
+                local mine
+                if fam.who == "first" then mine = (u == "player") or isTank(u)
+                else mine = (fam.who ~= "tank" or isTank(u)) and (fam.who ~= "mana" or usesMana(u)) end
+                if mine and (not UnitIsConnected or plainTrue(UnitIsConnected, u)) and not plainTrue(UnitIsDeadOrGhost, u)
+                   and (fam.who == "first" or fam.who == "tank" or inRange(u, fam)) then
+                    if bad == "red" then return "red" end
+                    worst = "amber"
+                end
+            end
+        end
+    end
+    return worst
+end
+
+--- Who it is for, each with their time left - the Shift menu's rows: { { unit, left, len, tank }, ... }, the tank(s) first,
+--- then you, then whoever has least left. Out of a fight only (empty in one).
+function FU.Who(fam, max)
+    if InCombatLockdown and InCombatLockdown() then return {} end
+    if type(fam) == "string" then fam = FU.Family(fam) end
+    if not fam then return {} end
+    local now = (GetTime and GetTime()) or 0
+    local out = {}
+    for i, u in ipairs(people()) do
+        if UnitExists and UnitExists(u) then
+            local tank = isTank(u)
+            local fits = (fam.who ~= "tank" or tank) and (fam.who ~= "mana" or usesMana(u))
+            local left, len = FU.Left(u, fam, now)
+            if fits and left then
+                out[#out + 1] = { unit = u, left = left, len = len, tank = tank,
+                                  key = (tank and 0 or (u == "player" and 1 or 2)) * 1e9 + math.min(left, 1e8 - 1) * 10 + i }
+            end
+        end
+    end
+    table.sort(out, function(a, b) return a.key < b.key end)
+    while max and #out > max do table.remove(out) end
+    return out
+end
+
+--- The raid version's reagent: item id, how many you carry (nil = the client would not say). The rank you know decides
+--- which reagent (Gift of the Wild: Wild Berries at rank 1, Wild Thornroot at rank 2).
+function FU.Reagent(fam)
+    if type(fam) == "string" then fam = FU.Family(fam) end
+    if not (fam and fam.groupName and fam.reagents) then return nil end
+    local ranks = NS.FM and NS.FM.Ranks and NS.FM.Ranks(fam.groupName) or {}
+    local best = 1
+    for _, r in ipairs(ranks) do
+        local n = type(r.rank) == "string" and tonumber(r.rank:match("(%d+)")) or nil
+        if n and n > best then best = n end
+    end
+    local id = fam.reagents[math.min(best, #fam.reagents)]
+    local count = (C_Item and C_Item.GetItemCount) or GetItemCount
+    local n = id and ask(count, id)
+    n = plain(n)
+    return id, type(n) == "number" and n or nil
+end
+--- Does this character have the raid version (a book on Forever)?
+function FU.KnowsGroup(fam)
+    if type(fam) == "string" then fam = FU.Family(fam) end
+    return fam and fam.groupName and NS.FM and NS.FM.Ranks and #NS.FM.Ranks(fam.groupName) > 0 or false
+end
+FU.IsTank = isTank
+FU.People = people
 
 --- Should this buff's button be in BiS> now? On, trained, out of combat, and somebody in reach needs it.
 function FU.Show(key)
@@ -340,7 +450,13 @@ end
 
 --- Forget what we read: about one person (their UNIT_AURA), or everyone (the group changed, a fight ended).
 function FU.Forget(unit)
-    if unit then FU.cache[unit] = nil else FU.cache = {} end
+    if unit then FU.cache[unit], FU.durs[unit] = nil, nil else FU.cache, FU.durs = {}, {} end
+end
+
+--- Anyone else who wants to hear "a buff may have changed" (the deck's class row, ClassRow.lua sets it). Called on the same
+--- events and beat as FU.Soon, whether BiS> now's buttons are on or not.
+function FU.Changed()
+    if FU.OnChange then pcall(FU.OnChange) end
 end
 
 -- RANGE AND TIME FIRE NO EVENT: someone walks into reach, a buff passes five minutes left. So while the helper is on
@@ -357,9 +473,10 @@ do
         elseif event == "GROUP_ROSTER_UPDATE" or event == "PLAYER_REGEN_ENABLED" then FU.Forget()
         elseif event == "SPELLS_CHANGED" then for _, f in ipairs(FU.FAMILIES) do f.__all = nil end end
         FU.Soon()
+        FU.Changed()
     end)
     FU.watcher = w
     if C_Timer and C_Timer.NewTicker then
-        FU.ticker = C_Timer.NewTicker(FU.EVERY, function() if FU.Enabled() then FU.Soon() end end)
+        FU.ticker = C_Timer.NewTicker(FU.EVERY, function() if FU.Enabled() then FU.Soon() end FU.Changed() end)
     end
 end

@@ -10306,8 +10306,16 @@ do
     FU.Forget()
     u, rank, near = FU.Target("int")
     ok(near == 2, "Arcane Intellect: only the two mana users (the warrior and the rogue are left out)", near)
+    -- THORNS (6 Dec 2026, Arn: "prio the tank first and then myself and then others"): everyone, the tank first
     u, rank, near = FU.Target("thorns")
-    ok(u == "party2" and near == 1, "Thorns: the tank only", u)
+    ok(u == "party2" and near == 4, "Thorns: everyone may have it, the tank first", tostring(u) .. " " .. tostring(near))
+    WEAR.party2 = { [467] = now + 500 }                     -- the tank has it (8 of 10 min left): you next, then the rest
+    FU.Forget()
+    ok(FU.Target("thorns") == "player", "Thorns: then you, before the others", FU.Target("thorns"))
+    WEAR.party2 = { [467] = now + 100 }                     -- the tank running low beats you missing it
+    FU.Forget()
+    ok(FU.Target("thorns") == "party2", "Thorns: the tank first even when only running low", FU.Target("thorns"))
+    WEAR.party2 = { [1244] = now + 3000 }
     ok(not FU.Show("shadow"), "Shadow Protection is off until asked for")
     NS.DO.buffs("shadow", "on")
     ok(FU.Show("shadow"), "/bish buffs shadow on: there")
@@ -15661,6 +15669,231 @@ do
         ok(math.abs((callX + recallX) / 2 - W / 2) < 1, "the buttons centred")
         for i, b in ipairs(RD.TOTEMS) do b.macro = keepM[i] end
         for k = 1, 4 do RD.timers[k]:Hide() end
+    end
+    -- THE CLASS ROW (6 Dec 2026, Arn's pick A of https://claude.ai/artifact/RN2HUnbHM3cse9xUKc6xer - "the same way that the
+    -- shaman gets a totem row lets do a row for the druids and the other classes"): the buffs to hand out in the middle, the
+    -- big cooldowns in long boxes either side. The client as Buffs.lua's probe measured it: out of a fight a buff answers
+    -- with plain expirationTime + duration; in one, secret.
+    do
+        local CR, FU, d = NS.CR, NS.FU, NS.DB()
+        local keep = { units = STATE.units, roles = STATE.roles, auras = _G.C_UnitAuras, range = _G.C_Spell.IsSpellInRange,
+                       cd = C_Spell.GetSpellCooldown, count = C_Item.GetItemCount, iname = C_Item.GetItemNameByID,
+                       sname = C_Spell.GetSpellName, sw = d.sw and { cbtns = d.sw.cbtns, ctimers = d.sw.ctimers } or {},
+                       pick = d.radar and d.radar.classPick, shift = STATE.shift, level = _G.UnitLevel }
+        _G.UnitLevel = function() return 60 end
+        local pages = {}
+        for s = 120, 131 do pages[s] = BOOK[s] end
+        local W = RD.frame.__w or 380
+        local S = RD.SYS_PX
+        STATE.units = { player = true, party1 = true, party2 = true }
+        STATE.roles = { party1 = "TANK" }
+        local WEAR, LEN, HIDE = {}, {}, {}                      -- WEAR[unit][id] = expirationTime, LEN[id] = its duration
+        _G.C_UnitAuras = setmetatable({ GetUnitAuraBySpellID = function(unit, id)
+            if STATE.inCombat or HIDE[unit] then return secret() end
+            local e = WEAR[unit] and WEAR[unit][id]
+            if not e then return nil end
+            return { spellId = id, expirationTime = e, duration = LEN[id] or 1800 }
+        end }, { __index = keep.auras })
+        _G.C_Spell.IsSpellInRange = function() if STATE.inCombat then return secret() end return true end
+        local BAGS = { [17026] = 14 }
+        C_Item.GetItemCount = function(id) return BAGS[id] or 0 end
+        C_Item.GetItemNameByID = function(id) return ({ [17026] = "Wild Thornroot", [17021] = "Wild Berries" })[id] end
+        FU.Forget()
+        local t0 = GetTime()
+
+        ok(not RD.Sw("cbtns") and not RD.Sw("ctimers"), "both switches start OFF (a new extra)")
+        ok(RD.DeckClassRow(W, 100) == 0 and not CR.listening, "off: no row, nothing listening")
+        local cbtns
+        for _, s in ipairs(RD.SW) do if s.key == "cbtns" then cbtns = s end end
+        ok(cbtns and not RD.SwForMe(cbtns), "a book with none of it (this shaman): the switches are not even listed")
+        RD.SetSw("cbtns", true) RD.SetSw("ctimers", true)
+        ok(RD.DeckClassRow(W, 100) == 0, "on, but nothing learned: still no row - the spellbook decides, never the class")
+
+        -- A DRUID'S BOOK
+        BOOK[120] = { name = "Mark of the Wild", rank = "Rank 7" }
+        BOOK[121] = { name = "Thorns", rank = "Rank 6" }
+        BOOK[122] = { name = "Innervate", rank = "" }
+        BOOK[123] = { name = "Tranquility", rank = "Rank 4" }
+        BOOK[124] = { name = "Nature's Swiftness", rank = "" }
+        BOOK[125] = { name = "Barkskin", rank = "" }
+        BOOK[126] = { name = "Rebirth", rank = "Rank 5" }
+        NS.FM.BookChanged()
+        FU.Forget()
+        ok(RD.SwForMe(cbtns), "learned: the switches are listed")
+        local h = RD.DeckClassRow(W, 100)
+        local mk, th = CR.btn.mark, CR.btn.thorns
+        ok(h == S + RD.CON.gap and mk and mk:IsShown() and th and th:IsShown() and not CR.btn.seal and not CR.btn.oath,
+           "Mark of the Wild and Thorns in the middle, one line", h)
+        local function cx(b) local q = b.points and b.points[1] return q and q[4] end
+        local function lx(t) local q = t.points and t.points[1] return q and q[4] end
+        local inn, trq, ns, brk, reb = CR.box["Innervate"], CR.box["Tranquility"], CR.box["Nature's Swiftness"], CR.box["Barkskin"], CR.box["Rebirth"]
+        ok(inn and trq and ns and brk and reb and inn:IsShown() and reb:IsShown(), "five cooldown boxes")
+        ok(lx(inn) < lx(trq) and lx(trq) < lx(ns) and lx(ns) + ns.__w <= cx(mk) - S / 2
+           and lx(brk) >= cx(th) + S / 2 and lx(reb) > lx(brk) and lx(reb) + reb.__w <= W - RD.CON.pad + 0.5,
+           "Innervate, Tranquility, Nature's Swiftness on the left; Barkskin, Rebirth on the right - nothing overlaps")
+        ok(math.abs((cx(mk) + cx(th)) / 2 - W / 2) < 1, "the buttons centred")
+        ok(mk:IsProtected() and inn:IsProtected() and inn.__template == "SecureActionButtonTemplate", "each a secure button")
+
+        -- THE AIM: missing it, in reach - and Thorns the tank first
+        ok(mk:GetAttribute("*macrotext1"):find("^/cast %[@") and mk:GetAttribute("*macrotext1"):find("Mark of the Wild%(Rank 7%)"),
+           "Mark of the Wild at someone who needs it, with the rank", mk:GetAttribute("*macrotext1"))
+        ok(th:GetAttribute("*macrotext1") == "/cast [@party1] Thorns(Rank 6)", "Thorns: the tank first", th:GetAttribute("*macrotext1"))
+        ok(mk:GetAttribute("shift-macrotext1") == nil, "Gift of the Wild not in the book (a book on Forever): no Shift + click")
+        BOOK[127] = { name = "Gift of the Wild", rank = "Rank 2" }
+        NS.FM.BookChanged()
+        CR.Aim()
+        ok(mk:GetAttribute("shift-macrotext1") and mk:GetAttribute("shift-macrotext1"):find("Gift of the Wild$"),
+           "learned, and Wild Thornroot in the bags: Shift + click = Gift of the Wild", mk:GetAttribute("shift-macrotext1"))
+        BAGS[17026] = 0
+        CR.Aim()
+        ok(mk:GetAttribute("shift-macrotext1") == nil, "no Wild Thornroot left: no Gift (it would only fail)")
+        BAGS[17026] = 14
+
+        -- THE COLOURS (Arn: "yellow when 10% time left, red when less than 1% time left"), of the buff's own length
+        local function wear(id, left, len) LEN[id] = len for u in pairs(STATE.units) do WEAR[u] = WEAR[u] or {} WEAR[u][id] = t0 + left end end
+        wear(9885, 1700, 1800) FU.Forget()
+        ok(FU.Judge("mark") == nil and mk.face:GetAlpha() ~= nil, "everyone with most of it: no outline")
+        WEAR.party2[9885] = t0 + 170 FU.Forget()
+        ok(FU.Judge("mark") == "amber", "one under 10% (2:50 of 30:00): amber")
+        WEAR.party2[9885] = t0 + 17 FU.Forget()
+        ok(FU.Judge("mark") == "red", "one under 1% (0:17): red")
+        WEAR.party2[9885] = nil FU.Forget()
+        ok(FU.Judge("mark") == "red", "one missing it: red")
+        HIDE.party2 = true FU.Forget()
+        ok(FU.Judge("mark") == nil, "an answer the client hid is never 'missing'")
+        HIDE.party2 = nil
+        wear(9885, 1700, 1800) FU.Forget()
+        -- Thorns is judged on the tank and you only (Arn: "red if [the] tank does not have it or me")
+        wear(9910, 500, 600) WEAR.party2[9910] = nil FU.Forget()
+        ok(FU.Judge("thorns") == nil, "Thorns: the tank and you have it, someone else not - no outline")
+        WEAR.party1[9910] = nil FU.Forget()
+        ok(FU.Judge("thorns") == "red", "Thorns: the tank without it - red")
+        WEAR.party1[9910] = t0 + 50 FU.Forget()
+        ok(FU.Judge("thorns") == "amber", "Thorns: 0:50 of the aura's own 10:00 (under 10%) - amber")
+        WEAR.player[9910] = nil FU.Forget()
+        ok(FU.Judge("thorns") == "red", "Thorns: you without it - red")
+        CR.Aim()
+        ok(th.judge == "red" and th.face:GetAlpha() == 1, "the button wears it, bright")
+        -- IN A FIGHT: nothing asked, the aim and colour stay
+        local m1 = th:GetAttribute("*macrotext1")
+        STATE.inCombat = true
+        ok(FU.Judge("thorns") == nil and CR.AimButton(th) == false and th:GetAttribute("*macrotext1") == m1 and th.judge == "red",
+           "in a fight: nothing read, the aim and the red kept")
+        th:GetScript("PreClick")(th, "LeftButton")
+        ok(th:GetAttribute("*macrotext1") == m1, "and a click in a fight changes nothing secure")
+        local okHide = pcall(CR.HideAll)
+        ok(okHide and th:IsShown() and inn:IsShown(), "the row cleared in a fight: its secure buttons stay (never hidden in one)")
+        STATE.inCombat = false
+
+        -- SHIFT OVER A BUTTON: its menu (like Shift over CALL)
+        WEAR.party2[9885] = nil FU.Forget()                  -- (someone needs Mark again: the button has an aim)
+        CR.Aim()
+        mk.IsVisible = function() return true end
+        mk.GetLeft = function() return 300 end
+        mk.GetBottom = function() return 200 end
+        mk.__mouseOver, STATE.shift = true, false
+        mk:GetScript("OnEnter")(mk)
+        ok(not CR.menu or not CR.menu:IsShown(), "no Shift: no menu")
+        STATE.shift = true
+        mk:GetScript("OnEnter")(mk)
+        local m = CR.menu
+        ok(m and m:IsShown() and m.rows[1].name:GetText() == "Mark of the Wild" and m.rows[2].name:GetText() == "Gift of the Wild"
+           and m.rows[2].right:GetText() == "Wild Thornroot: 14", "Shift: Mark or Gift, with your Wild Thornroot", m and m.rows[2] and m.rows[2].right:GetText())
+        ok(not m:IsProtected() and not m.rows[2]:IsProtected(), "the menu is plain: nothing secure in it")
+        local who = m.rows[3] and m.rows[3]:IsShown() and m.rows[3].name:GetText()
+        ok(who and who:find("%(tank%)"), "then who it is for, the tank first", who)
+        STATE.inCombat = true
+        m.rows[2]:GetScript("OnClick")(m.rows[2])
+        ok(CR.Pick("mark") == "single", "a choice in a fight: refused")
+        STATE.inCombat = false
+        m.rows[2]:GetScript("OnClick")(m.rows[2])
+        ok(CR.Pick("mark") == "group" and mk:GetAttribute("*macrotext1"):find("Gift of the Wild$")
+           and mk:GetAttribute("shift-macrotext1"):find("Mark of the Wild"), "chosen Gift: left-click casts it, Shift + click Mark",
+           mk:GetAttribute("*macrotext1"))
+        RD.DeckClassRow(W, 100)
+        ok(CR.Pick("mark") == "group" and d.radar.classPick.mark == "group", "kept (per character)")
+        CR.SetPick("mark", nil)
+        STATE.shift, mk.__mouseOver = false, false
+        CR.Hide()
+
+        -- THE TIMERS: our clock, never the client's GCD
+        ok(inn:GetAttribute("*macrotext1") == "/cast [@target,help,nodead][@player] Innervate"
+           and reb:GetAttribute("*macrotext1") == "/cast [@target,help,dead] Rebirth" and brk:GetAttribute("*macrotext1") == "/cast Barkskin",
+           "Innervate on your friend else you, Rebirth on your dead friend, Barkskin a plain cast")
+        ok(CR.PaintTimer(inn) == true and inn.word:IsShown() and not inn.cd.__dur, "ready: bright, its word, no countdown")
+        C_Spell.GetSpellName = function(id) return ({ [29166] = "Innervate", [22812] = "Barkskin" })[id] end
+        STATE.inCombat = true
+        RD.OnCast("player", 29166)
+        ok(CR.readyAt["Innervate"] and math.abs(CR.readyAt["Innervate"] - GetTime() - 360) < 1 and inn.cd.__dur == 360
+           and not inn.word:IsShown(), "your Innervate, mid-fight: its box counts 6:00 (the client writes the number)", inn.cd.__dur)
+        RD.OnCast("party1", 22812)
+        ok(not CR.readyAt["Barkskin"], "someone else's cast: not ours")
+        STATE.inCombat = false
+        -- seeded out of a fight: a cooldown spent before a /reload; the GCD is never one
+        C_Spell.GetSpellCooldown = function(name)
+            if name == "Rebirth" then return { startTime = GetTime() - 100, duration = 1800 } end
+            if name == "Barkskin" then return { startTime = GetTime(), duration = 1.5 } end
+            return { startTime = 0, duration = 0 }
+        end
+        CR.Seed()
+        ok(CR.readyAt["Rebirth"] and math.abs(CR.readyAt["Rebirth"] - GetTime() - 1700) < 1 and not CR.readyAt["Barkskin"],
+           "seeded: Rebirth spent 100 s ago (28:20 to go); the GCD is not a cooldown")
+        ok(CR.readyAt["Innervate"] == nil, "and the client saying ready ends our clock early (a talent shortened it)")
+
+        -- LEAN: off = nothing heard; on, a look costs a handful of calls a person
+        local Cost = dofile("../_bisdev/dev/cost.lua")
+        local n, by = Cost.Count(function() CR.Aim() end)
+        print(("   cost: class row, one look (2 buttons, a party of 3, all needing) = %d calls (%s)"):format(n, Cost.Top(by, 3)))
+        ok(n <= 150, "a look with everyone needing a buff stays a few dozen calls a person: " .. n, Cost.Top(by, 4))
+        -- the usual case, every 3 s out of a fight: a buffed 40-raid
+        local keepRaid = _G.IsInRaid
+        _G.IsInRaid = function() return true end
+        STATE.units = { player = true }
+        for i = 1, 40 do STATE.units["raid" .. i] = true end
+        STATE.roles = { raid1 = "TANK" }
+        wear(9885, 1700, 1800) wear(9910, 500, 600)
+        FU.Forget()
+        CR.Aim()
+        local n40, by40 = Cost.Count(function() CR.Aim() end)
+        print(("   cost: class row, one look over a buffed 40-raid (2 buttons) = %d calls (%s)"):format(n40, Cost.Top(by40, 3)))
+        ok(n40 <= 41 * 7, "a buffed raid looked at again (2 buttons x who + colour): under 7 calls a person: " .. n40, Cost.Top(by40, 4))
+        _G.IsInRaid = keepRaid
+        STATE.units, STATE.roles = { player = true, party1 = true, party2 = true }, { party1 = "TANK" }
+        for i = 1, 40 do WEAR["raid" .. i] = nil end
+        FU.Forget()
+
+        -- A PALADIN: the seal you choose, Oath of Light on the tank
+        for s = 120, 127 do BOOK[s] = nil end
+        BOOK[128] = { name = "Seal of Wisdom", rank = "Rank 3" }
+        BOOK[129] = { name = "Seal of Light", rank = "Rank 4" }
+        BOOK[130] = { name = "Lay on Hands", rank = "Rank 3" }
+        BOOK[131] = { name = "Divine Favor", rank = "" }
+        NS.FM.BookChanged()
+        RD.DeckClassRow(W, 100)
+        local sl = CR.btn.seal
+        ok(sl and sl:IsShown() and sl:GetAttribute("*macrotext1") == "/cast Seal of Wisdom" and not mk:IsShown(),
+           "a paladin: the seal button (Wisdom first), the druid's gone", sl and sl:GetAttribute("*macrotext1"))
+        CR.SetPick("seal", "Seal of Light")
+        ok(sl:GetAttribute("*macrotext1") == "/cast Seal of Light", "chose Light: it casts Light")
+        ok(CR.box["Lay on Hands"]:IsShown() and CR.box["Divine Favor"]:IsShown() and not inn:IsShown(), "Lay on Hands, Divine Favor")
+        CR.SetPick("seal", nil)
+
+        -- off again: the row goes, nothing heard
+        RD.SetSw("cbtns", false) RD.SetSw("ctimers", false)
+        ok(RD.DeckClassRow(W, 100) == 0 and not sl:IsShown() and not CR.box["Lay on Hands"]:IsShown() and not CR.listening,
+           "switched off: gone, nothing listening")
+
+        for s = 120, 131 do BOOK[s] = pages[s] end
+        NS.FM.BookChanged()
+        d.sw = d.sw or {}
+        d.sw.cbtns, d.sw.ctimers = keep.sw.cbtns, keep.sw.ctimers
+        if d.radar then d.radar.classPick = keep.pick end
+        STATE.units, STATE.roles, STATE.shift, _G.UnitLevel = keep.units, keep.roles, keep.shift, keep.level
+        _G.C_UnitAuras, _G.C_Spell.IsSpellInRange = keep.auras, keep.range
+        C_Spell.GetSpellCooldown, C_Item.GetItemCount, C_Item.GetItemNameByID, C_Spell.GetSpellName = keep.cd, keep.count, keep.iname, keep.sname
+        CR.readyAt, CR.coolStart, CR.len = {}, {}, {}
+        FU.Forget()
+        RD.Arm()
     end
     -- THE ALERT STRIP, ROOMIER (Arn: "the los is a bit big if we have to go a little taller ... make sure they are centered")
     do
