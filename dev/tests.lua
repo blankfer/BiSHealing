@@ -17329,6 +17329,123 @@ do
                     NS.FM.resEvents:GetScript("OnEvent")(NS.FM.resEvents, "PLAYER_REGEN_ENABLED")
                     STATE.dead[u] = nil
                     RD.Look()
+                    -- DEAD, AT A GLANCE (DeadMark.lua, Arn 6 Dec: "i always miss people that are dead" - "a big icon that
+                    -- shows the ressurection spell for the class" - pick C: dim, bright + red when you can res now)
+                    do
+                        local DM = NS.DM
+                        local keepRange, keepClaim, keepDead = C_Spell.IsSpellInRange, NS.FZ.ClaimOn, _G.UnitIsDeadOrGhost
+                        local keepCd, keepTex = C_Spell.GetSpellCooldown, C_Spell.GetSpellTexture
+                        C_Spell.GetSpellTexture = function(n) return "icon:" .. tostring(n) end   -- each spell its own icon
+                        local inReach = true
+                        C_Spell.IsSpellInRange = function(s, x) if STATE.inCombat then return secret() end return inReach end
+                        local claim
+                        NS.FZ.ClaimOn = function() return claim end
+                        STATE.dead[u] = true
+                        RD.PaintHeal(tsp)
+                        EN.Paint(tsp)
+                        ok(not RD.Sw("rez") and not (tsp.en.dead and tsp.en.dead:IsShown()) and fs:IsShown() and fs:GetText() == "DEAD",
+                           "the switch starts OFF: the DEAD word as before, no icon")
+                        RD.SetSw("rez", true)
+                        DM.Learn()
+                        EN.Paint(tsp)
+                        local m = tsp.en.dead
+                        ok(m and m:IsShown() and m.state == "lit" and m.icon.__desat == false and m.icon:GetAlpha() == 1,
+                           "on: a dead box in reach, its clicks resurrecting - the res icon bright", m and m.state)
+                        ok(m.attn and m.attn:IsShown() and tsp.deckPlate.attn and tsp.deckPlate.attn:IsShown(),
+                           "and red: a ring round the icon, the box's red outline (red = click it now)")
+                        ok(not fs:IsShown(), "the DEAD word steps aside for the icon")
+                        local pt = m.points and m.points[1]
+                        ok(pt and pt[1] == "CENTER" and pt[2] == tsp.en.bar and m:GetFrameLevel() > tsp.en.bar:GetFrameLevel() + 3,
+                           "in the middle of the health bar, over the bar and its bands")
+                        ok(m.__w <= DM.ICON_MAX and m.__w >= DM.ICON_MIN, "the bar's height, kept between its limits", m.__w)
+                        inReach = false
+                        ok(DM.Paint(tsp) == "dim" and m.icon.__desat == true and m.icon:GetAlpha() == DM.DIM and not m.attn:IsShown()
+                           and not tsp.deckPlate.attn:IsShown() and m:IsShown(), "out of reach: dim and grey - still seen, never hidden")
+                        inReach, claim = true, "Moonbeam"
+                        ok(DM.Paint(tsp) == "dim" and m.who:GetText() == "Moonbeam", "someone else is ressing: dim, their name under it")
+                        claim = nil
+                        tsp.heal.__res = nil
+                        ok(DM.Paint(tsp) == "dim", "the box's clicks do not resurrect (Clique, res click off): never lit - lit means a click works")
+                        RD.PaintHeal(tsp)
+                        ok(DM.Paint(tsp) == "lit", "(and back)")
+                        _G.UnitIsPlayer = function() return false end
+                        ok(DM.Paint(tsp) == nil and not m:IsShown(), "not a player (a dead pet or mob): no icon")
+                        _G.UnitIsPlayer = function() return true end
+                        STATE.dead[u] = nil
+                        RD.Look()
+                        EN.Paint(tsp)
+                        ok(not m:IsShown() and not tsp.deckPlate.attn:IsShown(), "up again: the icon and the red go")
+                        -- A FIGHT, a shaman: the answer hidden - the client draws it, nothing tested; never lit (no res in a fight)
+                        STATE.inCombat = true
+                        _G.UnitIsDeadOrGhost = function() return secret() end
+                        ok(DM.Paint(tsp) == "dim" and m.__alphaFromSecret == true and m:IsShown(),
+                           "in a fight, dead hidden by the game: the icon's alpha handed to the client, dim (no res mid-fight)")
+                        do   -- and again: only the answer handed over - no outline, size or icon touched
+                            local keepAS, touched = RD.AttnSet, 0
+                            RD.AttnSet = function(...) touched = touched + 1 return keepAS(...) end
+                            for _ = 1, 5 do DM.Paint(tsp) end
+                            RD.AttnSet = keepAS
+                            ok(touched == 0 and m.__alphaFromSecret == true, "the same fight's paint again: the answer alone, nothing else set", touched)
+                        end
+                        local Cost = dofile("../_bisdev/dev/cost.lua")
+                        local nF, byF = Cost.Count(function() for _ = 1, 10 do DM.Paint(tsp) end end)
+                        print(("   cost: dead mark, 10 fight paints of a box (answer hidden) = %d calls (%s)"):format(nF, Cost.Top(byF, 3)))
+                        ok(nF <= 10 * 7, "a fight's paint, again: only the hidden answer handed over - a handful of calls: " .. nF, Cost.Top(byF, 4))
+                        _G.UnitIsDeadOrGhost = keepDead
+                        STATE.inCombat = false
+                        -- A DRUID: Rebirth in a fight, its button in the icon row
+                        local keepBI = NS.FM.BookIds
+                        NS.FM.BookIds = function(n) if n == "Rebirth" then return { 20748 } end return keepBI(n) end
+                        DM.Learn()
+                        local r = DM.RowButton(tsp, 20, tsp.heal:GetFrameLevel())
+                        ok(r and r:IsShown() and r.__template == "SecureActionButtonTemplate"
+                           and r:GetAttribute("*macrotext1") == "/cast [@" .. u .. ",help,dead] Rebirth",
+                           "a druid: a secure Rebirth button for the box, on the dead only ([help,dead] casts nothing on the living)",
+                           r and r:GetAttribute("*macrotext1"))
+                        EN.Paint(tsp)
+                        ok(r.face:GetAlpha() == 0, "alive: its face unseen (a secure button keeps its click: it stays, the face goes)")
+                        STATE.dead[u] = true
+                        STATE.inCombat = true
+                        ok(DM.Paint(tsp) == "lit" and m.tex == C_Spell.GetSpellTexture("Rebirth") and r.face:GetAlpha() == 1,
+                           "dead mid-fight: Rebirth's icon, bright while it is ready, the row button's face shown", m.state)
+                        _G.UnitIsDeadOrGhost = function() return secret() end
+                        ok(DM.Paint(tsp) == "lit" and m.__alphaFromSecret and r.face.__alphaFromSecret and not tsp.deckPlate.attn:IsShown(),
+                           "the answer hidden, Rebirth ready: lit for the client to draw - the box outline off (it cannot follow a hidden answer)")
+                        _G.UnitIsDeadOrGhost = keepDead
+                        local keepSN = C_Spell.GetSpellName
+                        C_Spell.GetSpellName = function(id) if id == 20748 then return "Rebirth" end return keepSN(id) end
+                        RD.OnCast("player", 20748)
+                        C_Spell.GetSpellName = keepSN
+                        ok(not DM.RebirthReady() and DM.Paint(tsp) == "dim" and r.icon.__desat == true,
+                           "your Rebirth cast: 30 minutes on our clock - dim, the button greyed", DM.readyAt and DM.readyAt - GetTime())
+                        ok(DM.RowButton(tsp, 20, 5) == nil and r:IsShown(), "a layout asked in a fight: refused, the secure button left as it was")
+                        STATE.inCombat = false
+                        C_Spell.GetSpellCooldown = function(n) if n == "Rebirth" then return { startTime = 0, duration = 0 } end return keepCd(n) end
+                        NS.FM.resEvents:GetScript("OnEvent")(NS.FM.resEvents, "PLAYER_REGEN_ENABLED")   -- (the box's clicks res again)
+                        DM.events:GetScript("OnEvent")(DM.events, "PLAYER_REGEN_ENABLED")
+                        ok(DM.RebirthReady(), "after the fight the client says ready: our clock ends early")
+                        ok(DM.Paint(tsp) == "lit" and m.tex == C_Spell.GetSpellTexture("Ancestral Spirit"),
+                           "out of a fight a druid's box shows the res his clicks cast (the box's own), never Rebirth by itself")
+                        -- the deck's own layout puts it in the icon row, between the kick and the cures
+                        RD.Arm()
+                        local placed
+                        for _, sp in ipairs(RD.spokes) do
+                            if sp.rezBtn and sp.rezBtn:IsShown() and sp.deckPlate and sp.deckPlate:IsShown() then placed = sp break end
+                        end
+                        ok(placed and placed.rezBtn.__w == placed.cures[1].box.__w, "laid out: every crew box gets one, the cures' size")
+                        RD.SetSw("rez", false)
+                        RD.Arm()
+                        ok(not (placed and placed.rezBtn:IsShown()), "switched off: the buttons go (out of a fight)")
+                        EN.Paint(tsp)
+                        ok(not m:IsShown() and fs:IsShown() and fs:GetText() == "DEAD", "and the icon - the DEAD word comes back")
+                        NS.FM.BookIds = keepBI
+                        DM.Learn()
+                        STATE.dead[u] = nil
+                        RD.Look()
+                        C_Spell.IsSpellInRange, NS.FZ.ClaimOn, C_Spell.GetSpellCooldown = keepRange, keepClaim, keepCd
+                        C_Spell.GetSpellTexture = keepTex
+                        DM.Learn()
+                    end
                     _G.UnitIsPlayer, NS.FM.ResSpell = keepUIP, keepRS
                     -- an EMPTY box (no target): the game says "not connected" for nobody - never OFFLINE (Arn's shot)
                     _G.UnitIsConnected = function() return false end
