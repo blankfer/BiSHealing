@@ -2915,6 +2915,9 @@ function RD.DeckTag(sp, w, room, group, paw)
     local names = RD.Sw("names")
     t.text:SetShown(names)
     t:SetShown(names or group ~= nil)                       -- the names switch (the group tag has its own)
+    -- the header was painted before this width was known, and a full mana bar never repaints it (Arn's shot 9 Dec, after
+    -- the fix: "MAMI 100%", "CHAINH 100%" - every overlap a 100%): the % asks again now, the G1 tag settled
+    if EN and EN.HeadMana and sp.en then EN.HeadMana(sp) end
     return t
 end
 

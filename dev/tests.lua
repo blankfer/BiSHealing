@@ -18961,6 +18961,14 @@ do
                 fake.room = nil
                 -- THE NAME WINS (9 Dec 2026, Arn's raid shot: "ELDER00%", "BEARS96%" - his pick "hide % when tight")
                 do
+                    -- THE REAL ORDER (Arn's shot after the first fix: "MAMI 100%", "CHAINH 100%"): the header paints BEFORE the
+                    -- deck measures the box, and a full mana bar sends no event to paint it again
+                    fake.deckW = nil
+                    ok(EN.HeadMana(fake) and e.hm.pct:IsShown(), "painted before the box is measured: the % shows (no width yet)")
+                    RD.DeckTag(fake, 70, nil, 3, nil)
+                    ok(not e.hm.pct:IsShown(), "the deck measures it raid-size: the % goes at once, no power event needed")
+                    RD.DeckTag(fake, 120, nil, 3, nil)
+                    ok(e.hm.pct:IsShown(), "measured wide: the % comes back at once")
                     fake.deckW = 70
                     ok(EN.HeadMana(fake) and e.hm:IsShown() and not e.hm.pct:IsShown(),
                        "a raid-size box (70 px): the fill, no % - the name keeps the line")
