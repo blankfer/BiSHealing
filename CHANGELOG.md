@@ -1,5 +1,15 @@
 # BiS Healing
 
+## 1.14.0
+
+- **The class row (off to start):** the totem row, done for the other healers. Tick "Class buttons" and "Class timers" in the deck window's CLASS ROW group. What goes on it comes from your spellbook.
+  - **Buff buttons in the middle:** Mark of the Wild, Thorns, Fortitude, Divine Spirit, Shadow Protection, Arcane Intellect, your Seal, Oath of Light. A click buffs the best person - your target first when they're outside your group and need it. The outline goes amber when someone's buff is nearly out, red when it's gone. Thorns goes to the tank, then you, then the rest. Shift + click casts the raid version (Gift of the Wild, Prayer of Fortitude...) when you have it and its reagent.
+  - **Hold Shift over a button** for a menu: single or raid version (with your reagent count), who needs it and how long they have left, and the seals you know.
+  - **Cooldown boxes either side:** Innervate, Tranquility, Nature's Swiftness, Barkskin, Rebirth, Fear Ward, Power Infusion, Inner Focus, Lay on Hands, Divine Favor, Divine Intervention. They count down in a fight, and a click casts it - on your tank where that fits.
+- **Your heals over time in the name header:** Rejuvenation, Regrowth, Wild Growth, Renew, Power Word: Shield, Prayer of Mending, Light's Vigil and Riptide now show on the deck boxes too, at the right end of each name header with the game's own countdown sweep. Only your own casts. `/bish hots` turns them off or on.
+- **Dead at a glance (off to start, "Res icon"):** a dead box shows your res spell's icon in the middle of the bar - dim, lighting up with a red ring when you're in reach after the fight. Click the box to res them. Someone else already ressing (with a BiS addon) shows their name under the icon. A druid's Rebirth sits in the dead box's bottom row while it's ready.
+- **AFK, DEAD and OFFLINE** now sit in the middle of the health bar, on top of it, readable on a full bar.
+
 ## 1.13.1
 
 - **"Share where I am" is gone** from the channel's options. No BiS addon sends where you are any more.
