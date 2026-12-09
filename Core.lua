@@ -2541,6 +2541,10 @@ function NS.Comm.Boot()
     if db.comm == false then lib:SetEnabled(false) end
     if db.commShare == false and lib.SetSharing then lib:SetSharing(false) end
     lib:Boot()
+    if lib.LootStore then  -- minor 21: the raid loot recorder keeps its book here (any one BiS addon is enough)
+        db.lootBook = db.lootBook or {}
+        lib:LootStore(db.lootBook)
+    end
     return true
 end
 function NS.Comm.Save()

@@ -2042,20 +2042,20 @@ do
     ok(toc:find("Libs\\LibBiSComm-1.0\\LibBiSComm-1.0.lua", 1, true) ~= nil, "the TOC loads it")
     local loaded, err = pcall(function() assert(loadfile("Libs/LibBiSComm-1.0/LibBiSComm-1.0.lua"))() end)
     local lib = _G.LibBiSComm
-    ok(loaded and lib and lib.MINOR == 20, "LibBiSComm minor 20 loads in this client's shape", tostring(err))
+    ok(loaded and lib and lib.MINOR == 22, "LibBiSComm minor 22 loads in this client's shape", tostring(err))
     if lib then
         ok(NS.Comm.Boot() and lib:AddonsBlob():find("BiSHealing", 1, true), "booted at login, BiS Healing named in it",
            lib:AddonsBlob())
-        -- /biscomm share off survives a logout
-        lib:SetSharing(false)
-        NS.Comm.Save()
-        ok(NS.DB().commShare == false, "share off is saved")
-        lib:SetSharing(true)
-        NS.Comm.Boot()
-        ok(lib:Sharing() == false, "and the next login keeps it off")
-        lib:SetSharing(true)
-        NS.Comm.Save()
-        ok(NS.DB().commShare == true, "share on again")
+        -- spot sharing is retired (minor 22, 7 Dec 2026): no switch in the lib, and a save that had it off still
+        -- boots and logs out cleanly (Core.lua asks `if lib.SetSharing` first)
+        ok(lib.Sharing == nil and lib.SetSharing == nil, "no share switch in the lib any more")
+        NS.DB().commShare = false
+        ok(pcall(NS.Comm.Boot) and pcall(NS.Comm.Save), "an old save's share off: boot and save still fine")
+        local share
+        for _, sec in ipairs(NS.CFG and NS.CFG.Entries and NS.CFG.Entries() or {}) do
+            for _, o in ipairs(sec.options or {}) do if o.key == "commshare" then share = o end end
+        end
+        ok(share == nil, "and no 'share where I am' row on the channel's page")
     end
 end
 -- AND SHOWS ITS WORKING (7 Oct). Arn read "Healing Wave" and could not tell if that was the
@@ -16849,8 +16849,8 @@ do
                     fire(ev, "LOSS_OF_CONTROL_ADDED")
                     ok(ev.__events.UI_ERROR_MESSAGE and #said == 0, "silenced: nothing said yet - it listens for your next press")
                     fire(ev, "UI_ERROR_MESSAGE", 51, "Can't do that while silenced")
-                    ok(#said == 1 and said[1][1] == "Silenced 8 sec" and said[1][2] == "PARTY",
-                       "you press a spell: \"Silenced 8 sec\" to the party", said[1] and said[1][1])
+                    ok(#said == 1 and said[1][1] == "Silenced 8 sec" and said[1][2] == "SAY",
+                       "you press a spell: \"Silenced 8 sec\" in /say", said[1] and said[1][1])
                     fire(ev, "UI_ERROR_MESSAGE", 51, "Can't do that while silenced")
                     fire(ev, "UI_ERROR_MESSAGE", 51, "Can't do that while silenced")
                     ok(#said == 1, "pressing again: never said twice for one silence (no spam)")
@@ -16921,7 +16921,7 @@ do
                     data = { displayText = "Stunned", locType = "STUN", timeRemaining = 2.5 }
                     fire(ev, "LOSS_OF_CONTROL_ADDED")
                     fire(ev, "UI_ERROR_MESSAGE", 52, "Can't do that while stunned")
-                    ok(said[7] and said[7][1] == "Stunned 3 sec" and said[7][2] == "RAID", "in a raid: to the raid")
+                    ok(said[7] and said[7][1] == "Stunned 3 sec" and said[7][2] == "SAY", "in a raid: /say too (Arn, 9 Dec: \"say it in /say not party or /raid\")")
                     -- COURTESY (6 Dec 2026, Arn installed Safeguard): it posts every loss of control to the party by default
                     ok(BiSHealingAPI.SaysLossOfControl() == true, "the API: we say it (switch on, no neighbour)")
                     local keepLoaded, keepSG, keepPrint = _G.C_AddOns, _G.SAFEGUARD_SETTINGS, NS.Print
@@ -16947,6 +16947,69 @@ do
                     _G.C_AddOns = { IsAddOnLoaded = function() return false end }
                     ok(EN.NeighbourSays() == nil, "its settings left behind but the addon not loaded: no neighbour")
                     _G.C_AddOns, _G.SAFEGUARD_SETTINGS, NS.Print = keepLoaded, keepSG, keepPrint
+                    -- RAID CHAT SHUT IN A FIGHT (9 Dec 2026, Arn's raid: six ADDON_ACTION_BLOCKED "SendChatMessage" from this
+                    -- line - a pcall does not stop the client's report). Never call it when the client would refuse.
+                    do
+                        local n0 = #said
+                        local keepCI, keepIEP, keepICL, keepIR2, keepP2 = _G.C_ChatInfo, _G.IsEncounterInProgress,
+                            _G.InCombatLockdown, _G.IsInRaid, NS.Print
+                        local printed = {}
+                        NS.Print = function(s) printed[#printed + 1] = s end
+                        local fight, lock, enc = true, true, false
+                        _G.InCombatLockdown = function() return fight end
+                        _G.IsInRaid = function() return true end
+                        _G.C_ChatInfo = { InChatMessagingLockdown = function() return lock end }
+                        _G.IsEncounterInProgress = function() return enc end
+                        local function press(t, left)
+                            now = t
+                            data = { displayText = "Silenced", locType = "SILENCE", timeRemaining = left or 4 }
+                            fire(ev, "LOSS_OF_CONTROL_ADDED")
+                            fire(ev, "UI_ERROR_MESSAGE", 51, "Can't do that while silenced")
+                        end
+                        EN.saidAt, EN.saidGen, EN.chatShut, EN.toldShut = nil, nil, nil, nil
+                        press(300)
+                        ok(#said == n0 and #printed == 1 and printed[1]:find("^Silenced 4 sec")
+                           and printed[1]:find("say chat is closed to addons", 1, true),
+                           "chat locked in a fight: nothing sent (no blocked call), the line printed to you", printed[1])
+                        press(320)
+                        ok(#said == n0 and #printed == 1, "locked again the same fight: still nothing sent, told only once")
+                        lock = secret()
+                        press(340)
+                        ok(#said == n0, "a hidden lockdown answer counts as locked")
+                        lock, enc = false, true
+                        press(360)
+                        ok(#said == n0, "a boss fight: not sent")
+                        enc = secret()
+                        press(380)
+                        ok(#said == n0, "a hidden boss-fight answer counts as a boss fight")
+                        enc = false
+                        press(400)
+                        ok(#said == n0 + 1 and said[#said][2] == "SAY", "lockdown off, no boss: said in /say")
+                        -- whatever else the client refuses: one report, then quiet for the rest of the fight
+                        fire(ev, "ADDON_ACTION_BLOCKED", "SomeOtherAddon", "UNKNOWN()")
+                        ok(not EN.chatShut, "another addon refused: not ours")
+                        now = 402
+                        fire(ev, "ADDON_ACTION_BLOCKED", "BiSHealing", "UNKNOWN()")
+                        ok(not EN.chatShut, "ours, but long after our send: not this line's")
+                        now = 400
+                        fire(ev, "ADDON_ACTION_BLOCKED", "BiSHealing", "UNKNOWN()")
+                        ok(EN.chatShut == true, "ours right after our send: chat shut for this fight")
+                        press(420)
+                        ok(#said == n0 + 1 and #printed == 1, "refused once: no second try that fight (and told once a fight)")
+                        fight = false
+                        press(440)
+                        ok(#said == n0 + 2 and not EN.chatShut, "out of the fight: open again, said")
+                        RD.SetSw("ccsay", false)
+                        EN.ArmLossSay()
+                        ok(not ev.__events.ADDON_ACTION_BLOCKED, "switched off: the refusals are not heard")
+                        RD.SetSw("ccsay", true)
+                        EN.ArmLossSay()
+                        ok(ev.__events.ADDON_ACTION_BLOCKED, "on: heard")
+                        while #said > n0 do table.remove(said) end
+                        EN.saidAt, EN.saidGen, EN.chatShut, EN.toldShut = nil, nil, nil, nil
+                        _G.C_ChatInfo, _G.IsEncounterInProgress, _G.InCombatLockdown, _G.IsInRaid, NS.Print =
+                            keepCI, keepIEP, keepICL, keepIR2, keepP2
+                    end
                     now = 185
                     _G.IsInGroup, _G.IsInRaid = function() return false end, function() return false end
                     data = { displayText = "Feared", locType = "FEAR", timeRemaining = 6 }
@@ -19318,6 +19381,38 @@ do
                 fake.room = { tags = false }
                 ok(EN.HeadMana(fake) and not e.hm.pct:IsShown(), "a box too small for tags: the fill, no %")
                 fake.room = nil
+                -- THE NAME WINS (9 Dec 2026, Arn's raid shot: "ELDER00%", "BEARS96%" - his pick "hide % when tight")
+                do
+                    -- THE REAL ORDER (Arn's shot after the first fix: "MAMI 100%", "CHAINH 100%"): the header paints BEFORE the
+                    -- deck measures the box, and a full mana bar sends no event to paint it again
+                    fake.deckW = nil
+                    ok(EN.HeadMana(fake) and e.hm.pct:IsShown(), "painted before the box is measured: the % shows (no width yet)")
+                    RD.DeckTag(fake, 70, nil, 3, nil)
+                    ok(not e.hm.pct:IsShown(), "the deck measures it raid-size: the % goes at once, no power event needed")
+                    RD.DeckTag(fake, 120, nil, 3, nil)
+                    ok(e.hm.pct:IsShown(), "measured wide: the % comes back at once")
+                    fake.deckW = 70
+                    ok(EN.HeadMana(fake) and e.hm:IsShown() and not e.hm.pct:IsShown(),
+                       "a raid-size box (70 px): the fill, no % - the name keeps the line")
+                    fake.deckW = 120
+                    ok(EN.HeadMana(fake) and e.hm.pct:IsShown(), "a wide box (120 px): the % too")
+                    ok(EN.PctReserve(fake, 70, RD.CORNER_W) == 0 and EN.PctReserve(fake, 120, RD.CORNER_W) == EN.PctW() + 2,
+                       "the name gives up room for the % only where the % shows")
+                    local t = RD.DeckTag(fake, 120, nil, 3, nil)
+                    ok(t.text.__w == 120 - 6 - RD.CORNER_W - (EN.PctW() + 2),
+                       "a wide box: the name stops short of the % (cut, never printed through)", tostring(t.text.__w))
+                    t = RD.DeckTag(fake, 70, nil, 3, nil)
+                    ok(t.text.__w == 70 - 6 - RD.CORNER_W, "a raid-size box: the name keeps its whole width", tostring(t.text.__w))
+                    fake.unit = "partypet1"
+                    ok(EN.PctReserve(fake, 120, RD.CORNER_W) == 0, "a pet (no fill): the name gives nothing up")
+                    fake.unit = "party1"
+                    RD.SetSw("headmana", false)
+                    ok(EN.PctReserve(fake, 120, RD.CORNER_W) == 0, "Mana in name header off: the name gives nothing up")
+                    t = RD.DeckTag(fake, 120, nil, 3, nil)
+                    ok(t.text.__w == 120 - 6 - RD.CORNER_W, "off: the name's width as before", tostring(t.text.__w))
+                    RD.SetSw("headmana", true)
+                    fake.deckW = nil
+                end
                 pip:SetSize(120, 24)
                 EN.Head(fake)
                 ok(not e.hm:IsShown(), "a short box (no header): no fill")

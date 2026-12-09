@@ -1,5 +1,11 @@
 # BiS Healing
 
+## 1.13.1
+
+- **"Share where I am" is gone** from the channel's options. No BiS addon sends where you are any more.
+- **Names and mana % no longer print over each other.** On raid-size boxes the name keeps the line and the mana fill alone shows mana; wide boxes keep the %, and a long name stops short of it.
+- **Say when I'm locked out now speaks in /say,** in a party or a raid. When the game won't let addons post during a fight, the line is shown only to you (once a fight), with no more "action blocked" errors.
+
 ## 1.13.0
 
 - **Mana in the name header (off to start):** tick "Mana in name header" in the deck's LOOK settings and the strip each name sits on fills with that person's mana, with the percent at the right. Shamans and mages fill violet so it stands apart from their blue health bar; warriors fill red with rage, rogues orange with energy, and a druid's follows the form they're in. Needs Name header on.
