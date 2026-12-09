@@ -19511,6 +19511,128 @@ do
             ok(false, "a deck box for the debuff cues test")
         end
     end
+    -- YOUR HEALS OVER TIME IN THE NAME HEADER (Arn, 9 Dec: "rejuvinations is not on the frames" - his pick: the header)
+    do
+        local DH, FA, EN = NS.DH, NS.FA, NS.EN
+        local sp
+        for _, s in ipairs(NS.RD.spokes or {}) do if s.heal and s.unit == "party1" then sp = s break end end
+        if not sp then for _, s in ipairs(NS.RD.spokes or {}) do if s.heal and s.unit then sp = s break end end end
+        ok(DH ~= nil, "DeckHots.lua is loaded")
+        if DH and sp and FA then
+            local keepHots, keepIds, keepDH, keepW = FA.Hots, FA.HotIds, sp.dh, sp.deckW
+            local keepHeadOn, keepPct = EN.HeadOn, EN.PctReserve
+            local fams = { { key = "Rejuvenation", ids = { 774, 1058 } }, { key = "Regrowth", ids = { 8936 } },
+                           { key = "WildGrowth", name = "Wild Growth" } }
+            FA.Hots = function() return fams end
+            FA.HotIds = function(f)                    -- Wild Growth not trained: no ids, no slot
+                local t = {}
+                for _, id in ipairs(f.ids or {}) do t[id] = true end
+                return t
+            end
+            EN.HeadOn = function() return true end
+            EN.PctReserve = function() return 0 end
+            sp.deckW = 120
+            local function fresh() DH.sig, sp.dh = nil, nil end
+            local function slotOf(key)
+                for k, v in pairs((sp.dh and sp.dh.row and sp.dh.row.slots) or {}) do if k:match("^BiSDH" .. key .. "%d+$") then return v end end
+            end
+            fresh()
+            -- THE COLD START: the deck's own repaint (EN.Paint, every box at login) hands the box on, no click, no command
+            local keepDP, seen = DH.Paint, nil
+            DH.Paint = function(s, r) seen = { s, r } end
+            local shown = EN.Paint(sp)
+            DH.Paint = keepDP
+            ok(seen and seen[1] == sp and seen[2] == shown, "every deck repaint passes the box to the row (the login's too)")
+            DH.Paint(sp, true)
+            local h = sp.dh
+            ok(h and h.row and h.row.unit == sp.unit and h.row.enabled, "a shown box builds the row on its unit")
+            local rj, rg = slotOf("Rejuvenation"), slotOf("Regrowth")
+            ok(rj and rj.filter == "HELPFUL|PLAYER" and rj.opts.candidateFilters.includeSpellIDs[774]
+               and rj.opts.candidateFilters.includeSpellIDs[1058], "Rejuvenation: your own casts only, every rank")
+            ok(rg and rg.opts.candidateFilters.includeSpellIDs[8936], "Regrowth: its own slot")
+            ok(not slotOf("WildGrowth"), "a heal you have not trained gets no slot (no empty icon on every box)")
+            local px = h and h.px or 0
+            local p1, p2 = rj and rj.points and rj.points[1], rg and rg.points and rg.points[1]
+            ok(p1 and p2 and p1[1] == "TOPRIGHT" and p1[2] == h.row and p1[4] == 0 and p2[4] == -(px + DH.GAP),
+               "right to left: Rejuvenation at the right end, Regrowth one icon in",
+               p1 and p2 and (tostring(p1[4]) .. " " .. tostring(p2[4])))
+            ok(rj and rj.durationCooldown, "the game's own countdown sweep on the icon")
+            ok(h and h.inHead and px == EN.HeadH() - 2, "in the header: the header's own icon size", tostring(px))
+            local tg = sp.deckTag and sp.deckTag.group
+            local corner = (tg and tg:IsShown() and NS.RD.CORNER_W) or 0
+            local rp = h and h.row.points[1]
+            ok(rp and rp[1] == "TOPRIGHT" and rp[2] == sp.deckTag and rp[4] == -(3 + corner) and rp[5] == -DH.TOP,
+               "anchored at the header's right end", rp and tostring(rp[4]))
+            ok(h and h.row:GetWidth() >= 2 * px and h.row:GetHeight() >= px, "the row is wide enough for both icons")
+            -- the mana % shows: the row steps left of it (the same repaint, no new container)
+            EN.PctReserve = function() return 22 end
+            DH.Paint(sp, true)
+            ok(sp.dh == h and h.row.points[#h.row.points][4] == -(3 + corner + 22), "the % shows: the row moves left of it, same row",
+               tostring(h.row.points[#h.row.points][4]))
+            EN.PctReserve = function() return 0 end
+            -- a box hidden, then shown again (nobody there, then someone): the same row draws again
+            DH.Paint(sp, false)
+            local hid = h.row.enabled
+            DH.Paint(sp, true)
+            ok(hid == false and sp.dh == h and h.row.enabled == true, "hidden: the row stops drawing; shown again: the same row draws")
+            -- what a repaint of a built box costs (lean and mean): no book walk, a handful of client calls
+            local Cost = dofile("../_bisdev/dev/cost.lua")
+            local walked = 0
+            local keepIds2 = FA.HotIds
+            FA.HotIds = function(f) walked = walked + 1 return keepIds2(f) end
+            local n, by = Cost.Count(function() DH.Paint(sp, true) end)
+            FA.HotIds = keepIds2
+            ok(n <= 12 and walked == 0, "one box's repaint: <= 12 client calls and no spellbook read", n, Cost.Top(by, 4))
+            print(("   cost: heals-over-time row, one box repaint = %d calls (%s)"):format(n, Cost.Top(by, 3)))
+            -- the header off: the box's top-right corner, on the bar
+            EN.HeadOn = function() return false end
+            fresh()
+            DH.Paint(sp, true)
+            rp = sp.dh and sp.dh.row.points[1]
+            ok(rp and rp[2] == sp.heal and not sp.dh.inHead, "no header: the box's top-right corner")
+            EN.HeadOn = function() return true end
+            -- a narrow box keeps the first families; one too narrow, none
+            fresh()
+            sp.deckW = 2 * (EN.HeadH() - 2 + DH.GAP) + 1
+            DH.Paint(sp, true)
+            ok(sp.dh and slotOf("Rejuvenation") and not slotOf("Regrowth"), "a narrow box: Rejuvenation only (half its width)")
+            local narrow = sp.dh
+            sp.deckW = 8
+            DH.Paint(sp, true)
+            ok(narrow.row.enabled == false, "too narrow for one icon: the row goes")
+            sp.deckW = 120
+            -- a fight keeps what it has
+            fresh()
+            DH.Paint(sp, true)
+            local before = sp.dh
+            local keepICL = _G.InCombatLockdown
+            _G.InCombatLockdown = function() return true end
+            fams[3] = { key = "Lifebloom", ids = { 33763 } }
+            DH.sig = nil
+            DH.Paint(sp, true)
+            ok(sp.dh == before and before.row.enabled, "a new heal learned mid-fight: the row it has stays (nothing built in a fight)")
+            _G.InCombatLockdown = keepICL
+            DH.Paint(sp, true)
+            ok(sp.dh ~= before and slotOf("Lifebloom"), "after the fight: built again with it")
+            fams[3] = nil
+            -- /bish hots off: nothing
+            FA.Hots = function() return {} end
+            fresh()
+            DH.Paint(sp, true)
+            ok(sp.dh == nil, "/bish hots off (no families): no row")
+            local built = (function() FA.Hots = function() return fams end DH.sig = nil DH.Paint(sp, true) return sp.dh end)()
+            FA.Hots = function() return {} end
+            DH.sig = nil
+            DH.Paint(sp, true)
+            ok(built and built.row.enabled == false, "switched off after it was built: the row stops drawing")
+            DH.Paint(sp, false)
+            FA.Hots, FA.HotIds, EN.HeadOn, EN.PctReserve = keepHots, keepIds, keepHeadOn, keepPct
+            if sp.dh and sp.dh.row then sp.dh.row:SetEnabled(false) end
+            sp.dh, sp.deckW, DH.sig = keepDH, keepW, nil
+        else
+            ok(false, "a deck box for the heals-over-time test")
+        end
+    end
     -- THE DEBUFF BOOK (Arn, 24 Nov: "if the helpers didn't pick up a [debuff], it can learn on the fly")
     do
         local DK = NS.DK
