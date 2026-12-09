@@ -145,3 +145,42 @@ cached until its next UNIT_AURA; the re-aim in PreClick; a `Cost.Count` budget i
 4. The secret AFK badge.
 5. LibBiSComm 18: HAVE / BUSY / CLAIM and the deterministic split; the tooltip's "who has which groups".
 6. The other families; group buffs with reagents.
+
+## 10. The class row's spells on Forever (6 Dec 2026, built in ClassRow.lua)
+
+Read off Forever's own data (the live client's ForeverAurasOptions.lua spell cache, an in-client trainer scan in
+FojjiCore.lua, WoWSims Forever's spell/talent JSON on aigen), Wowhead Forever pages for cooldowns. C = CONFIRMED in Forever
+data, W = WEB, U = UNVERIFIED (classic value).
+
+| Class | Spell | Cooldown | Notes |
+|---|---|---|---|
+| Druid | Innervate 29166 | 6 m (W) | trainer 40 |
+| Druid | Tranquility 740/8918/9862/9863 | 5 m (W) | 10 s channel |
+| Druid | Nature's Swiftness 17116 | 3 m (W) | talent (16188 is the shaman's) |
+| Druid | Barkskin 22812 | 1 m (W) | trainer 44 |
+| Druid | Rebirth 20484..20748 | 30 m (W) | reagent (U) |
+| Druid | Gift of the Wild 21849/21850 | - | **a BOOK, not the trainer** (W); Wild Thornroot at rank 2 (W), Wild Berries at rank 1 (U) |
+| Priest | Fear Ward 6346 | 3 m (W) | every race, trainer 20; 3 m buff |
+| Priest | Power Infusion 10060 | 3 m (W) | talent; +20% healing and damage |
+| Priest | Inner Focus 14751 | 3 m (W) | talent |
+| Priest | Prayer of Fortitude 21562/21564 | - | **a BOOK** (W); Sacred Candle |
+| Priest | Divine Spirit 14752.. | - | a TRAINER spell at 30 on Forever (not a talent) |
+| Paladin | Lay on Hands 633/2800/10310 | **20 m** (W) | cut from classic's 60 m |
+| Paladin | Divine Favor 20216 | 2 m from when the buff ends (W) | talent |
+| Paladin | Divine Intervention 19752 | 1 h (W) | Symbol of Divinity |
+| Paladin | Oath of Light 1328548 | - | Forever talent, one target; the buff id may differ (U); 5 min in RD.CUE_DEFS, 1 h on Wowhead - the aura's own duration wins |
+| Paladin | Seals: Wisdom 20166.., Light 20165.. | - | blessings left out (Pally Power) |
+
+Left out: Lightwell (ids in the client, Wowhead lists it, but not in the sim's talents, the trainer scan or the wiki's Forever
+page - probably gone). Swiftmend, Prayer of Mending, Light's Vigil, Wild Growth have their own cues / effects already.
+UNVERIFIED and to see live: the group spells' second rank levels, Mark / Thorns / Divine Spirit durations (the aura's own
+`duration` is used when it says), whether `C_Item.GetItemCount` answers for reagents on Forever.
+
+## 11. Your target outside the group (6 Dec 2026, Arn: "if i target someone that is not in the party itll also light up the bottons")
+
+`FU.Outsider(fam)`: your target is a friendly player outside the group, alive, online, in reach of the spell, and missing
+the buff or under 10% of it -> "red" / "amber". Then `FU.Target` gives "target" (a deliberate target beats the group's pick,
+Thorns' tank included), `FU.Judge` counts it, and `FU.Who` puts it on top of the Shift menu as "(target)". On
+PLAYER_TARGET_CHANGED every shown button (BiS> now's and the class row's, via `FU.OnTarget`) is re-aimed at once, so a
+quick click never lands on the group's pick. Out of a fight only. Untested live: `UnitInParty` / `UnitInRaid` /
+`UnitCanAssist` answers on Forever for a stranger.

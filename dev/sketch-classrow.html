@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Healer Class Rows</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
+<style>
+/* VOICE: a pick sheet - the shaman's totem row, done for druids, priests and paladins.
+   IDEA: the deck's class row itself, drawn three ways, with each class's real Forever spells in it.
+   PICTURE: the row at deck size, live: switch class, hold Shift over a button for its drop-down.
+   COLOUR and TYPE: the deck's black, red/amber outlines, each spell box edged in its school colour; Inter.
+   LAYOUT: class tabs, the three layouts stacked (picture left, trade-offs right), then what each class gets. */
+:root{color-scheme:dark;--bg:#0d0e10;--ink:#e9e6df;--mute:#9a968d;--line:#26282c;--card:#15171a;
+--red:#ff2626;--amber:#ffb326;--green:#5fd068}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(22px,4vw,48px) max(5vw,16px);max-width:1180px;margin:0 auto}
+h1{font:700 clamp(28px,4vw,40px)/1.1 Inter,sans-serif;margin:0 0 8px;text-wrap:balance}
+h2{font:600 21px/1.2 Inter,sans-serif;margin:0 0 6px}
+.lead{color:var(--mute);max-width:72ch;margin:0}
+.small{font-size:14px;color:var(--mute)}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:22px 0 4px}
+.tabs button,.shiftbtn{font:600 15px Inter,sans-serif;min-height:42px;padding:0 16px;border-radius:6px;border:1px solid #3a3d42;background:#1d2024;color:var(--ink);cursor:pointer}
+.tabs button[aria-pressed=true]{border-color:var(--amber);color:var(--amber)}
+.shiftbtn[aria-pressed=true]{border-color:var(--amber);color:var(--amber)}
+button:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.opt{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:28px;padding:26px 0;border-top:1px solid var(--line);align-items:start}
+.opt .tag{font-size:14px;color:var(--mute);margin-bottom:6px}
+.opt ul{margin:8px 0 0;padding-left:18px}.opt li{margin:4px 0}
+.good{color:var(--green)}.bad{color:#ff8a72}
+/* the deck */
+.deck{background:#000;border:1px solid #2a2c30;border-radius:4px;padding:10px;position:relative}
+.ghost{height:26px;border:1px dashed #23262b;border-radius:2px;margin-bottom:8px;display:grid;place-items:center;font-size:11px;color:#4a4e55}
+.row{display:flex;gap:4px;align-items:center}
+.row.wrap{flex-wrap:wrap}
+.ic{width:30px;height:30px;flex:none;border-radius:3px;display:grid;place-items:center;font:700 10px Inter;color:#fff;position:relative;cursor:default;outline:2px solid transparent;outline-offset:1px}
+.ic.dim{opacity:.35;filter:grayscale(.6)}
+.ic.red{outline-color:var(--red)}.ic.amber{outline-color:var(--amber)}
+.ic .cdn{position:absolute;inset:0;display:grid;place-items:center;font:700 11px Inter;color:#fff;text-shadow:0 0 3px #000;background:#0008;border-radius:3px}
+.box{flex:1 1 0;height:30px;border:1.5px solid;border-radius:2px;display:flex;align-items:center;gap:6px;padding:0 6px 0 2px;background:#0006;font:600 12px Inter;color:#d8d3c9;white-space:nowrap;overflow:hidden}
+.box .ic{width:24px;height:24px;font-size:9px}
+.box .t{margin-left:auto;font-variant-numeric:tabular-nums}
+.box.ready .t{color:var(--green)}
+.box.red{box-shadow:0 0 0 2px var(--red)}.box.amber{box-shadow:0 0 0 2px var(--amber)}
+.mid{display:flex;gap:4px;flex:none;padding:0 4px}
+.drop{position:absolute;z-index:5;background:#0a0b0d;border:1px solid #3c3f45;border-radius:4px;padding:4px;min-width:220px;box-shadow:0 8px 20px #000a}
+.drop div{display:flex;align-items:center;gap:8px;padding:5px 6px;border-radius:3px;font-size:13px}
+.drop div:hover,.drop div.on{background:#1c1f24}
+.drop .ic{width:22px;height:22px;font-size:8px}
+.drop .r{margin-left:auto;color:var(--mute);font-size:12px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+td,th{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+th{color:var(--mute);font-weight:600}
+@media(max-width:760px){.opt{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mute)}}
+</style></head><body>
+<div class="band">
+<h1>A class row for every healer</h1>
+<p class="lead">Like the shaman's totem row: the buttons you hand out in the middle, your big cooldowns in long boxes either side with the game's own countdown. Shift over a button drops its menu, like Shift over CALL. Paladin blessings stay with Pally Power. Seals are in.</p>
+<div class="tabs" id="tabs">
+<button data-c="druid" aria-pressed="true">Druid</button>
+<button data-c="priest" aria-pressed="false">Priest</button>
+<button data-c="paladin" aria-pressed="false">Paladin</button>
+</div>
+<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-top:8px">
+<button class="shiftbtn" id="shift" aria-pressed="false">Show Shift menu</button>
+<span class="small">or hold your Shift key. Times are examples.</span>
+</div>
+</div>
+
+<div class="band" style="padding-top:0">
+<div class="opt"><div><div class="deck" id="A"></div></div>
+<div><h2>A. The totem row's twin</h2><div class="tag">Recommended</div>
+<ul><li class="good">The same shape a shaman already knows: buttons in the middle, long boxes either side.</li>
+<li class="good">Room to read a whole timer: "5:00" fits, the deck's three-letter word too.</li>
+<li class="bad">Five or six cooldowns make the boxes short on a narrow deck; then it stacks two lines, like the totems do.</li></ul></div></div>
+
+<div class="opt"><div><div class="deck" id="B"></div></div>
+<div><h2>B. Icons only, one line</h2><div class="tag">Smallest</div>
+<ul><li class="good">One thin line. The countdown sits on the icon, like the trinket chips.</li>
+<li class="good">Fits any width; more spells just add icons.</li>
+<li class="bad">The timer is small, written over the picture.</li></ul></div></div>
+
+<div class="opt"><div><div class="deck" id="C"></div></div>
+<div><h2>C. Every spell a long box</h2><div class="tag">Most to read</div>
+<ul><li class="good">Even the buffs get a box: Thorns says who has it and how long is left.</li>
+<li class="bad">Two lines for a druid. The tallest of the three.</li></ul></div></div>
+</div>
+
+<div class="band" style="padding-top:0">
+<h2>What each class gets</h2>
+<table class="stack"><thead><tr><th>Class</th><th>Buttons (middle)</th><th>Shift menu</th><th>Cooldown boxes</th></tr></thead><tbody>
+<tr><td>Druid</td><td>Mark of the Wild, Thorns</td><td>Mark: Mark or Gift of the Wild (with your Wild Thornroot count). Thorns: who it goes on next.</td><td>Innervate 6 m, Tranquility 5 m, Nature's Swiftness 3 m, Barkskin 1 m, Rebirth 30 m</td></tr>
+<tr><td>Priest</td><td>Fortitude, Divine Spirit, Shadow Protection (off at the start)</td><td>Each: the single or the Prayer version (with your Sacred Candle count)</td><td>Fear Ward 3 m (on the tank), Power Infusion 3 m, Inner Focus 3 m</td></tr>
+<tr><td>Paladin</td><td>Seal, Oath of Light</td><td>Seal: Wisdom, Light, or any other you know. Your pick stays.</td><td>Lay on Hands 20 m, Divine Favor 2 m, Divine Intervention 1 h</td></tr>
+</tbody></table>
+<h2 style="margin-top:26px">Same for every class</h2>
+<table><tbody>
+<tr><td>Buttons</td><td>A click casts on the best person. Thorns: the tank, then you, then everyone. Amber outline at 10% of the buff left, red at 1% or missing.</td></tr>
+<tr><td>Boxes</td><td>Dark with the game's countdown while cooling, bright when ready. Click = cast it (Innervate and Power Infusion on your target, else you). The countdown runs in a fight too.</td></tr>
+<tr><td>Shift</td><td>Over a button: its menu drops down. Click a row out of a fight to choose it. Nothing in the menu can be clicked in a fight.</td></tr>
+<tr><td>In a fight</td><td>The game hides how long a buff has left on someone, so the buttons' colours keep what they last showed until the fight ends. The cooldown boxes keep counting.</td></tr>
+<tr><td>Only what you know</td><td>A spell you have not learned is not on the row. Gift of the Wild and Prayer of Fortitude come from books on Forever, so they show once you have them.</td></tr>
+<tr><td>Switches</td><td>Two new switches per class, like the shaman's: "Class buttons" and "Class timers". Off at the start.</td></tr>
+<tr><td>Left out</td><td>Paladin blessings (Pally Power). Lightwell: probably gone on Forever. Swiftmend, Prayer of Mending, Light's Vigil already have their own cues.</td></tr>
+</tbody></table>
+</div>
+
+<script>
+{
+const C = {
+druid:{
+ btn:[{w:'MRK',n:'Mark of the Wild',c:'#7a3fb8',s:'amber',drop:[['MRK','Mark of the Wild','#7a3fb8','one person, 30 min'],['GFT','Gift of the Wild','#9b5fe0','whole group, 1 h · Wild Thornroot: 14']]},
+      {w:'THN',n:'Thorns',c:'#4f7a26',s:'red',drop:[['THN','Bramblehoof (tank)','#4f7a26','missing'],['THN','You','#4f7a26','6:12 left'],['THN','Everyone else','#4f7a26','after you']]}],
+ left:[{w:'INN',n:'Innervate',c:'#3f6fb8',t:'READY'},{w:'TRQ',n:'Tranquility',c:'#3f8fa0',t:'3:41'},{w:'NS',n:"Nature's Swiftness",c:'#2f8f5a',t:'READY'}],
+ right:[{w:'BRK',n:'Barkskin',c:'#8a6a3a',t:'0:44'},{w:'REB',n:'Rebirth',c:'#5a8f2f',t:'21:08'}]},
+priest:{
+ btn:[{w:'FRT',n:'Fortitude',c:'#b8a24f',s:'',drop:[['FRT','Power Word: Fortitude','#b8a24f','one person, 30 min'],['PFR','Prayer of Fortitude','#d4bd5f','whole group, 1 h · Sacred Candle: 9']]},
+      {w:'SPI',n:'Divine Spirit',c:'#6fa0c8',s:'amber',drop:[['SPI','Divine Spirit','#6fa0c8','mana users'],['PSP','Prayer of Spirit','#8fbde0','group, 1 h · Sacred Candle: 9']]},
+      {w:'SHD',n:'Shadow Protection',c:'#5a3f7a',s:'',dim:true,drop:[['SHD','Shadow Protection','#5a3f7a','one person'],['PSH','Prayer of Shadow Protection','#7a5f9a','group · Sacred Candle: 9']]}],
+ left:[{w:'FW',n:'Fear Ward',c:'#c88a3f',t:'READY'},{w:'PI',n:'Power Infusion',c:'#d4b04f',t:'1:12'}],
+ right:[{w:'IF',n:'Inner Focus',c:'#8fa0b8',t:'READY'}]},
+paladin:{
+ btn:[{w:'SEL',n:'Seal',c:'#c8a03f',s:'red',drop:[['SOW','Seal of Wisdom','#3f8fc8','mana back on hits'],['SOL','Seal of Light','#e0c85f','health back on hits'],['SOR','Seal of Righteousness','#c8a03f','damage']]},
+      {w:'OTH',n:'Oath of Light',c:'#e0b84f',s:'',drop:[['OTH','Bramblehoof (tank)','#e0b84f','52 min left'],['OTH','Pick another','#e0b84f','your target']]}],
+ left:[{w:'LOH',n:'Lay on Hands',c:'#e0c060',t:'READY'},{w:'DF',n:'Divine Favor',c:'#d4a83f',t:'1:30'}],
+ right:[{w:'DI',n:'Divine Intervention',c:'#c8c8e0',t:'44:10'}]}
+};
+let cls='druid', shift=false;
+const esc=s=>String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const ic=(w,c,extra='')=>`<span class="ic ${extra}" style="background:${c}">${esc(w)}</span>`;
+const ready=t=>t==='READY';
+const short=t=>{const [m,s]=t.split(':');return +m>0?m+'m':s;};
+function box(b,fb){return `<div class="box ${ready(b.t)?'ready':''}" style="border-color:${b.c}${fb?';flex-basis:30%':''}" title="${esc(b.n)}">${ic(b.w,b.c,ready(b.t)?'':'dim')}<span>${esc(b.n)}</span><span class="t">${ready(b.t)?'ready':esc(b.t)}</span></div>`}
+function btns(list){return list.map((b,i)=>`<span data-b="${i}">${ic(b.w,b.c,(b.s||'')+(b.dim?' dim':''))}</span>`).join('')}
+function dropFor(b){return `<div class="drop">${b.drop.map((d,i)=>`<div class="${i?'':'on'}">${ic(d[0],d[2])}<span>${esc(d[1])}</span><span class="r">${esc(d[3])}</span></div>`).join('')}</div>`}
+function ghost(){return '<div class="ghost">party boxes</div>'}
+function draw(){
+ const d=C[cls];
+ const A=document.getElementById('A'),B=document.getElementById('B'),Cc=document.getElementById('C');
+ A.innerHTML=ghost()+`<div class="row">${d.left.map(b=>box(b)).join('')}<div class="mid">${btns(d.btn)}</div>${d.right.map(b=>box(b)).join('')}</div>`;
+ const all=d.left.concat(d.right);
+ B.innerHTML=ghost()+`<div class="row" style="justify-content:center">${btns(d.btn)}<span style="width:10px"></span>${all.map(b=>`<span class="ic ${ready(b.t)?'':''}" style="background:${b.c}" title="${esc(b.n)}">${esc(b.w)}${ready(b.t)?'':`<span class="cdn">${esc(short(b.t))}</span>`}</span>`).join('')}</div>`;
+ const bufBox=b=>`<div class="box ${b.s||''}" style="border-color:${b.c};flex-basis:30%">${ic(b.w,b.c,b.dim?'dim':'')}<span>${esc(b.n)}</span><span class="t">${b.s==='red'?'<span style="color:var(--red)">missing</span>':(b.s==='amber'?'<span style="color:var(--amber)">2:51</span>':'24:00')}</span></div>`;
+ Cc.innerHTML=ghost()+`<div class="row wrap" style="row-gap:6px">${d.btn.map(bufBox).join('')}</div><div class="row wrap" style="margin-top:6px;row-gap:6px">${all.map(b=>box(b,true)).join('')}</div>`;
+ // the Shift menu under the first button of A and B
+ if(shift){
+  for(const host of [A,B]){
+   const t=host.querySelector('[data-b="0"]'); if(!t) continue;
+   const r=t.getBoundingClientRect(), h=host.getBoundingClientRect();
+   const wrap=document.createElement('div'); wrap.innerHTML=dropFor(d.btn[0]);
+   const m=wrap.firstChild; m.style.left=Math.max(4,Math.min(r.left-h.left,h.width-232))+'px'; m.style.top=(r.bottom-h.top+6)+'px';
+   host.appendChild(m);
+  }
+ }
+}
+document.querySelectorAll('#tabs button').forEach(b=>b.addEventListener('click',()=>{cls=b.dataset.c;document.querySelectorAll('#tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));draw();}));
+const sb=document.getElementById('shift');
+function setShift(v){shift=v;sb.setAttribute('aria-pressed',v);sb.textContent=v?'Hide Shift menu':'Show Shift menu';draw();}
+sb.addEventListener('click',()=>setShift(!shift));
+addEventListener('keydown',e=>{if(e.key==='Shift'&&!shift)setShift(true)});
+addEventListener('keyup',e=>{if(e.key==='Shift')setShift(false)});
+new ResizeObserver(()=>draw()).observe(document.body);
+draw();
+}
+</script>
+</body></html>

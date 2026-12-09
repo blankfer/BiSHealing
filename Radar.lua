@@ -3280,6 +3280,13 @@ function RD.DeckLayout(T, order)
             if c.holder then c.holder:SetFrameLevel(lvl + 4) end
             if c.container then c.container:ClearAllPoints() c.container:SetPoint("CENTER", c.box, "CENTER") end
         end
+        -- THE DRUID'S REBIRTH (DeadMark.lua, 6 Dec 2026, Arn: "on the bottom clicking row where earthshock on cure pips
+        -- live hidden until its someone is dead"): between the kick and the cures, the cures' size, only where it fits
+        if NS.DM then
+            local x0 = (kick and sp.bogey) and (left + 2 + ks + 2) or (left + 2)
+            local rb = NS.DM.RowButton(sp, (not is and x - x0 >= cs) and cs or nil, lvl)
+            if rb then at(rb, (x0 + x) / 2, icy) end
+        end
         -- the name across the whole box; the corner (the group tag, or a pet's paw) only where the tier keeps it
         local gtag = room and room.tags and sp.raidGroup and SW("gtag") and not pet
         RD.DeckTag(sp, r.w, room, gtag and sp.raidGroup or nil, pet and (not room or room.tags))
@@ -3359,6 +3366,7 @@ function RD.DeckLayout(T, order)
     local y = y0 + place.h + C.gap
     if SW("tools") then y = y + RD.DeckTools(W, y) else RD.HideTools() end
     y = y + RD.DeckTotemRow(W, y)
+    if RD.DeckClassRow then y = y + RD.DeckClassRow(W, y) end   -- the healers' class row (ClassRow.lua), under the totems
     local H = y - C.gap + C.pad
     f:SetSize(W, H)
     return { W = W, H = H, tier = T, placed = placed, place = place, deck = true, rows = { tools = yt } }

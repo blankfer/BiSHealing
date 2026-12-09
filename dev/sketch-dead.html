@@ -1,0 +1,66 @@
+<title>Dead Box Sketches</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+:root{--bg:#0b0b10;--panel:#121218;--box:#17171f;--edge:#1f6b3a;--text:#d8e6dc;--dim:#7d8a83;--red:#e5262b;--amber:#f0a020;--orange:#ff8000;--blue:#2f63c9;--gold:#f3cf6a;color-scheme:dark}
+body{background:var(--bg);color:var(--text);font:14px/1.45 "Arial Narrow",Arial,sans-serif;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 40px}
+h1{font-size:20px;letter-spacing:.06em;margin:0 0 4px;text-wrap:balance}
+.lede{color:var(--dim);max-width:62ch;margin:0 0 22px}
+.opt{background:var(--panel);border:1px solid #222a26;padding:14px 14px 16px;margin:0 0 18px;max-width:760px}
+.opt h2{font-size:15px;letter-spacing:.08em;margin:0 0 2px}
+.opt h2 b{color:var(--gold);margin-right:8px}
+.opt p{color:var(--dim);margin:0 0 12px;max-width:66ch}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.cell{flex:1 1 200px;min-width:0}
+.cap{font-size:11px;color:var(--dim);letter-spacing:.08em;text-transform:uppercase;margin-top:5px}
+.box{position:relative;height:74px;border:2px solid var(--edge);background:var(--box);overflow:hidden}
+.head{position:absolute;inset:0 0 auto;height:15px;background:#0d0d12;font-size:11px;letter-spacing:.05em;padding:1px 4px;display:flex;justify-content:space-between}
+.head.mana{background:linear-gradient(90deg,rgba(47,99,201,.85) var(--m,100%),#0d0d12 var(--m,100%))}
+.bar{position:absolute;inset:15px 0 0;background:var(--box)}
+.fill{position:absolute;inset:0 auto 0 0;background:var(--orange)}
+.red{border-color:var(--red)}
+.pulse{animation:p 1.6s ease-in-out 3}
+@keyframes p{50%{border-color:#5a1012}}
+.ico{position:absolute;display:grid;place-items:center;border:1px solid #000;box-shadow:0 0 0 1px #3b3b3b;background:radial-gradient(circle at 45% 40%,#fff6c8,#e9b640 45%,#7a4b10 100%);color:#3a2205;font-size:26px;font-weight:700}
+.ico.dim{filter:grayscale(1) brightness(.55)}
+.ico.ring{box-shadow:0 0 0 2px var(--red)}
+.word{position:absolute;font:700 18px "Arial Narrow",Arial,sans-serif;letter-spacing:.04em;text-shadow:0 0 2px #000,0 0 2px #000}
+.who{position:absolute;font-size:11px;color:var(--text);text-shadow:0 0 2px #000}
+.foot{max-width:760px;color:var(--dim);font-size:13px}
+.foot b{color:var(--text)}
+@media (prefers-reduced-motion:reduce){.pulse{animation:none}}
+</style>
+
+<h1>DEAD, AT A GLANCE</h1>
+<p class="lede">Arn: "i always miss people that are dead ... something eye catchy ... but not too overwhelming" and "maybe a big icon that shows the ressurection spell for the class". Three ways to draw a dead person's box. The gold square stands for your own class's res spell icon (Ancestral Spirit, Resurrection, Redemption, or Rebirth for druids).</p>
+
+<section class="opt">
+  <h2><b>A</b>BIG ICON, RED EDGE</h2>
+  <p>The res icon fills the middle of the empty bar. The box edge turns red and pulses three times when they die, then stays red. Loud, but only one thing changes.</p>
+  <div class="row">
+    <div class="cell"><div class="box"><div class="head mana" style="--m:80%"><span>INNERVATE</span><span>80%</span></div><div class="bar"><div class="fill" style="width:100%"></div></div></div><div class="cap">alive</div></div>
+    <div class="cell"><div class="box red pulse"><div class="head"><span>TANKY</span></div><div class="bar"></div><div class="ico" style="width:46px;height:46px;left:calc(50% - 23px);top:22px">☥</div></div><div class="cap">dead</div></div>
+    <div class="cell"><div class="box red"><div class="head"><span>ROGUEGUY</span></div><div class="bar"></div><div class="ico dim" style="width:46px;height:46px;left:calc(50% - 23px);top:22px">☥</div><div class="who" style="right:4px;bottom:3px">MOONBEAM</div></div><div class="cap">dead, someone already ressing</div></div>
+  </div>
+</section>
+
+<section class="opt">
+  <h2><b>B</b>ICON + WORD, CALM</h2>
+  <p>A smaller res icon on the left with DEAD beside it in bright red. The box edge stays green. Quieter: you read it instead of it shouting.</p>
+  <div class="row">
+    <div class="cell"><div class="box"><div class="head mana" style="--m:80%"><span>INNERVATE</span><span>80%</span></div><div class="bar"><div class="fill" style="width:100%"></div></div></div><div class="cap">alive</div></div>
+    <div class="cell"><div class="box"><div class="head"><span>TANKY</span></div><div class="bar"></div><div class="ico" style="width:34px;height:34px;left:8px;top:28px;font-size:20px">☥</div><div class="word" style="left:50px;top:33px;color:var(--red)">DEAD</div></div><div class="cap">dead</div></div>
+    <div class="cell"><div class="box"><div class="head"><span>ROGUEGUY</span></div><div class="bar"></div><div class="ico dim" style="width:34px;height:34px;left:8px;top:28px;font-size:20px">☥</div><div class="word" style="left:50px;top:33px;color:var(--dim);font-size:15px">MOONBEAM</div></div><div class="cap">dead, someone already ressing</div></div>
+  </div>
+</section>
+
+<section class="opt">
+  <h2><b>C</b>LIGHTS UP WHEN YOU CAN RES</h2>
+  <p>A dead person always gets the big icon, dimmed. It turns bright with a red ring only when you could res them right now (out of a fight, in range, nobody else on it). Red means "click it now", as everywhere on the deck. Druids: lit when Rebirth is ready, in a fight too.</p>
+  <div class="row">
+    <div class="cell"><div class="box"><div class="head"><span>TANKY</span></div><div class="bar"></div><div class="ico dim" style="width:46px;height:46px;left:calc(50% - 23px);top:22px">☥</div></div><div class="cap">dead, fight still on / out of range</div></div>
+    <div class="cell"><div class="box red"><div class="head"><span>TANKY</span></div><div class="bar"></div><div class="ico ring" style="width:46px;height:46px;left:calc(50% - 23px);top:22px">☥</div></div><div class="cap">dead, you can res now</div></div>
+    <div class="cell"><div class="box"><div class="head"><span>ROGUEGUY</span></div><div class="bar"></div><div class="ico dim" style="width:46px;height:46px;left:calc(50% - 23px);top:22px">☥</div><div class="who" style="right:4px;bottom:3px">MOONBEAM</div></div><div class="cap">someone already ressing</div></div>
+  </div>
+</section>
+
+<p class="foot"><b>Also to decide:</b> should a click on the icon cast the res on them (outside a fight only; the game won't let addons change clicks during one)? Today a click on a dead box does nothing, which is on purpose so a heal never lands on you by mistake.<br><br><b>In a fight (druids):</b> the Rebirth icon shows, but it is a sign only. To cast it there, Rebirth goes on one of your click binds, and that bind is aimed at the dead (the heal binds stay "living only").<br><br><b>Not known yet:</b> in a dungeon fight the game may hide who is dead from addons. If so, the icon appears the moment the fight ends. A probe will tell us.</p>

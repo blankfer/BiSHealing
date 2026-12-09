@@ -58,6 +58,8 @@ HealPast.lua
 DebuffBook.lua
 # what to do about a debuff, on the deck box: one word across the bar (CURE, NO CURE, -50%, NO HEAL, MIND CONTROL), icons after the name
 DebuffCues.lua
+# your heals over time (Rejuvenation, Renew, Riptide...) in the deck box's name header, with the game's countdown
+DeckHots.lua
 Guard.lua
 TestCam.lua
 # the target rhythm test (secret alpha): can a mage ask mid-fight by flipping targets
@@ -68,6 +70,8 @@ BlackBox.lua
 PadHeal.lua
 # Shift over the deck's CALL: every Call and its totems
 CallPeek.lua
+ClassRow.lua
+DeadMark.lua
 Mvp.lua
 # last before the UI-only files: BiSHealingAPI, for other addons (playbook 5a)
 API.lua
