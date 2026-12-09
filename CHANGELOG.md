@@ -3,6 +3,8 @@
 ## Unreleased
 
 - **"Share where I am" is gone** from the channel's options. No BiS addon sends where you are any more.
+- **Names and mana % no longer print over each other.** On raid-size boxes the name keeps the line and the mana fill alone shows mana; wide boxes keep the %, and a long name stops short of it.
+- **Say when I'm locked out now speaks in /say,** in a party or a raid. When the game won't let addons post during a fight, the line is shown only to you (once a fight), with no more "action blocked" errors.
 
 ## 1.13.0
 

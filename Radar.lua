@@ -2893,7 +2893,10 @@ function RD.DeckTag(sp, w, room, group, paw)
         if t.group then t.group:SetFont(RD.DECK_TAG.font, math.floor(RD.GTAG.size * boost + 0.5), "OUTLINE") end
     end
     local corner = (group or paw) and RD.CORNER_W or 0
-    if w then t.text:SetWidth(math.max(8, w - 6 - corner)) end
+    sp.deckW = w                                            -- the mana % asks it (EN.PctFits)
+    local EN = NS.EN
+    local pr = (w and EN and EN.PctReserve and EN.PctReserve(sp, w, corner)) or 0   -- the name stops short of the % (9 Dec)
+    if w then t.text:SetWidth(math.max(8, w - 6 - corner - pr)) end
     t.text:SetText(RD.DeckName(sp))
     -- THE GROUP TAG (21 Nov 2026, sheet 6 B): "G2" in the box's top-right corner, its own switch (RD.Sw("gtag")), a raid only
     if group and not t.group then

@@ -429,6 +429,30 @@ function EN.HeadManaOn()
     local RD = NS.RD
     return RD and RD.Sw and RD.Sw("headmana") and RD.Sw("head") or false
 end
+--[[ THE NAME WINS (9 Dec 2026, Arn's raid shot: "ELDER00%", "BEARS96%" - the % printed through the names; his pick "hide % when
+  tight"). The % shows only on a box wide enough for a name of EN.HMANA_NAME_ROOM px beside it (the corner tag and the
+  margins taken off first); a narrower box keeps the fill alone. Where it shows, the name stops short of it (RD.DeckTag takes
+  EN.PctReserve off its width), so a long name is cut, never printed through. One rule, asked by both. ]]
+EN.HMANA_PCT_W = 20                                       -- "100%" at the % font's 8 pt, grown with the header
+EN.HMANA_NAME_ROOM = 44                                   -- about eight capitals of the callsign
+function EN.PctW()
+    return math.floor(EN.HMANA_PCT_W * EN.HeadH() / EN.HEAD_H + 0.5)
+end
+--- Does the % fit on this box (`w` its width, `corner` the G1 tag's room)? A box the deck never measured: yes.
+function EN.PctFits(sp, w, corner)
+    if type(w) ~= "number" then return true end
+    return w - 6 - (corner or 0) - EN.PctW() - 2 >= EN.HMANA_NAME_ROOM
+end
+--- The px the name gives up for the % on this box (0 = no % there).
+function EN.PctReserve(sp, w, corner)
+    if not (sp and EN.HeadManaOn() and EN.HeadOn(sp)) then return 0 end
+    local u = sp.unit
+    if type(u) ~= "string" or u:find("pet", 1, true) then return 0 end
+    local RD = NS.RD
+    if RD and RD.BoxHas and not RD.BoxHas(sp, "tags") then return 0 end
+    if not EN.PctFits(sp, w, corner) then return 0 end
+    return EN.PctW() + 2
+end
 --- One box's fill and %. Answers true when it shows.
 function EN.HeadMana(sp)
     local e = sp and sp.en
@@ -465,6 +489,7 @@ function EN.HeadMana(sp)
     local room = not (RD and RD.BoxHas) or RD.BoxHas(sp, "tags")
     local t = sp.deckTag
     local corner = (t and t.group and t.group.IsShown and t.group:IsShown() and RD and RD.CORNER_W) or 0
+    if room and not EN.PctFits(sp, sp.deckW, corner) then room = false end   -- tight: the name wins (9 Dec)
     hm.pct:ClearAllPoints()
     hm.pct:SetPoint("RIGHT", hm, "RIGHT", -2 - corner, 0)
     if room and okP and pct ~= nil and pcall(hm.pct.SetFormattedText, hm.pct, "%d%%", pct) then
@@ -845,14 +870,51 @@ function EN.LossSay(why, msg)
     if word then EN.lastWord = word end
     EN.saidGen, EN.saidAt = EN.lossGen or 0, now
     EN.lastSaid, EN.lastLoss = line, EN.LossDump(data)    -- for /bish alpha radar cc
-    local chan = (IsInRaid and IsInRaid()) and "RAID" or ((IsInGroup and IsInGroup()) and "PARTY" or nil)
+    -- in /say, party or raid alike (9 Dec 2026, Arn: "say it in /say not party or /raid"); alone: printed to you
+    local chan = ((IsInRaid and IsInRaid()) or (IsInGroup and IsInGroup())) and "SAY" or nil
     if not chan then
         if NS.Print then NS.Print(line .. "  |cff888888(alone: not sent)|r") end
         return line
     end
+    if not EN.ChatOpen() then                             -- the client would refuse it (9 Dec): yours only, told once a fight
+        if not EN.toldShut and NS.Print then
+            EN.toldShut = true
+            NS.Print(line .. "  |cff888888(" .. chan:lower() .. " chat is closed to addons in this fight: not sent)|r")
+        end
+        return nil
+    end
+    EN.sentAt = GetTime()
     local sent, err = pcall(SendChatMessage, line, chan)
     EN.sayErr = (not sent) and tostring(err) or nil
     return sent and line or nil
+end
+--[[ MAY WE POST? (9 Dec 2026, Arn's raid: six ADDON_ACTION_BLOCKED "SendChatMessage" from this line - a pcall does not stop
+  that report, the client files it and refuses.) Closed = the chat lockdown or a boss fight (a hidden answer = closed), or the
+  client refused us once already this fight (EN.chatShut, set by ADDON_ACTION_BLOCKED naming us within EN.SHUT_WIN of our
+  send) - whatever its rule is, it is hit once a fight at most. Out of a fight it opens again. ]]
+EN.SHUT_WIN = 1
+function EN.ChatOpen()
+    local fight = InCombatLockdown and InCombatLockdown() and true or false
+    if not fight then EN.chatShut, EN.toldShut = nil, nil end
+    if EN.chatShut then return false end
+    local function closed(f)
+        if not f then return false end                    -- no such call on this client: not what stops us
+        local ok, v = pcall(f)
+        if not ok then return true end
+        v = plain(v)
+        return v == nil or v == true                      -- hidden = closed
+    end
+    local CI = C_ChatInfo
+    if closed(CI and CI.InChatMessagingLockdown) then return false end
+    if closed(IsEncounterInProgress) then return false end
+    return true
+end
+--- ADDON_ACTION_BLOCKED (heard while the switch is on): ours, right after our send = the client shut chat for this fight.
+function EN.Blocked(who)
+    if who ~= "BiSHealing" or not EN.sentAt then return false end
+    if GetTime() - EN.sentAt > EN.SHUT_WIN then return false end
+    EN.chatShut = true
+    return true
 end
 --- The press listener: only while the switch is on AND a loss of control holds you. Answers whether it listens.
 function EN.ArmLossSay()
@@ -870,6 +932,7 @@ function EN.ArmLossSay()
     local on = RD and RD.Sw and RD.Sw("ccsay")             -- your own cast cut short: heard while the switch is on (rare)
     if on and ev.RegisterUnitEvent then pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_INTERRUPTED", "player")
     elseif not on then ev:UnregisterEvent("UNIT_SPELLCAST_INTERRUPTED") end
+    if on then pcall(ev.RegisterEvent, ev, "ADDON_ACTION_BLOCKED") else ev:UnregisterEvent("ADDON_ACTION_BLOCKED") end   -- EN.Blocked
     return want and true or false
 end
 
@@ -1839,6 +1902,7 @@ ev:SetScript("OnEvent", function(_, event, unit, ptype)
     end
     if event == "UI_ERROR_MESSAGE" then EN.LossSay("cast", ptype) return end   -- a press while held (EN.ArmLossSay); the 2nd arg = its words
     if event == "UNIT_SPELLCAST_INTERRUPTED" then EN.Kicked() return end      -- yours (a school lockout comes with one)
+    if event == "ADDON_ACTION_BLOCKED" then EN.Blocked(unit) return end      -- 1st arg = the addon's name
     if event == "UNIT_CONNECTION" or event == "PLAYER_FLAGS_CHANGED" then
         if console() then EN.PaintStatusAll() end
         if NS.RD and NS.RD.RipMarks then NS.RD.RipMarks() end   -- (offline: no heal cue on them)
