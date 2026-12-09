@@ -1,6 +1,6 @@
 # BiS Healing
 
-## Unreleased
+## 1.13.1
 
 - **"Share where I am" is gone** from the channel's options. No BiS addon sends where you are any more.
 - **Names and mana % no longer print over each other.** On raid-size boxes the name keeps the line and the mana fill alone shows mana; wide boxes keep the %, and a long name stops short of it.
