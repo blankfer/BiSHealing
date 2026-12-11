@@ -1,7 +1,12 @@
-# BiS Healing — CurseForge page text (1.12.0)
+# BiS Healing — CurseForge page text (1.15.0)
 
 Paste everything below the line into the project description
 (CurseForge → BiS Healing, project 1703250 → Edit → Description).
+
+Changed since the 1.12.0 text (11 Dec, 1.15.0; the 1.13.0 and 1.14.0 features had not reached the page): "The deck"
+gains the name header (mana in it, your heals over time at its end), the class row for druids, priests, paladins and
+mages, the res icon on a dead box, boss warnings lighting a box, and "say when I'm locked out" on the top row;
+`/bish bosswarn` in the command table.
 
 Changed since the 1.11.0 text (26 Nov, 1.12.0): the mouse section's "Trinkets first" bullet is gone (binds only heal now);
 "The deck" - the trinkets bullet (chips with the time in the word's place, Shift to swap from your bags, the priority list),
@@ -175,7 +180,8 @@ The deck puts **everything a healer looks at in one window**, and lets you switc
 - **Across the top:** your tank, then **TARGET** and **ITS TARGET** - the enemy you're on in red, and whoever it is hitting. The tank spot goes to the game's tank, else BiS> now's, else the toughest player in your group.
 - **Your group** as health boxes with their names, in class colours, with heals on their way in cyan. Pets get a small box with a paw. Click to heal; every bind works on them.
 - **Under each person:** an interrupt for their target - it lights the moment that target casts, and the enemy's cast bar fills the row - and a box for each cure you have, lit when they carry something you can remove. A cast you can't interrupt wears a grey shield.
-- **The top row:** **LOS**, **RNG** and **OVH** light when a heal fails or would be wasted; a box shows when **you** are stunned, silenced or locked out, with a countdown.
+- **The top row:** **LOS**, **RNG** and **OVH** light when a heal fails or would be wasted; a box shows when **you** are stunned, silenced or locked out, with a countdown. Tick **Say when I'm locked out** and your group hears "Stunned", "Silenced" or "Locked out" once - never closer than 10 seconds apart.
+- **The name header:** each name sits on a dark strip at the top of its box. Tick **Mana in name header** and the strip fills with that person's mana (rage for warriors, energy for rogues), with the percent at the right. **Your heals over time** - Rejuvenation, Regrowth, Renew, Power Word: Shield, Riptide and the rest - sit at its right end with the game's own countdown sweep. Only your own casts.
 - **The mana strip:** your mana, and a thin bar for each mana user in your group once they drop under half. When everyone is under, **Mana Tide glows**.
 - **Your tools:** your shield, Mana Tide, a mana potion, Mana Spring, a drink and food - each lights when it would keep you off empty. A **red outline** means click it now, **amber** means getting close. **Smart lit** keeps them dim until you need them; switch it off for **always lit**. They line up in columns over the totems: trinkets, the blue mana box, then your shield, food, Grounding and rez in an amber box.
 - **Your trinkets:** each one you wear sits in a pink box with its icon and the first word of its name. Click to use it; while it cools the time left takes the word's place and the box goes faint, and it flashes once when it's ready. **Hold Shift** over one and the trinkets in your bags drop down: pick one and it goes on (in a fight, it waits for the end). A **priority list** per slot (the TRINKETS tab) keeps your best one on: out of a fight it wears the best trinket that is ready or 30 seconds from it. A mana trinket lights up as your mana drops.
@@ -185,10 +191,13 @@ The deck puts **everything a healer looks at in one window**, and lets you switc
 - **A warlock hurting himself:** Hellfire shows as a fire under his name with the game's own countdown, and his box flashes; Life Tap shows a **TAP** tag.
 - **Revelation:** a gold **CRIT** on the synergy bar while the enchant says your next heal will crit.
 - **The synergy bar** on top: how many of your casts still land before that window closes, counted from your own cast time, haste and lag.
-- **DEAD, OFFLINE, AFK** across the bar, in dark red, grey and white.
+- **DEAD, OFFLINE, AFK** in the middle of the bar, in dark red, grey and white.
+- **Dead at a glance (off to start, "Res icon"):** a dead box shows your res spell's icon - dim, lighting up with a red ring when you're in reach after the fight. Click the box to res them. Someone else already ressing (with a BiS addon) shows their name under it. A druid's Rebirth sits in the dead box while it's ready.
+- **Boss warnings (off to start):** when the game's own boss warning names someone in your group, their box lights up - a pulsing outline, red for the big warnings and amber for the rest, with the warning's icon in the middle, for a few seconds.
 - **Raids:** a **G1, G2...** tag in each box's corner, sort by tanks, group, class or health, groups as rows or columns - and when the boxes get small, the extras go first and the health bar stays.
 - **In a battleground:** a gold **MVP** square on the box of your side's best healer and best killer (with BiS Tools).
 - **Shamans:** your four totem buttons with timers - **hold Shift** over one and the other totems of its element drop down; let go on one to make the box drop it next - CALL / BRING / RECALL (hold **Shift** over CALL to see every Call with its totems: click one to make CALL drop that one, or **hold left-click** to save your four totem boxes into it), and after each Chain Heal **a bolt across the people it landed on** - gold for 3, amber for 2, red for 1, a star on each crit, and a fanfare when all three crit. **JMP** (off to start) keeps the fight's average of how many people each Chain Heal hit.
+- **Druids, priests, paladins and mages: the class row** (off to start, "Class buttons" and "Class timers"). Your group buffs as buttons in the middle - Mark of the Wild, Thorns, Fortitude, Divine Spirit, Shadow Protection, Arcane Intellect, your Seal. A click buffs the best person; the outline goes amber when someone's buff is nearly out and red when it's gone; Shift + click casts the raid version when you have its reagent, and **holding Shift** shows who needs it. Your big cooldowns - Innervate, Rebirth, Nature's Swiftness, Power Infusion, Fear Ward, Lay on Hands and more - count down in boxes either side, and a click casts them. Your spellbook decides what's on it.
 - **The black box** along the bottom.
 - **One window, four tabs:** the SWITCHES button opens **DECK** (BARE / LEAN / FULL and a switch for every part, plus width and height sliders and RESET), **CUES**, **DEBUFFS** and **TRINKETS**. It opens where you left it. Narrow it down to party-frame size and it stacks instead of overlapping.
 - **Move it** by its top strip; **resize** by dragging the bottom-right corner (Shift-drag for width). Out of a fight.
@@ -329,6 +338,7 @@ Or type:
 | `/bish efficiency` | mana for mana: every rank of your heals, and which one to spam |
 | `/bish clique` | let Clique handle the clicks, or take them back |
 | `/bish trinkets` | your trinket priority list — `why` says what it did last |
+| `/bish bosswarn on` · `off` · `test` | boss warnings on the deck boxes — `test` lights your own box |
 | `/bish now` | the BiS> now block |
 | `/bish buffs` | the buff buttons in BiS> now — `on`, `off`, or one buff: `fort`, `spirit`, `shadow`, `mark`, `thorns`, `int` with `on` or `off` |
 | `/bish cures` · `/bish res` | the cure boxes, and click-a-corpse-to-res: `on` or `off` |
