@@ -72,6 +72,8 @@ PadHeal.lua
 CallPeek.lua
 ClassRow.lua
 DeadMark.lua
+# the game's own boss warning names someone: their deck box lights up (switch "Boss warnings")
+BossWarn.lua
 Mvp.lua
 # last before the UI-only files: BiSHealingAPI, for other addons (playbook 5a)
 API.lua
