@@ -17392,6 +17392,114 @@ do
                     NS.FM.resEvents:GetScript("OnEvent")(NS.FM.resEvents, "PLAYER_REGEN_ENABLED")
                     STATE.dead[u] = nil
                     RD.Look()
+                    -- THE BOSS'S WARNINGS ON THE DECK (Arn, 11 Dec: "need a toggle on our deck to show boss warnings by lighting up the box")
+                    do
+                        local BW, RD = NS.BW, NS.RD
+                        ok(BW ~= nil, "BossWarn.lua is loaded")
+                        local sp, other
+                        for _, s in ipairs(RD.spokes or {}) do
+                            if s.unit and s.deckPlate and s.deckPlate:IsShown() then
+                                if not sp and s.unit ~= "player" then sp = s elseif sp and not other then other = s end
+                            end
+                        end
+                        if BW and sp and other then
+                            local keepSw = NS.DB().radar.sw and NS.DB().radar.sw.bosswarn
+                            local keepLog = NS.DB().radar.bwLog
+                            local keepTok, keepName = _G.UnitTokenFromGUID, _G.UnitName
+                            local function light(s) return s.bwLight and s.bwLight:IsShown() and s.bwLight or nil end
+                            local function warn(info) BW.ClearAll() BW.err = nil fire(BW.ev, "ENCOUNTER_WARNING", info) return BW.err end
+                            local function last() return NS.DB().radar.bwLog[1] end
+                            -- the switch: in the BOSS group, off for a new player, the event not even heard
+                            local def
+                            for _, s in ipairs(RD.SW) do if s.key == "bosswarn" then def = s end end
+                            ok(def and def.group == "BOSS" and def.name == "Boss warnings" and def.off, "a 'Boss warnings' switch, its own group, off to start")
+                            if NS.DB().radar.sw then NS.DB().radar.sw.bosswarn = nil end
+                            BW.Arm()
+                            ok(RD.Sw("bosswarn") == false and not (BW.ev.__events and BW.ev.__events.ENCOUNTER_WARNING), "off: ENCOUNTER_WARNING is not registered")
+                            ok(warn({ targetGUID = UnitGUID(sp.unit), severity = 2 }) == nil and not light(sp), "off: a warning lights nothing")
+                            RD.SetSw("bosswarn", true)
+                            ok(BW.ev.__events.ENCOUNTER_WARNING, "ticked: it listens")
+                            -- the GUID road: critical = red, the icon, the warning's own time
+                            local t0 = CLOCK
+                            warn({ targetGUID = UnitGUID(sp.unit), severity = 2, duration = 4, iconFileID = 135808, text = "%s on %s" })
+                            local f = light(sp)
+                            ok(f ~= nil and not light(other), "the named person's box lights up, nobody else's")
+                            ok(f and f.edges[1].__vertex and f.edges[1].__vertex[1] == BW.RED[1] and f.edges[1].__vertex[2] == BW.RED[2], "critical: red")
+                            ok(f and f.icon.__texture == 135808 and f.icon.__shown ~= false, "the warning's icon in the box")
+                            ok(f and math.abs(f.untilAt - t0 - 4) < 0.01, "lit for the warning's own duration")
+                            ok(last().how == "guid" and last().sev == 2 and last().shape:find("targetGUID=p", 1, true), "logged: found by GUID, severity 2", last().shape)
+                            ok(f and f.points and f.points[1][2] == sp.deckPlate and f:GetParent() == sp.deckPlate, "the light rides the box's plate (takes no click)")
+                            ok(f and f.__level == sp.heal:GetFrameLevel() + 9, "over the name and the attention outlines")
+                            -- medium = amber; the time kept inside HOLD_MIN..HOLD_MAX
+                            warn({ targetGUID = UnitGUID(sp.unit), severity = 1, duration = 30 })
+                            f = light(sp)
+                            ok(f and f.edges[1].__vertex[2] == BW.AMBER[2], "medium: amber")
+                            ok(f and math.abs(f.untilAt - CLOCK - BW.HOLD_MAX) < 0.01, "a long warning holds BW.HOLD_MAX seconds")
+                            warn({ targetGUID = UnitGUID(sp.unit) })
+                            ok(light(sp) and math.abs(light(sp).untilAt - CLOCK - BW.HOLD_MIN) < 0.01, "no duration: BW.HOLD_MIN seconds")
+                            -- secret: nothing compared, nothing lit, nothing thrown - and the log says so
+                            _G.UnitTokenFromGUID = nil
+                            local err = warn({ targetGUID = secretString(), targetName = secretString(), severity = secret() })
+                            ok(err == nil and not light(sp) and not light(other), "a secret target: nothing lit, no error", err)
+                            ok(last().how == "secret" and last().shape:find("targetGUID=s", 1, true) and last().shape:find("severity=s", 1, true), "logged as secret", last().shape)
+                            -- the client turns the secret GUID into a token itself
+                            _G.UnitTokenFromGUID = function(g) if issecretvalue(g) then return sp.unit end return nil end
+                            warn({ targetGUID = secretString(), severity = 2 })
+                            ok(light(sp) and last().how == "token", "UnitTokenFromGUID names the box: lit (road 'token')")
+                            _G.UnitTokenFromGUID = nil
+                            -- the name road (whole names; a realm cut off)
+                            _G.UnitName = function(u) if u == other.unit then return "Kumlust", nil end return "Somebody" end
+                            warn({ targetName = "Kumlust-Forever", severity = 0 })
+                            ok(light(other) and not light(sp) and last().how == "name", "a plain name finds the box (realm cut off)")
+                            _G.UnitName = keepName
+                            -- nobody named, or the game says hide
+                            warn({ text = "The ground shakes", severity = 2 })
+                            ok(not light(sp) and not light(other) and last().how == "none", "no target: nothing lit, logged 'none'")
+                            warn({ targetGUID = UnitGUID(sp.unit), shouldShowWarning = false })
+                            ok(not light(sp) and last().skipped, "the game says not to show it: nothing lit")
+                            ok(warn("x") == nil and last().how == "no table", "a strange payload: logged, no error")
+                            -- the pulse: one OnUpdate while lit, gone when the light ends
+                            warn({ targetGUID = UnitGUID(sp.unit), duration = 3 })
+                            ok(BW.ticker.__scripts.OnUpdate ~= nil, "lit: the pulse runs")
+                            TICK(0.15) BW.Step()
+                            local a1 = light(sp):GetAlpha()
+                            TICK(0.15) BW.Step()
+                            ok(light(sp) and a1 ~= light(sp):GetAlpha(), "it pulses", tostring(a1))
+                            TICK(BW.HOLD_MAX + 1) BW.Step()
+                            ok(not light(sp) and BW.ticker.__scripts.OnUpdate == nil, "its time over: dark, the pulse stopped")
+                            -- cost: one warning
+                            local Cost = dofile("../_bisdev/dev/cost.lua")
+                            local c = Cost.Count(function() warn({ targetGUID = UnitGUID(sp.unit), severity = 2, duration = 4, iconFileID = 1 }) end)
+                            ok(c <= 30, "one warning costs a handful of calls", c)
+                            print("   cost: boss warning, one warning on a party = " .. c .. " calls")
+                            BW.ClearAll()
+                            -- the log keeps the last BW.LOG_KEEP
+                            for _ = 1, BW.LOG_KEEP + 5 do warn({ text = "x" }) end
+                            ok(#NS.DB().radar.bwLog == BW.LOG_KEEP, "the log keeps the last " .. BW.LOG_KEEP)
+                            ok(NS.DO.bosswarn("log") == BW.LOG_KEEP, "/bish bosswarn log reads it")
+                            -- the test lever, and the short word
+                            local anyLit = false
+                            ok(NS.DO.bosswarn("test") == true, "/bish bosswarn test answers yes")
+                            for _, s2 in ipairs(RD.spokes) do if light(s2) then anyLit = true end end
+                            ok(anyLit, "/bish bosswarn test lights a box")
+                            ok(NS.SHORT.bosswarn == "warn", "/bish warn is its short word")
+                            -- cold start: saved on, a login with no click = listening
+                            BW.ev:UnregisterEvent("ENCOUNTER_WARNING") BW.armed = false
+                            fire(BW.ev, "PLAYER_LOGIN")
+                            ok(BW.ev.__events.ENCOUNTER_WARNING, "a login with the switch saved on: listening")
+                            -- off: deaf, every light out
+                            warn({ targetGUID = UnitGUID(sp.unit), severity = 2 })
+                            NS.DO.bosswarn("off")
+                            ok(not BW.ev.__events.ENCOUNTER_WARNING and not light(sp) and BW.ticker.__scripts.OnUpdate == nil, "switched off: deaf, the light out")
+                            _G.UnitTokenFromGUID, _G.UnitName = keepTok, keepName
+                            NS.DB().radar.sw.bosswarn = keepSw
+                            NS.DB().radar.bwLog = keepLog
+                            BW.Arm()
+                            BW.ClearAll()
+                        else
+                            ok(false, "two deck boxes for the boss warnings test")
+                        end
+                    end
                     -- DEAD, AT A GLANCE (DeadMark.lua, Arn 6 Dec: "i always miss people that are dead" - "a big icon that
                     -- shows the ressurection spell for the class" - pick C: dim, bright + red when you can res now)
                     do

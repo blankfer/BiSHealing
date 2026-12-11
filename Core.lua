@@ -1906,6 +1906,37 @@ function NS.DO.trinkets(word)
     return nil
 end
 
+--- /bish bosswarn [on|off|test|log] - THE BOSS'S WARNINGS ON THE DECK (11 Dec 2026; BossWarn.lua): the game's own boss
+--- warning names someone, their box lights up. on / off = the deck's "Boss warnings" switch; no word flips it. `test`
+--- lights your own box for five seconds; `log` says what the last warnings brought (which fields came readable, and
+--- whether a box was found) - the answer to "can the game tell us who it is in a raid".
+function NS.DO.bosswarn(word)
+    local BW, RD = NS.BW, NS.RD
+    if not (BW and RD) then return nil end
+    if word == "test" then
+        local sp, how = BW.Test()
+        Print(sp and ("boss warnings: a test light on %s (%s)"):format(tostring(sp.unit), tostring(how))
+            or "boss warnings: no deck box to light (is the deck look on?)")
+        return sp ~= nil
+    elseif word == "log" then
+        local d = NS.DB().radar
+        local log = d and d.bwLog or {}
+        if #log == 0 then Print("boss warnings: none heard yet (the switch must be on during a boss fight)") return 0 end
+        for i, e in ipairs(log) do
+            if i > 8 then break end
+            Print("%d. %s  sev %s  spell %s%s  |cff888888%s|r", i, tostring(e.how), tostring(e.sev or "-"),
+                tostring(e.spell or "-"), e.skipped and "  (game said hide)" or "", tostring(e.shape or ""))
+        end
+        if BW.err then Print("last error: %s", tostring(BW.err)) end
+        return #log
+    end
+    local on
+    if word == "on" then on = true elseif word == "off" then on = false else on = not RD.Sw("bosswarn") end
+    RD.SetSw("bosswarn", on)
+    Print(on and "boss warnings on: a box lights up when the game's boss warning names that person" or "boss warnings off")
+    return on
+end
+
 --- /bish pad [on|off] - heal with a controller (Arn, 15 Nov 2026, option A): the D-pad lights one person, A/B/X/Y are
 --- your left/right/middle/thumb binds on them. Off by default (PadHeal.lua).
 function NS.DO.pad(how)
@@ -2087,6 +2118,7 @@ function NS.DO.help()
         .. " |cffb980ffcolumns|r |cffb980ffacross|r |cffb980ffpyramid|r")
     Print("  |cffb980ffefficiency|r which heal, mana for mana   |cffb980ffheals|r the probe behind it")
     Print("  |cffb980ffbuffs|r BiS> now's buff buttons   |cffb980fftrinkets|r your trinkets' priority list")
+    Print("  |cffb980ffbosswarn|r on / off / test / log  a box lights up when the boss's warning names that person")
     Print("  |cffb980ffcures|r |cffb980ffhover|r |cffb980ffflash|r |cffb980ffoverword|r |cffb980ffbetween|r  on or off")
     Print("  |cffb980ffoverword|r off / any / half / 75%   |cffb980ffoverbutton|r left / right / wheel / thumb1 / thumb2")
     Print("  |cffb980ffwheel|r frames / ours / everywhere  where the wheel binds work")
@@ -2123,7 +2155,7 @@ NS.SHORT = {
     buffsound = "bsnd", buffs = "bufs", markers = "mark", cures = "cure", trinkets = "trin",
     hover = "hov", flash = "flsh", overword = "ovw", overbutton = "ovb", clique = "clq", layout = "lay", pyramid = "pyr", columns = "cols",
     across = "rows", saved = "db", macro = "keep",
-    pvpmode = "pvp", healabsorb = "habs",
+    pvpmode = "pvp", healabsorb = "habs", bosswarn = "warn",
 }
 local LONG = {}
 for long, short in pairs(NS.SHORT) do LONG[short] = long end
@@ -2403,6 +2435,8 @@ SlashCmdList.BISHEALING = function(input)
         NS.DO.cures(w == "on" and true or w == "off" and false or nil)
     elseif msg == "ring" or msg:match("^ring%s") then
         NS.DO.ring(msg:match("^ring%s+(%S+)"))
+    elseif msg == "bosswarn" or msg:match("^bosswarn%s") then
+        NS.DO.bosswarn(msg:match("^bosswarn%s+(%a+)"))
     elseif msg == "trinkets" or msg:match("^trinkets%s") then
         NS.DO.trinkets(msg:match("^trinkets%s+(%a+)"))
     elseif msg == "hover" or msg:match("^hover%s") then
