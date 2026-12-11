@@ -1,5 +1,11 @@
 # BiS Healing
 
+## 1.15.0
+
+- **Boss warnings on the deck (off to start):** tick "Boss warnings" in the deck window's BOSS group. When the game's own boss warning names someone in your group, their box lights up: a pulsing outline, red for the big warnings and amber for the rest, with the warning's icon in the middle, for 3 to 8 seconds. Nothing goes to chat.
+  - `/bish bosswarn test` lights your own box so you can see the look.
+  - Some raid fights may hide who a warning is for. `/bish bosswarn log` lists the last warnings and whether a box was found.
+
 ## 1.14.0
 
 - **The class row (off to start):** the totem row, done for the other healers. Tick "Class buttons" and "Class timers" in the deck window's CLASS ROW group. What goes on it comes from your spellbook.
