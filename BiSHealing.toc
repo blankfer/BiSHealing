@@ -75,6 +75,8 @@ DeadMark.lua
 # the game's own boss warning names someone: their deck box lights up (switch "Boss warnings")
 BossWarn.lua
 Mvp.lua
+# BiS Studio's shot list (BiSHealingAPI.StudioShots): the deck and the cells staged with a pretend group, shown never saved
+Studio.lua
 # last before the UI-only files: BiSHealingAPI, for other addons (playbook 5a)
 API.lua
 
