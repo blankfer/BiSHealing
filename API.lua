@@ -98,6 +98,14 @@
 --   BiSHealingAPI.SaysLossOfControl()   -> true when BiS Healing tells the party you are stunned / silenced / locked
 --                                          out (its switch on and no other addon here already saying it), else false.
 --
+-- THE STUDIO (since version 6, 12 Dec 2026 - Studio.lua; the contract is _bisdev/studio/README.md):
+--   BiSHealingAPI.StudioShots()
+--       -> a list of { id, title, caption, files, wait, Stage, Clear } - the windows BiS Studio (a private addon,
+--          never published) pictures for the gallery: the deck (a party, a boss warning, a raid, its window), the
+--          classic cells (a raid) and the mouse binds. Stage() sets a window up with a PRETEND group (made-up names
+--          and health, shown, never saved - the studio is a level 1 character alone) and answers the frame to crop
+--          to, or nil and why ("in a fight"); Clear() puts everything back. Or nil, "not ready".
+--
 -- EVENTS (since version 1). Each callback is pcalled: a listener's error stays its own.
 --   "BiSHealing_BindsChanged"  fn(event) - the player changed a bind (dropped, cleared, stepped a
 --                              rank). Ask Binds() for the new ones.
@@ -107,7 +115,7 @@
 local _, NS = ...
 NS = NS or {}
 
-local API = { major = 1, version = 5 }
+local API = { major = 1, version = 6 }
 BiSHealingAPI = API
 
 local EVENTS = { BiSHealing_BindsChanged = true, BiSHealing_TankChanged = true, BiSHealing_Shown = true }
@@ -298,6 +306,14 @@ end
 
 function API.SaysLossOfControl()
     return NS.EN and NS.EN.SaysLoss and NS.EN.SaysLoss() or false
+end
+
+--- (v6) BiS Studio's shot list: a copy each time (the words and the files; Stage / Clear are the addon's own).
+function API.StudioShots()
+    local d, why = ready()
+    if not d then return nil, why end
+    if not (NS.Studio and NS.Studio.Shots) then return nil, "not ready" end
+    return NS.Studio.Shots()
 end
 
 function API.Tank()

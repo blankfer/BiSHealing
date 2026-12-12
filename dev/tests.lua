@@ -1332,12 +1332,12 @@ end
 -- ready" - and nothing throws, and nothing is created by being asked.
 do
     local A = _G.BiSHealingAPI
-    ok(type(A) == "table" and A.major == 1 and A.version == 5, "BiSHealingAPI is there, major 1 version 5")
+    ok(type(A) == "table" and A.major == 1 and A.version >= 6, "BiSHealingAPI is there, major 1 version 6 or later")
     ok(A.Look() == nil and A.RadarEdge() == nil, "version 2's Look and RadarEdge: nil before login too")
     ok(NS.FG and NS.FG.anchor == nil, "(the grid is not started yet, as before PLAYER_LOGIN)")
     local hadDB = _G.BiSHealingDB
     for _, name in ipairs({ "Ready", "Shown", "CliqueOn", "Slots", "Binds", "Bind", "Now", "Tank",
-                            "OpenBinds", "OpenOptions" }) do
+                            "OpenBinds", "OpenOptions", "StudioShots" }) do
         local fn = A and A[name]
         local ran, v, why = pcall(fn or error, "left")
         ok(ran and v == nil and why == "not ready", "before login " .. name .. "() answers nil, \"not ready\": "
@@ -20430,6 +20430,247 @@ do
     STATE.worn, _G.C_Container, C_Item.GetItemInfoInstant, C_Item.EquipItemByName = keep.worn, keep.cont, keep.info, keep.equip
     C_Item.GetItemNameByID, _G.GetInventoryItemCooldown, _G.C_Timer = keep.name, keep.cd, keep.timer
     TR.last, TR.soon = nil, nil
+end
+
+-- 12 Dec 2026: the studio's shot list (BiS Studio). BiSHealingAPI.StudioShots (version 6): each window staged with a
+-- PRETEND group on a level 1 character alone - shown, never saved - and put back by Clear.
+do
+    print("12 Dec 2026: the studio's shot list (BiS Studio)")
+    local A, ST, RD, FG, EN, CU, FM = _G.BiSHealingAPI, NS.Studio, NS.RD, NS.FG, NS.EN, NS.CU, NS.FM
+    local keepCombat, keepDisc = STATE.inCombat, RD.FORCE_DISC
+    STATE.inCombat = false
+    RD.FORCE_DISC = false                          -- (the suite's own door to the retired disc: never set in the game)
+    if RD.inFight then RD.inFight = nil end
+    -- a deep copy of both saved tables, and the first place two copies differ
+    local function snap(v, seen)
+        if type(v) ~= "table" then return v end
+        seen = seen or {}
+        if seen[v] then return seen[v] end
+        local c = {}
+        seen[v] = c
+        for k, x in pairs(v) do c[snap(k, seen)] = snap(x, seen) end
+        return c
+    end
+    local function diff(a, b, path)
+        path = path or "db"
+        if type(a) ~= "table" or type(b) ~= "table" then
+            if a ~= b then return path .. ": " .. tostring(a) .. " -> " .. tostring(b) end
+            return nil
+        end
+        for k, x in pairs(a) do local d = diff(x, b[k], path .. "." .. tostring(k)) if d then return d end end
+        for k, x in pairs(b) do if a[k] == nil then return path .. "." .. tostring(k) .. ": nil -> " .. tostring(x) end end
+        return nil
+    end
+    local function saves() return { acct = snap(_G.BiSHealingDB), char = snap(_G.BiSHealingCharDB) } end
+    local before = saves()
+    local REAL = { { FG, "Look" }, { RD, "Sw" }, { RD, "Roster" }, { FG, "Roster" }, { FG, "ByGroup" }, { RD, "BoxName" },
+                   { FG, "ShortName" }, { RD, "Role" }, { EN, "StatusOf" }, { FG, "StatusWord" }, { EN, "Paint" },
+                   { EN, "HeadMana" }, { RD, "PaintOutline" }, { EN, "PaintRange" }, { FG, "PaintRange" }, { FG, "Paint" },
+                   { FG, "Layout" }, { RD, "DeckSort" }, { FG, "Hidden" } }
+    for _, r in ipairs(REAL) do r[3] = r[1][r[2]] end
+    local function allBack()
+        for _, r in ipairs(REAL) do if r[1][r[2]] ~= r[3] then return r[2] end end
+        return nil
+    end
+    local wasActive, wasLook, wasTab = RD.Active(), FG.Look(), CU.tab
+    local function sameScene(what)
+        ok(allBack() == nil, what .. ": every swapped function is the real one again", allBack())
+        ok(RD.Active() == wasActive and FG.Look() == wasLook, what .. ": the deck / classic as the character had it")
+        ok(ST.by == nil and ST.real == nil, what .. ": nobody pretend is left")
+        local d = diff(before, saves())
+        ok(d == nil, what .. ": NOTHING in the saved tables changed", d)
+    end
+
+    ok(A.version >= 6 and type(A.StudioShots) == "function", "the API offers the studio its list (version 6)")
+    local shots = A.StudioShots()
+    ok(type(shots) == "table" and #shots >= 3 and #shots <= 8, "a list of 3 to 8 shots", shots and #shots)
+    local ids = {}
+    for _, s in ipairs(shots or {}) do
+        ok(type(s.id) == "string" and s.id:match("^[a-z0-9%-]+$") and not ids[s.id], "a kebab-case id, one per shot: " .. tostring(s.id))
+        ids[s.id] = s
+        ok(type(s.title) == "string" and type(s.caption) == "string" and #s.caption > 20 and type(s.Stage) == "function"
+           and type(s.Clear) == "function" and type(s.wait) == "number" and s.wait > 0 and type(s.files) == "table" and #s.files > 0,
+           s.id .. ": a title, a caption, files, a wait, a stage, a way back")
+        local low = s.caption:lower() .. " " .. s.title:lower()
+        for _, bad in ipairs({ "radar", "fuel", "chaff", "bingo", "ramjet", "platynator" }) do
+            ok(not low:find(bad, 1, true), s.id .. ": the public words never say '" .. bad .. "'")
+        end
+        for _, f in ipairs(s.files) do
+            local fh = io.open(f, "r")
+            ok(fh ~= nil, s.id .. ": '" .. tostring(f) .. "' is a real file (the PC's changed-check reads it)")
+            if fh then fh:close() end
+        end
+    end
+    for _, id in ipairs({ "deck-party", "deck-boss-warning", "deck-raid", "classic-raid", "deck-switches", "mouse-binds" }) do
+        ok(ids[id] ~= nil, "the shot " .. id .. " is on the list")
+    end
+    shots[1].files[1] = "changed"
+    shots[1].caption = "changed"
+    ok(ST.SHOTS[1].files[1] ~= "changed" and ST.SHOTS[1].caption ~= "changed", "the list is a copy: editing it changes nothing here")
+    ok(A.StudioShots() ~= shots, "and a new copy each time")
+    for _, p in ipairs(ST.PEOPLE) do
+        ok(type(p.hp) == "number" and type(p.name) == "string" and FG.CLASS_COLOR[p.class], "a pretend person: " .. p.name)
+    end
+
+    -- a fight: refused, nothing swapped
+    STATE.inCombat = true
+    local f, why = ids["deck-party"].Stage()
+    ok(f == nil and why == "in a fight", "in a fight: Stage says so and does nothing", why)
+    ids["deck-party"].Clear()
+    STATE.inCombat = false
+    sameScene("refused in a fight")
+
+    local function stage(id)
+        local okS, fr, w = pcall(ids[id].Stage)
+        ok(okS, id .. ": Stage runs without an error", fr)
+        ok(okS and fr and fr.IsShown and fr:IsShown(), id .. ": Stage answers a frame that is shown", w)
+        return okS and fr or nil
+    end
+    local function box(unit)
+        for _, sp in ipairs(RD.spokes or {}) do
+            if sp.unit == unit and sp.deckPlate and sp.deckPlate:IsShown() then return sp end
+        end
+    end
+
+    -- THE DECK, A PARTY
+    f = stage("deck-party")
+    ok(f == (RD.edgeFrame or RD.frame) and RD.Active() and RD.Deck(), "deck-party: the deck on screen, cropped to its outline")
+    local vexa, oswin, tank, foe = box("party3"), box("party2"), box("party1"), box("target")
+    ok(vexa and oswin and tank and foe and box("player") and box("party4"), "deck-party: five boxes and the target, for a character alone")
+    if vexa and oswin and tank and foe then
+        ok(vexa.en.bar:GetValue() == 21 and select(2, vexa.en.bar:GetMinMaxValues()) == 100, "the pretend health goes into the bar", vexa.en.bar:GetValue())
+        local rc = FG.CLASS_COLOR.ROGUE
+        ok(vexa.en.bar.__color and vexa.en.bar.__color[1] == rc[1] and vexa.en.bar.__color[3] == rc[3], "in the pretend class's colour")
+        ok(vexa.deckTag.text:GetText() == "VEXA" and tank.deckTag.text:GetText() == "THALGRIM", "made-up names on the boxes",
+           vexa.deckTag.text:GetText())
+        ok(foe.deckTag.text:GetText() == "RAGNAROS" and foe.en.bar.__color[1] == FG.HOSTILE[1], "the target box: a boss, in red")
+        local e = vexa.deckPlate.edges[1].__vertex
+        ok(e and e[1] == RD.COL.red[1] and e[2] == RD.COL.red[2], "21%: the red outline")
+        e = tank.deckPlate.edges[1].__vertex
+        ok(e and e[2] == RD.COL.amber[2], "58%: amber")
+        ok(tank.en.inc:GetValue() == 22, "the tank's heal on its way")
+        local w = ST.words and ST.words[oswin]
+        ok(w and w:IsShown() and w.text:GetText() == "CURE", "CURE across the box with the poison (DebuffCues' own word)")
+        ok(not (ST.words and ST.words[vexa] and ST.words[vexa]:IsShown()), "and on nobody else")
+        ok((tank.en.headH or 0) > 0 and tank.en.hm:IsShown() and tank.en.hm:GetValue() == 40 and tank.en.hm.__color[1] == EN.HRAGE_COL[1],
+           "the name header: the warrior's rage in red", tank.en.headH)
+        ok(oswin.en.hm:IsShown() and oswin.en.hm:GetValue() == 47 and oswin.en.hm.__color[3] == EN.HMANA_COL[3],
+           "and a paladin's mana in blue")
+    end
+    ok(RD.Sw("headmana") == true and RD.Sw("names") == true, "the switches the picture wants read on (read, never written)")
+    ids["deck-party"].Clear()
+    sameScene("deck-party")
+    ok(not (oswin and ST.words[oswin]:IsShown()), "deck-party: the CURE word hidden again")
+    ok(not box("party3") or RD.BoxName("party3") ~= "VEXA", "deck-party: the real names again")
+
+    -- THE BOSS WARNING
+    f = stage("deck-boss-warning")
+    tank = box("party1")
+    local lit = tank and tank.bwLight
+    ok(lit and lit:IsShown() and lit.edges[1].__vertex[1] == NS.BW.RED[1] and lit.icon.__texture == ST.WARN_ICON,
+       "deck-boss-warning: the tank's box lit red with the warning's icon")
+    ok(NS.BW.ticker.__scripts.OnUpdate == nil and lit and lit:GetAlpha() == 1, "held bright for the picture: no pulse running")
+    ids["deck-boss-warning"].Clear()
+    ok(not (lit and lit:IsShown()), "deck-boss-warning: the light out")
+    sameScene("deck-boss-warning")
+
+    -- THE DECK, A RAID OF TWENTY
+    f = stage("deck-raid")
+    local n, tags, dead = 0, {}, box("raid11")
+    for _, sp in ipairs(RD.spokes) do
+        if sp.unit and ST.Who(sp.unit) and sp.deckPlate:IsShown() and sp.unit ~= "target" and sp.unit ~= "targettarget" then
+            n = n + 1
+            local g = sp.deckTag and sp.deckTag.group
+            if g and g:IsShown() then tags[g:GetText()] = true end
+        end
+    end
+    ok(n == 20, "deck-raid: twenty boxes", n)
+    ok(tags.G1 and tags.G4, "deck-raid: the group tags, G1 to G4")
+    ok(dead and dead.en.status and dead.en.status:IsShown() and dead.en.status:GetText() == "DEAD", "deck-raid: DEAD across the fallen one")
+    ids["deck-raid"].Clear()
+    sameScene("deck-raid")
+    n = 0
+    for _, sp in ipairs(RD.spokes) do if sp.unit and sp.unit:match("^raid") then n = n + 1 end end
+    ok(n == 0, "deck-raid: no box holds a pretend raid token any more", n)
+
+    -- CLASSIC, A RAID OF TWENTY
+    f = stage("classic-raid")
+    ok(f and f == ST.crop and not RD.Active(), "classic-raid: the cells, the deck away, cropped round the header and the cells")
+    WATCH_TICK()                                   -- the client's next look: a watched cell for a unit that is nobody hides
+    local cells, cols, corvin = 0, {}, nil
+    for _, c in ipairs(FG.frames) do
+        if c.unit and ST.Who(c.unit) and c:IsShown() then
+            cells = cells + 1
+            cols[c.cellX] = true
+            if c.unit == "raid13" then corvin = c end
+        end
+    end
+    local nc = 0
+    for _ in pairs(cols) do nc = nc + 1 end
+    ok(cells == 20, "classic-raid: twenty cells stay up past the unit watch (a level 1 alone has nobody)", cells)
+    ok(nc == 4, "classic-raid: a column per group", nc)
+    ok(corvin and corvin.bar:GetValue() == 33 and corvin.name:GetText() == "Corvin", "classic-raid: the pretend health and name in a cell",
+       corvin and corvin.name:GetText())
+    ok(corvin and corvin.htext:GetText() ~= "" and corvin.htext:GetText() ~= nil, "classic-raid: how much they still need, on the cell",
+       corvin and corvin.htext:GetText())
+    ids["classic-raid"].Clear()
+    sameScene("classic-raid")
+    ok(not ST.crop:IsShown(), "classic-raid: the crop frame away")
+    WATCH_TICK()
+    local stray = 0
+    for _, c in ipairs(FG.frames) do if c:IsShown() and c.unit and c.unit:match("^raid") then stray = stray + 1 end end
+    ok(stray == 0, "classic-raid: no pretend cell left on screen", stray)
+
+    -- THE DECK'S WINDOW
+    f = stage("deck-switches")
+    ok(f == CU.card and CU.tab == "deck", "deck-switches: the window on its DECK tab")
+    ids["deck-switches"].Clear()
+    ok(not CU.card:IsShown() and CU.tab == wasTab, "deck-switches: closed, its last tab kept")
+    sameScene("deck-switches")
+
+    -- THE MOUSE BINDS
+    local mouseWas = FM.win and FM.win:IsShown()
+    f = stage("mouse-binds")
+    ok(f == FM.win, "mouse-binds: the bind window")
+    ids["mouse-binds"].Clear()
+    ok((FM.win:IsShown() and true or false) == (mouseWas and true or false), "mouse-binds: closed again (unless it was open)")
+    sameScene("mouse-binds")
+
+    -- TWICE BEFORE A CLEAR, CLEAR TWICE, AND A STAGE THAT FAILS HALF WAY
+    stage("deck-raid")
+    stage("deck-party")
+    ids["deck-party"].Clear()
+    sameScene("two stages then one Clear")
+    ids["deck-party"].Clear()
+    sameScene("Clear twice")
+    local keepArm = RD.Arm
+    RD.Arm = function() return false end
+    local f2, why2 = ids["deck-party"].Stage()
+    RD.Arm = keepArm
+    ok(f2 == nil and type(why2) == "string", "a stage that fails half way says why", why2)
+    ids["deck-party"].Clear()
+    sameScene("Clear after a failed stage")
+
+    -- A CHARACTER WHO USES THE DECK: classic staged over it, then the deck back for the real group
+    local d = NS.DB()
+    local keepLook = d.look
+    d.look = "radar"
+    RD.Apply()
+    wasActive, wasLook, before = RD.Active(), FG.Look(), saves()
+    ok(wasActive, "(the deck is this character's look now)")
+    stage("classic-raid")
+    ok(not RD.Active() and not RD.frame:IsShown(), "classic staged over the deck: the deck steps aside for the picture")
+    ids["classic-raid"].Clear()
+    sameScene("classic over the deck")
+    ok(RD.frame:IsShown() and box("player") and not box("raid13") and RD.BoxName("party1") ~= "THALGRIM",
+       "the deck back, laid out for the real group")
+    stage("deck-raid")
+    ids["deck-raid"].Clear()
+    sameScene("a raid over the real deck")
+    ok(box("player") and not box("raid13"), "the real deck again after a pretend raid")
+    d.look = keepLook
+    RD.Apply()
+    STATE.inCombat, RD.FORCE_DISC = keepCombat, keepDisc
 end
 
 print(fail == 0 and ("== BiS Healing ok (" .. checks .. " checks)")
