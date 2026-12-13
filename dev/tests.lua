@@ -20466,7 +20466,13 @@ do
     local REAL = { { FG, "Look" }, { RD, "Sw" }, { RD, "Roster" }, { FG, "Roster" }, { FG, "ByGroup" }, { RD, "BoxName" },
                    { FG, "ShortName" }, { RD, "Role" }, { EN, "StatusOf" }, { FG, "StatusWord" }, { EN, "Paint" },
                    { EN, "HeadMana" }, { RD, "PaintOutline" }, { EN, "PaintRange" }, { FG, "PaintRange" }, { FG, "Paint" },
-                   { FG, "Layout" }, { RD, "DeckSort" }, { FG, "Hidden" } }
+                   { FG, "Layout" }, { RD, "DeckSort" }, { FG, "Hidden" }, { FG, "KickSpell" }, { FG, "KickCast" },
+                   { FG, "KickIcon" }, { RD, "KickCooldown" }, { NS.KG, "Protected" }, { RD, "CastStrip" }, { RD, "Look" },
+                   { RD, "ArmTotems" }, { RD, "LearnTimers" }, { RD, "PaintTimer" }, { RD, "ArmTrinkets" },
+                   { RD, "PaintTrinkets" }, { RD, "ArmTools" }, { RD, "ReserveOpen" }, { NS.CP, "Sets" }, { NS.CP, "Chosen" },
+                   { NS.CP, "Over" }, { NS.CP, "Choose" }, { NS.CP, "Save" }, { NS.TR, "Worn" }, { NS.TR, "Owned" },
+                   { NS.TR, "List" }, { NS.TR, "Name" }, { NS.TR, "Icon" }, { NS.TR, "Check" }, { NS.TR, "Equip" },
+                   { NS.TR, "Pick" }, { NS.TR, "SetIn" }, { NS.TR, "Move" } }
     for _, r in ipairs(REAL) do r[3] = r[1][r[2]] end
     local function allBack()
         for _, r in ipairs(REAL) do if r[1][r[2]] ~= r[3] then return r[2] end end
@@ -20483,7 +20489,7 @@ do
 
     ok(A.version >= 6 and type(A.StudioShots) == "function", "the API offers the studio its list (version 6)")
     local shots = A.StudioShots()
-    ok(type(shots) == "table" and #shots >= 3 and #shots <= 8, "a list of 3 to 8 shots", shots and #shots)
+    ok(type(shots) == "table" and #shots >= 3 and #shots <= 14, "a list of 3 to 14 shots", shots and #shots)
     local ids = {}
     for _, s in ipairs(shots or {}) do
         ok(type(s.id) == "string" and s.id:match("^[a-z0-9%-]+$") and not ids[s.id], "a kebab-case id, one per shot: " .. tostring(s.id))
@@ -20492,7 +20498,7 @@ do
            and type(s.Clear) == "function" and type(s.wait) == "number" and s.wait > 0 and type(s.files) == "table" and #s.files > 0,
            s.id .. ": a title, a caption, files, a wait, a stage, a way back")
         local low = s.caption:lower() .. " " .. s.title:lower()
-        for _, bad in ipairs({ "radar", "fuel", "chaff", "bingo", "ramjet", "platynator" }) do
+        for _, bad in ipairs({ "radar", "fuel", "chaff", "bingo", "ramjet", "platynator", "bogey", "stabilizer", "reserve tank" }) do
             ok(not low:find(bad, 1, true), s.id .. ": the public words never say '" .. bad .. "'")
         end
         for _, f in ipairs(s.files) do
@@ -20501,7 +20507,8 @@ do
             if fh then fh:close() end
         end
     end
-    for _, id in ipairs({ "deck-party", "deck-boss-warning", "deck-raid", "classic-raid", "deck-switches", "mouse-binds" }) do
+    for _, id in ipairs({ "deck-party", "deck-boss-warning", "deck-kicks", "deck-chain-heal", "deck-shaman", "deck-calls",
+                          "deck-trinket-swap", "trinket-list", "deck-raid", "classic-raid", "deck-switches", "mouse-binds" }) do
         ok(ids[id] ~= nil, "the shot " .. id .. " is on the list")
     end
     shots[1].files[1] = "changed"
@@ -20573,6 +20580,158 @@ do
     ids["deck-boss-warning"].Clear()
     ok(not (lit and lit:IsShown()), "deck-boss-warning: the light out")
     sameScene("deck-boss-warning")
+
+    -- YOUR INTERRUPT ON THE BOXES (13 Dec 2026, Arn: "show the interrupt icons"): a level 1 knows none, so the stage
+    -- pretends Earth Shock; three targets cast, one of them a cast that cannot be stopped
+    local realKick, realIcon = FG.KickCast(), FG.KickIcon()
+    f = stage("deck-kicks")
+    ok(f == (RD.edgeFrame or RD.frame) and RD.Deck(), "deck-kicks: the deck on screen, cropped to its outline")
+    tank, oswin, vexa = box("party1"), box("party2"), box("party3")
+    local function litK(sp) return sp and sp.bogey and sp.bogey.face:GetAlpha() == 1 end
+    local function shield(sp) local g = sp and sp.bogey.face.guard return g and g:GetAlpha() == 1 end
+    local function strip(sp) local b = sp and sp.castStrip return b and b:GetAlpha() == 1 and b end
+    local function allKicks(what)
+        ok(litK(tank) and litK(vexa) and litK(oswin), what .. ": the kick lit on the three boxes whose target casts")
+        ok(not litK(box("player")) and not litK(box("party4")), what .. ": and on nobody else")
+        ok(tank and tank.bogey.deckIcon:IsShown() and tank.bogey.deckIcon.__texture == ST.KICK_ICON,
+           what .. ": the interrupt's own icon on it (Earth Shock)", tank and tank.bogey.deckIcon.__texture)
+        ok(shield(oswin) and not shield(tank) and not shield(vexa), what .. ": the shield on the one cast that cannot be stopped")
+        local st, sv, so = strip(tank), strip(vexa), strip(oswin)
+        ok(st and sv and so, what .. ": a cast bar under each")
+        ok(st and st.__color and st.__color[1] == RD.CAST_COL[1] and st:GetValue() == 0.65
+           and so and so.__color and so.__color[1] == RD.CAST_SHIELDED[1], what .. ": red, grey on the shielded one")
+    end
+    allKicks("deck-kicks")
+    ok(tank and tank.bogey:GetAttribute("*spell-kick") == ST.KICK_SPELL, "deck-kicks: the kick button armed with it (out of a fight)")
+    RD.Look()                                      -- the deck's own tick: nobody really casts
+    allKicks("deck-kicks after the deck's next look")
+    ids["deck-kicks"].Clear()
+    ok(not litK(tank) and not litK(vexa) and not litK(oswin) and not shield(oswin) and not strip(tank) and not strip(oswin),
+       "deck-kicks: the kicks, the shield and the cast bars out")
+    ok(FG.KickCast() == realKick and FG.KickIcon() == realIcon, "deck-kicks: the character's own interrupt again")
+    local armed = box("player") or tank
+    ok(not armed or armed.bogey:GetAttribute("*spell-kick") == realKick,
+       "deck-kicks: the kick button armed again with the real one", armed and armed.bogey:GetAttribute("*spell-kick"))
+    ok(not armed or not armed.bogey.deckIcon or armed.bogey.deckIcon.__texture == realIcon, "deck-kicks: and its real icon")
+    sameScene("deck-kicks")
+
+    -- THE CHAIN HEAL PATH (Arn: "the chain heals bounces"): the real bolt over three boxes, held bright, no sound
+    local fxB = RD.bounceFx
+    ok(fxB ~= nil, "(the path's layer exists from the path's own checks)")
+    if fxB then fxB.GetLeft, fxB.GetBottom = function() return 10 end, function() return 20 end end
+    for i, sp in ipairs(RD.spokes) do                 -- the client places frames; the mock does not
+        if sp.deckPlate then sp.deckPlate.GetCenter = function() return 60 + 90 * i, 200 - 20 * (i % 2) end end
+    end
+    local played, keepPS = 0, _G.PlaySound
+    _G.PlaySound = function() played = played + 1 return true end
+    f = stage("deck-chain-heal")
+    _G.PlaySound = keepPS
+    ok(f == (RD.edgeFrame or RD.frame), "deck-chain-heal: the deck on screen, cropped to its outline")
+    fxB = RD.bounceFx
+    local core, glow = 0, nil
+    for _, l in ipairs((fxB and fxB.lines) or {}) do
+        if l:IsShown() then core = core + 1 glow = glow or l.color end
+    end
+    ok(fxB and fxB:IsShown() and core == 2 * RD.BOUNCE_SEGS * 2, "deck-chain-heal: two hops of jagged bolt across three boxes", core)
+    ok(glow and math.abs(glow[2] - RD.BOUNCE_COL[3][2]) < 0.01, "deck-chain-heal: gold, all three reached")
+    local stars = 0
+    for _, s in ipairs((fxB and fxB.stars) or {}) do if s:IsShown() then stars = stars + 1 end end
+    ok(stars == 2 and fxB.stars[1].__w == ST.STAR_PX, "deck-chain-heal: a star on each of the two crits", stars)
+    ok(fxB and fxB:GetScript("OnUpdate") == nil and fxB:GetAlpha() == 1, "deck-chain-heal: held at full for the picture (no fade running)")
+    ok(played == 0 and RD.Sw("bsound") == false and RD.Sw("bounce") == true, "deck-chain-heal: the path on, its sounds off (read, never written)")
+    ids["deck-chain-heal"].Clear()
+    ok(not fxB:IsShown() and fxB:GetScript("OnUpdate") == nil, "deck-chain-heal: the bolt away, nothing left running")
+    sameScene("deck-chain-heal")
+    for _, sp in ipairs(RD.spokes) do if sp.deckPlate then sp.deckPlate.GetCenter = nil end end
+
+    -- THE SHAMAN'S DECK (13 Dec 2026, Arn: "do all the shaman things the totems and the trinkets too"): the totem row, the
+    -- trinket chips and the mana tools DRESSED for the picture - no click written, nothing saved
+    local CP, TR = NS.CP, NS.TR
+    local was = { callShown = RD.call:IsShown(), callMacro = RD.call:GetAttribute("*macrotext1"),
+                  tideMacro = RD.tide:GetAttribute("*macrotext1"), t1absent = RD.trink1.absent, t2absent = RD.trink2.absent,
+                  t1use = RD.trink1:GetAttribute("*macrotext1") }
+    f = stage("deck-shaman")
+    ok(f == (RD.edgeFrame or RD.frame) and RD.Deck(), "deck-shaman: the deck on screen, cropped to its outline")
+    local function shamanParts(what)
+        ok(RD.call:IsShown() and RD.recall:IsShown() and RD.call.iconTex == ST.SpellIcon("Call of the Elements")
+           and RD.recall.iconTex == ST.SpellIcon("Totemic Recall"), what .. ": Call and Recall on the totem row, their own icons")
+        local timers = 0
+        for _, t in ipairs(RD.timers or {}) do
+            local s = ST.STANDING[t.slot]
+            if t:IsShown() and s and t.totem == s.name and t.icon.__texture == ST.SpellIcon(s.name) and t.cd.__dur == s.len
+               and math.abs((t.cd.__start + s.len - CLOCK) - s.left) < 0.01 then timers = timers + 1 end
+        end
+        ok(timers == 4, what .. ": four totem boxes, each its totem's icon and its time left", timers)
+        local t1, t2 = RD.trink1, RD.trink2
+        ok(t1:IsShown() and not t1.absent and t1.word:GetText() == "ENAMORED" and t1.word:IsShown() and not t1.cooling,
+           what .. ": a trinket chip, its name's first word", t1.word:GetText())
+        ok(t2:IsShown() and t2.cooling and not t2.word:IsShown() and t2.num.__dur == ST.COOLING[14].len
+           and t2.pink:GetAlpha() == RD.TRINK_COOL_EDGE, what .. ": the other cooling: its time in the word's place, its box faint")
+        ok(RD.tide.iconTex == ST.SpellIcon("Mana Tide Totem") and RD.reserve.iconTex == ST.SpellIcon("Mana Spring Totem")
+           and RD.chaff.iconTex == ST.SpellIcon("Grounding Totem") and RD.tide.macro and RD.potion.item == ST.POTION
+           and RD.fuel.item == ST.DRINK, what .. ": Mana Tide, Mana Spring, the potion, the drink and Grounding Totem")
+    end
+    shamanParts("deck-shaman")
+    ok(RD.call:GetAttribute("*macrotext1") == was.callMacro and RD.tide:GetAttribute("*macrotext1") == was.tideMacro
+       and RD.trink1:GetAttribute("*macrotext1") == was.t1use, "deck-shaman: no click written - the buttons click as the character's own")
+    RD.PaintTrinkets() RD.PaintTimers() RD.ArmTools()    -- the game's cooldown events and a re-arm, mid-stage
+    shamanParts("deck-shaman after the game's events")
+    local equips, keepEq, holdWas = 0, C_Item.EquipItemByName, TR.hold[13]
+    C_Item.EquipItemByName = function() equips = equips + 1 end
+    TR.Check("a look") TR.Pick(13, 19950) TR.Equip(14, 19950)
+    C_Item.EquipItemByName = keepEq
+    ok(equips == 0 and TR.hold[13] == holdWas, "deck-shaman: nothing acts on the pretend trinket list (no trinket put on, none held)")
+    ids["deck-shaman"].Clear()
+    ok(RD.call:IsShown() == was.callShown and RD.call:GetAttribute("*macrotext1") == was.callMacro,
+       "deck-shaman: CALL back to the character's own")
+    ok(RD.trink1.absent == was.t1absent and RD.trink2.absent == was.t2absent and not RD.trink2.cooling,
+       "deck-shaman: the trinket chips back to what the character wears")
+    local stale = 0
+    for _, t in ipairs(RD.timers or {}) do if t.cd.__dur or t.totem then stale = stale + 1 end end
+    ok(stale == 0, "deck-shaman: no pretend totem left in a box", stale)
+    sameScene("deck-shaman")
+
+    -- THE CALLS ON SHIFT
+    RD.call.GetLeft, RD.call.GetBottom, RD.call.GetWidth = function() return 300 end, function() return 200 end, function() return 22 end
+    RD.call.IsVisible = function(self) return self:IsShown() end
+    f = stage("deck-calls")
+    local pf = CP.frame
+    ok(f == ST.crop2 and pf and pf:IsShown(), "deck-calls: the Calls under CALL, cropped with the deck")
+    ok(pf and pf.rows[1].name:GetText() == "Elements" and pf.rows[3].name:GetText() == "Spirits"
+       and pf.rows[1].tot[1].__texture == ST.SpellIcon("Flametongue Totem") and pf.rows[2].tot[3].__texture == ST.SpellIcon("Healing Stream Totem"),
+       "deck-calls: three Calls, each with its four totems", pf and pf.rows[1].name:GetText())
+    if pf then pf:GetScript("OnUpdate")(pf, 0.2) end   -- its own watch: the mouse is not on CALL
+    ok(pf and pf:IsShown(), "deck-calls: held open for the picture")
+    ids["deck-calls"].Clear()
+    ok(not (pf and pf:IsShown()) and not ST.crop2:IsShown(), "deck-calls: the panel and the crop away")
+    sameScene("deck-calls")
+    RD.call.GetLeft, RD.call.GetBottom, RD.call.GetWidth, RD.call.IsVisible = nil, nil, nil, nil
+
+    -- A TRINKET SWAP (Shift over a chip)
+    local flyWas = TR.flyOver
+    f = stage("deck-trinket-swap")
+    local col = TR.col
+    ok(f == ST.crop2 and col and col:IsShown() and col.count == #ST.BAGS and col.b[1].id == ST.BAGS[1],
+       "deck-trinket-swap: the bag trinkets drop down under the chip", col and col.count)
+    TR.flyWatch:GetScript("OnUpdate")()
+    TICK(0.5)
+    TR.flyWatch:GetScript("OnUpdate")()
+    ok(col and col:IsShown(), "deck-trinket-swap: held open for the picture")
+    ids["deck-trinket-swap"].Clear()
+    ok(not col:IsShown() and TR.flyOver == flyWas, "deck-trinket-swap: the column away, the mouse's chip as it was")
+    sameScene("deck-trinket-swap")
+
+    -- THE TRINKET LIST
+    f = stage("trinket-list")
+    ok(f == CU.card and CU.tab == "trinkets", "trinket-list: the window on its TRINKETS tab")
+    local r1 = TR.page and TR.page.cols[1].rows[1]
+    ok(r1 and r1:IsShown() and r1.text:GetText() == "1. Enamored Water Spirit  (worn)",
+       "trinket-list: the list in order, the worn one marked", r1 and r1.text:GetText())
+    local r4 = TR.page and TR.page.cols[1].rows[4]
+    ok(r4 and r4:IsShown() and not r4.tick.fill:IsShown(), "trinket-list: the other trinkets carried, unticked")
+    ids["trinket-list"].Clear()
+    ok(not CU.card:IsShown() and CU.tab == wasTab, "trinket-list: closed, its last tab kept")
+    sameScene("trinket-list")
 
     -- THE DECK, A RAID OF TWENTY
     f = stage("deck-raid")
