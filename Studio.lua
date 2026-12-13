@@ -18,6 +18,8 @@
     * the kicks        FG.KickSpell / KickCast / KickIcon answer Earth Shock (a level 1 knows no interrupt), KG.Protected
                        answers the staged casts, RD.Look and RD.CastStrip run as always and then light the staged kicks
     * the bolt         RD.BounceDraw draws a real Chain Heal path over pretend boxes; its fade is stopped, held bright
+    * the shaman       the arms run as always, then the totem / trinket / mana buttons are dressed (fields + icons, no
+                       click written); the totem boxes' and trinket chips' painters, the Calls and the trinket list pretend
   The saved tables are never written. A real event mid-run still lands where it always does (the painters run first).
   Clear() puts every swapped function back, lights out, the pretend words hidden, the deck and the grid laid out again
   for the real group - safe twice, and after a Stage that failed half way. A stage proves how a window LOOKS, never that
@@ -549,6 +551,308 @@ function ST.Bolt()
     return fx
 end
 
+-- ------------------------------------------------------------------ the shaman's deck (totems, trinkets, mana tools)
+
+--[[ THE SHAMAN. The studio is a level 1 druid: no totems, no trinkets, no Mana Tide. The deck's shaman parts are armed by
+  RD.ArmTools / RD.ArmTotems / RD.ArmTrinkets (out of a fight, at every layout) and painted from the game's totem slots and
+  trinket cooldowns. The stage lets each ARM run as always (its secure clicks written for the real character), then
+  DRESSES the same buttons for the picture - the fields the layout and the painters read (`macro`, `spell`, `absent`,
+  `wordText`), the game's own icons, `Show` - and never writes a click: a pretend button clicks as the real one would
+  (nothing, on a druid). The totem boxes' painters (RD.LearnTimers - which would write the save - and RD.PaintTimer) and the
+  trinket chips' (RD.PaintTrinkets) are swapped whole: the game has nothing of the character's to show there, and a pretend
+  countdown goes into the client's own Cooldown frames. Clear puts the functions back and lays the deck out again, so every
+  arm runs for the real character (out of a fight; in one it waits, RD.pending); the pretend countdowns are cleared first.
+  Icons: the game's own, asked by spell id (Forever's ids, read off Arn's saved totem bar) with the icon's path behind it. ]]
+ST.SPELL = { ["Call of the Elements"] = 66842, ["Call of the Ancestors"] = 66843, ["Call of the Spirits"] = 66844,
+             ["Totemic Call"] = 437009, ["Totemic Recall"] = 36936, ["Mana Spring Totem"] = 10496,
+             ["Mana Tide Totem"] = 17359, ["Healing Stream Totem"] = 6377, ["Windfury Totem"] = 10613,
+             ["Grace of Air Totem"] = 8835, ["Flametongue Totem"] = 8249 }
+ST.ICON = {
+    ["Mana Spring Totem"] = "Interface\\Icons\\Spell_Nature_ManaRegenTotem",
+    ["Mana Tide Totem"] = "Interface\\Icons\\Spell_Frost_SummonWaterElemental",
+    ["Healing Stream Totem"] = "Interface\\Icons\\INV_Spear_04",
+    ["Windfury Totem"] = "Interface\\Icons\\Spell_Nature_Windfury",
+    ["Grace of Air Totem"] = "Interface\\Icons\\Spell_Nature_InvisibilityTotem",
+    ["Grounding Totem"] = "Interface\\Icons\\Spell_Nature_GroundingTotem",
+    ["Strength of Earth Totem"] = "Interface\\Icons\\Spell_Nature_EarthBindTotem",
+    ["Stoneskin Totem"] = "Interface\\Icons\\Spell_Nature_StoneSkinTotem",
+    ["Tremor Totem"] = "Interface\\Icons\\Spell_Nature_TremorTotem",
+    ["Flametongue Totem"] = "Interface\\Icons\\Spell_Nature_GuardianWard",
+    ["Searing Totem"] = "Interface\\Icons\\Spell_Fire_SearingTotem",
+}
+-- the four totem boxes (the game's slots: 1 fire, 2 earth, 3 water, 4 air): what stands, how long it lasts, seconds left
+-- (all four dropped by one Call 49 s ago)
+ST.STANDING = {
+    [4] = { name = "Windfury Totem", len = 120, left = 71 },
+    [3] = { name = "Mana Spring Totem", len = 300, left = 251 },
+    [2] = { name = "Strength of Earth Totem", len = 120, left = 71 },
+    [1] = { name = "Flametongue Totem", len = 120, left = 71 },
+}
+-- the three Calls and what stands in each one's places (fire, earth, water, air)
+ST.CALLS = {
+    { name = "Call of the Elements", totems = { "Flametongue Totem", "Strength of Earth Totem", "Mana Spring Totem", "Windfury Totem" } },
+    { name = "Call of the Ancestors", totems = { "Searing Totem", "Stoneskin Totem", "Healing Stream Totem", "Grace of Air Totem" } },
+    { name = "Call of the Spirits", totems = { "Flametongue Totem", "Tremor Totem", "Mana Spring Totem", "Grounding Totem" } },
+}
+-- real game items, by id (their own icons from the client); the names here, so nothing waits on the item cache
+ST.ITEMS = { [20503] = "Enamored Water Spirit", [11832] = "Burst of Knowledge", [19950] = "Zandalarian Hero Charm",
+             [18820] = "Talisman of Ephemeral Power", [19395] = "Rejuvenating Gem", [17064] = "Shard of the Scale",
+             [13444] = "Major Mana Potion", [8079] = "Conjured Crystal Water" }
+ST.WORN = { [13] = 20503, [14] = 11832 }                -- the two trinkets on
+ST.BAGS = { 19950, 18820, 19395, 17064 }                 -- the ones in the bags
+ST.COOLING = { [14] = { len = 900, left = 412 } }       -- Burst of Knowledge used a while ago: its time in the word's place
+ST.PRIO = { [13] = { 20503, 19395, 17064 }, [14] = { 19950, 18820, 11832 } }   -- the trinket list, best first
+ST.POTION, ST.DRINK = 13444, 8079
+
+local function secretV(v) return NS.Secret and NS.Secret(v) or false end
+--- A spell's icon: the client's by id, else the icon's own path.
+function ST.SpellIcon(name)
+    local id, get = ST.SPELL[name], C_Spell and C_Spell.GetSpellTexture
+    if id and get then
+        local ok, t = pcall(get, id)
+        if ok and t ~= nil and not secretV(t) then return t end
+    end
+    return ST.ICON[name]
+end
+--- An item's icon, from the client (instant, no cache needed).
+function ST.ItemIcon(id)
+    local get = C_Item and C_Item.GetItemIconByID
+    if get then
+        local ok, t = pcall(get, id)
+        if ok and t ~= nil and not secretV(t) then return t end
+    end
+    local info = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if info then
+        local ok, _, _, _, _, t = pcall(info, id)
+        if ok and t ~= nil and not secretV(t) then return t end
+    end
+    return nil
+end
+local function clock() return (GetTime and GetTime()) or 0 end
+
+--- A deck button dressed for the picture: what the layout and the painters read, and its icon. No click written.
+local function dress(b, macro, spell, tex)
+    if not b then return false end
+    b.macro, b.spell = macro, spell
+    if NS.RD.RealIcon then NS.RD.RealIcon(b, tex) end
+    ST.dressed = ST.dressed or {}
+    ST.dressed[b] = true
+    return true
+end
+
+--- The trinket chips: both worn, one cooling (its time in the word's place), the client's own Cooldown frames.
+function ST.PaintChips()
+    local RD = NS.RD
+    local n = 0
+    for key, slot in pairs(RD.TRINKET_SLOTS or {}) do
+        local b = RD[key]
+        if b and ST.shaman and not b.absent then
+            local c = ST.COOLING[slot]
+            if c and b.num and b.num.SetCooldown then
+                pcall(b.num.SetCooldown, b.num, clock() - (c.len - c.left), c.len)
+                if RD.CenterNum then RD.CenterNum(b) end
+                if b.cd and b.cd.SetCooldown then pcall(b.cd.SetCooldown, b.cd, clock() - (c.len - c.left), c.len) end
+            elseif b.num and b.num.Clear then
+                pcall(b.num.Clear, b.num)
+            end
+            if b.word then if c then b.word:Hide() else b.word:Show() end end
+            b.cooling = nil                                 -- (no "back" flash for a pretend wait)
+            if RD.TrinketReadyLook then RD.TrinketReadyLook(b, c and true or false) end
+            b.cooling = c and true or false
+            if b.food then b.food:SetVertexColor(1, 1, 1, 1) end
+            n = n + 1
+        end
+    end
+    return n
+end
+
+--- Swap the shaman's parts for the stage. Before ST.Deck, so its layout arms (and dresses) with them.
+function ST.PretendShaman()
+    local RD, CP, TR = NS.RD, NS.CP, NS.TR
+    if not (RD and RD.ArmTools and RD.ArmTotems and RD.ArmTrinkets) then return false end
+    ST.shaman = true
+    local realTotems = realOf(RD, "ArmTotems")
+    swap(RD, "ArmTotems", function(...)
+        local a = realTotems(...)
+        if fight() or not ST.shaman then return a end
+        dress(RD.call, "/cast Call of the Elements", "Call of the Elements", ST.SpellIcon("Call of the Elements"))
+        dress(RD.tcall, "/cast Totemic Call", "Totemic Call", ST.SpellIcon("Totemic Call"))
+        dress(RD.recall, "/cast Totemic Recall", "Totemic Recall", ST.SpellIcon("Totemic Recall"))
+        for _, b in ipairs({ RD.call, RD.tcall, RD.recall }) do if b then b.ringIcon = true b:Show() end end
+        return a
+    end)
+    -- the boxes' remembered totems (the real one writes them into the save) and their countdowns (the game's slots)
+    swap(RD, "LearnTimers", function()
+        for _, t in ipairs(RD.timers or {}) do
+            local s = ST.STANDING[t.slot]
+            t.totem = s and s.name or nil
+            if t.base then pcall(t.base.SetTexture, t.base, s and ST.SpellIcon(s.name) or nil) end
+        end
+        return true
+    end)
+    swap(RD, "PaintTimer", function(t)
+        if not (t and t:IsShown()) then return false end
+        local s = ST.STANDING[t.slot]
+        pcall(t.icon.SetTexture, t.icon, s and ST.SpellIcon(s.name) or nil)
+        if t.cd and s then pcall(t.cd.SetCooldown, t.cd, clock() - (s.len - s.left), s.len)
+        elseif t.cd and t.cd.Clear then pcall(t.cd.Clear, t.cd) end
+        return true
+    end)
+    local realTrinkets = realOf(RD, "ArmTrinkets")
+    swap(RD, "ArmTrinkets", function(...)
+        local a = realTrinkets(...)
+        if fight() or not ST.shaman then return a end
+        for key, slot in pairs(RD.TRINKET_SLOTS or {}) do
+            local b, id = RD[key], ST.WORN[slot]
+            if b and id then
+                dress(b, "/use " .. slot, nil, ST.ItemIcon(id))
+                b.absent, b.worn, b.item, b.mana, b.use = false, id, id, nil, nil
+                b.wordText = RD.TrinketWord(ST.ITEMS[id]) or "TRINKET"
+                if b.word then b.word:SetText(b.wordText) end
+                if b.face then b.face:SetAlpha(1) end
+                if RD.SizeChip then RD.SizeChip(b) end
+            end
+        end
+        RD.PaintTrinkets()
+        return a
+    end)
+    swap(RD, "PaintTrinkets", function() return ST.PaintChips() end)
+    local realTools = realOf(RD, "ArmTools")
+    swap(RD, "ArmTools", function(...)
+        local a = realTools(...)
+        if fight() or not ST.shaman then return a end
+        dress(RD.tide, "/cast Mana Tide Totem", "Mana Tide Totem", ST.SpellIcon("Mana Tide Totem"))
+        dress(RD.reserve, "/cast Mana Spring Totem", "Mana Spring Totem", ST.SpellIcon("Mana Spring Totem"))
+        dress(RD.potion, "/use item:" .. ST.POTION, nil, ST.ItemIcon(ST.POTION))
+        dress(RD.fuel, "/use item:" .. ST.DRINK, nil, ST.ItemIcon(ST.DRINK))
+        dress(RD.chaff, "/cast Grounding Totem", "Grounding Totem", ST.SpellIcon("Grounding Totem"))
+        for _, b in ipairs({ RD.tide, RD.reserve, RD.potion, RD.fuel }) do if b then b.at = b.at or 0.5 end end
+        if RD.potion then RD.potion.item = ST.POTION end
+        if RD.fuel then RD.fuel.item = ST.DRINK end
+        return a
+    end)
+    -- Mana Spring lights only when Mana Tide and the potion are spent: open for the picture
+    swap(RD, "ReserveOpen", function() return true end)
+    -- the Calls under CALL (CallPeek): what stands in each, from the list above; nothing chosen (no save read)
+    if CP then
+        swap(CP, "Sets", function()
+            local out = {}
+            for i, c in ipairs(ST.CALLS) do
+                local set = { call = i, name = c.name, icon = ST.SpellIcon(c.name), totems = {} }
+                for place, t in ipairs(c.totems) do
+                    set.totems[place] = { id = ST.SPELL[t] or 0, name = (t:gsub(" Totem$", "")), icon = ST.SpellIcon(t) }
+                end
+                out[#out + 1] = set
+            end
+            return out
+        end)
+        swap(CP, "Chosen", function() return nil end)
+    end
+    -- the trinkets you carry and the list (the real list lives in the save; never read or written here)
+    if TR then
+        swap(TR, "Worn", function(slot) return ST.WORN[slot] end)
+        swap(TR, "Owned", function()
+            local out = { ST.WORN[13], ST.WORN[14] }
+            for _, id in ipairs(ST.BAGS) do out[#out + 1] = id end
+            return out
+        end)
+        swap(TR, "List", function(slot)
+            local out = {}
+            for i, id in ipairs(ST.PRIO[slot] or {}) do out[i] = id end
+            return out
+        end)
+        swap(TR, "Name", function(id) return ST.ITEMS[id] end)
+        local realIcon = realOf(TR, "Icon")
+        swap(TR, "Icon", function(id) return ST.ItemIcon(id) or realIcon(id) end)
+        -- while the pretend list is up nothing acts on it: no look puts a trinket on, no click changes the save
+        for _, k in ipairs({ "Check", "Equip", "Pick", "SetIn", "Move" }) do
+            swap(TR, k, function() return false end)
+        end
+    end
+    if CP then
+        swap(CP, "Choose", function() return nil, "studio" end)
+        swap(CP, "Save", function() return nil, "studio" end)       -- (a held row would write the game's totem bar)
+    end
+    return true
+end
+
+--- The shaman's deck: a party, the totem row, the trinket chips and the mana tools, every icon bright.
+ST.SW_SHAMAN = { totems = true, timers = true, smartlit = false, cbtns = false, ctimers = false, callpeek = true }
+function ST.ShamanDeck()
+    if fight() then return nil, "in a fight" end
+    ST.PretendShaman()
+    local f, why = ST.Deck("party", ST.SW_SHAMAN)
+    if not f then return nil, why end
+    local RD = NS.RD
+    if not (RD.call and RD.call:IsShown() and RD.timers and RD.timers[1] and RD.timers[1]:IsShown()) then
+        return nil, "the totem row would not lay out"
+    end
+    return f
+end
+
+--- A crop frame round the deck and a window hanging off it (`other`): the deck's left and right, the top and the bottom of
+--- whichever reaches further (the client's own numbers; the deck's when it will not say).
+function ST.CropWith(f, other)
+    local c = ST.crop2
+    if not c then
+        c = CreateFrame("Frame", nil, UIParent)          -- draws nothing: only where the picture is cut
+        ST.crop2 = c
+    end
+    local function num(fr, m)
+        if type(fr[m]) ~= "function" then return nil end
+        local ok, v = pcall(fr[m], fr)
+        if ok and type(v) == "number" then return v end
+        return nil
+    end
+    local top, bottom = f, f
+    local ft = num(f, "GetTop")
+    local ot = num(other, "GetTop")
+    local fb = num(f, "GetBottom")
+    local ob = num(other, "GetBottom")
+    if ft and ot and ot > ft then top = other end
+    if fb and ob and ob < fb then bottom = other end
+    if not (fb and ob) then bottom = other end           -- (nothing placed yet: the window, which hangs under the deck)
+    c:ClearAllPoints()
+    c:SetPoint("LEFT", f, "LEFT", -4, 0)
+    c:SetPoint("RIGHT", f, "RIGHT", 4, 0)
+    c:SetPoint("TOP", top, "TOP", 0, 6)
+    c:SetPoint("BOTTOM", bottom, "BOTTOM", 0, -6)
+    c:Show()
+    return c
+end
+
+--- Everything the shaman's stage put up, back (after the functions are): the countdowns cleared, the windows closed.
+function ST.UnShaman()
+    local RD, CP, TR = NS.RD, NS.CP, NS.TR
+    for _, t in ipairs((RD and RD.timers) or {}) do
+        if t.cd and t.cd.Clear then pcall(t.cd.Clear, t.cd) end
+        if t.icon then pcall(t.icon.SetTexture, t.icon, nil) end
+        if t.base then pcall(t.base.SetTexture, t.base, nil) end
+        t.totem = nil
+    end
+    for key in pairs((RD and RD.TRINKET_SLOTS) or {}) do
+        local b = RD[key]
+        if b and ST.dressed and ST.dressed[b] then
+            if b.num and b.num.Clear then pcall(b.num.Clear, b.num) end
+            if b.cd and b.cd.Clear then pcall(b.cd.Clear, b.cd) end
+            if b.word then b.word:Show() end
+            if b.pink then b.pink:SetAlpha(1) end
+            b.cooling = nil
+        end
+    end
+    -- the dressed fields off (the re-layout's arms write the real ones back; a fight's waits for its end)
+    for b in pairs(ST.dressed or {}) do b.macro, b.spell = nil, nil end
+    ST.dressed = nil
+    if CP and CP.Hide then pcall(CP.Hide) end
+    if TR and ST.flyOpened then
+        TR.flyOver = ST.flyOverWas
+        if TR.CloseFly then pcall(TR.CloseFly, "studio") end
+    end
+    ST.flyOpened, ST.flyOverWas = nil, nil
+    if ST.crop2 then ST.crop2:Hide() end
+    ST.shaman = nil
+end
+
 --- The classic cells with a pretend group. Answers a crop frame round the header and the cells.
 function ST.Classic(kind)
     local RD, FG = NS.RD, NS.FG
@@ -586,6 +890,7 @@ function ST.Clear()
     -- when the deck is laid out again below
     ST.kicking = nil
     ST.UnlightKicks()
+    ST.UnShaman()                                  -- the shaman's countdowns cleared, the Calls and the trinkets put away
     if ST.bolt and RD and RD.bounceFx then
         RD.bounceFx:SetScript("OnUpdate", nil)
         RD.bounceFx:Hide()
@@ -668,6 +973,60 @@ ST.SHOTS = {
           local fx, whyB = ST.Bolt()
           if not fx then return nil, whyB end
           return f
+      end },
+    { id = "deck-shaman", title = "The deck: a shaman's tools",
+      caption = "The deck as a shaman: Call, Totemic Call and Recall in the middle with a timer for each totem standing, "
+                .. "your trinkets with the time left on the one cooling, Mana Tide, your potion, Mana Spring and your drink "
+                .. "in the blue box, and Grounding Totem beside them.",
+      files = { "Studio.lua", "Radar.lua", "Engineer.lua", "Trinkets.lua" }, wait = ST.WAIT,
+      Stage = function() return ST.ShamanDeck() end },
+    { id = "deck-calls", title = "The deck: your Calls",
+      caption = "Hold Shift over Call: every Call you know and the four totems set in it. Click one and Call drops that "
+                .. "set from then on.",
+      files = { "Studio.lua", "CallPeek.lua", "Radar.lua" }, wait = ST.WAIT,
+      Stage = function()
+          local f, why = ST.ShamanDeck()
+          if not f then return nil, why end
+          local CP = NS.CP
+          if not (CP and CP.Show) then return nil, "no Calls panel" end
+          swap(CP, "Over", function() return true end)  -- held open for the picture (the mouse is not on Call)
+          if not CP.Show(true) or not (CP.frame and CP.frame:IsShown()) then return nil, "the Calls would not show" end
+          return ST.CropWith(f, CP.frame)
+      end },
+    { id = "deck-trinket-swap", title = "The deck: swap a trinket",
+      caption = "Hold Shift over a trinket on the deck: the others in your bags drop down - let go of Shift on one to put "
+                .. "it on (in a fight, it goes on when the fight ends).",
+      files = { "Studio.lua", "Trinkets.lua", "Radar.lua" }, wait = ST.WAIT,
+      Stage = function()
+          local f, why = ST.ShamanDeck()
+          if not f then return nil, why end
+          local TR, RD = NS.TR, NS.RD
+          local chip = RD.trink1
+          if not (TR and TR.OpenFly and chip and chip:IsShown()) then return nil, "no trinket on the deck" end
+          if not ST.flyOpened then ST.flyOverWas = TR.flyOver end
+          ST.flyOpened = true
+          TR.flyOver = chip                              -- the column stays while the mouse is "on" the chip
+          if not TR.OpenFly(chip) or not (TR.col and TR.col:IsShown()) then return nil, "the trinkets would not drop down" end
+          return ST.CropWith(f, TR.col)
+      end },
+    { id = "trinket-list", title = "Your trinket list",
+      caption = "Your trinket list: tick the trinkets for each slot and put them in order - out of a fight the deck wears "
+                .. "the first one that is ready, so a trinket on its wait is swapped for the next.",
+      files = { "Studio.lua", "Trinkets.lua", "Cues.lua" }, wait = ST.WAIT,
+      Stage = function()
+          local f, why = ST.ShamanDeck()
+          if not f then return nil, why end
+          local CU, TR = NS.CU, NS.TR
+          if not (CU and CU.Open and CU.Card and TR) then return nil, "no trinket window" end
+          local c = CU.Card()
+          if not (c:IsShown() and CU.tab == "trinkets") then
+              if not ST.cardOpened then ST.cardTab = CU.tab end
+              CU.Open("trinkets")
+              ST.cardOpened = true
+          end
+          if TR.Paint then TR.Paint() end
+          if not c:IsShown() or CU.tab ~= "trinkets" then return nil, "the window would not open" end
+          return c
       end },
     { id = "deck-raid", title = "The deck: a raid of twenty",
       caption = "The deck in a raid of twenty: a G1-G4 tag in each box's corner, the tanks on top, DEAD across a fallen "
