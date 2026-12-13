@@ -20466,7 +20466,8 @@ do
     local REAL = { { FG, "Look" }, { RD, "Sw" }, { RD, "Roster" }, { FG, "Roster" }, { FG, "ByGroup" }, { RD, "BoxName" },
                    { FG, "ShortName" }, { RD, "Role" }, { EN, "StatusOf" }, { FG, "StatusWord" }, { EN, "Paint" },
                    { EN, "HeadMana" }, { RD, "PaintOutline" }, { EN, "PaintRange" }, { FG, "PaintRange" }, { FG, "Paint" },
-                   { FG, "Layout" }, { RD, "DeckSort" }, { FG, "Hidden" } }
+                   { FG, "Layout" }, { RD, "DeckSort" }, { FG, "Hidden" }, { FG, "KickSpell" }, { FG, "KickCast" },
+                   { FG, "KickIcon" }, { RD, "KickCooldown" }, { NS.KG, "Protected" }, { RD, "CastStrip" }, { RD, "Look" } }
     for _, r in ipairs(REAL) do r[3] = r[1][r[2]] end
     local function allBack()
         for _, r in ipairs(REAL) do if r[1][r[2]] ~= r[3] then return r[2] end end
@@ -20492,7 +20493,7 @@ do
            and type(s.Clear) == "function" and type(s.wait) == "number" and s.wait > 0 and type(s.files) == "table" and #s.files > 0,
            s.id .. ": a title, a caption, files, a wait, a stage, a way back")
         local low = s.caption:lower() .. " " .. s.title:lower()
-        for _, bad in ipairs({ "radar", "fuel", "chaff", "bingo", "ramjet", "platynator" }) do
+        for _, bad in ipairs({ "radar", "fuel", "chaff", "bingo", "ramjet", "platynator", "bogey" }) do
             ok(not low:find(bad, 1, true), s.id .. ": the public words never say '" .. bad .. "'")
         end
         for _, f in ipairs(s.files) do
@@ -20501,7 +20502,8 @@ do
             if fh then fh:close() end
         end
     end
-    for _, id in ipairs({ "deck-party", "deck-boss-warning", "deck-raid", "classic-raid", "deck-switches", "mouse-binds" }) do
+    for _, id in ipairs({ "deck-party", "deck-boss-warning", "deck-kicks", "deck-chain-heal", "deck-raid", "classic-raid",
+                          "deck-switches", "mouse-binds" }) do
         ok(ids[id] ~= nil, "the shot " .. id .. " is on the list")
     end
     shots[1].files[1] = "changed"
@@ -20573,6 +20575,69 @@ do
     ids["deck-boss-warning"].Clear()
     ok(not (lit and lit:IsShown()), "deck-boss-warning: the light out")
     sameScene("deck-boss-warning")
+
+    -- YOUR INTERRUPT ON THE BOXES (13 Dec 2026, Arn: "show the interrupt icons"): a level 1 knows none, so the stage
+    -- pretends Earth Shock; three targets cast, one of them a cast that cannot be stopped
+    local realKick, realIcon = FG.KickCast(), FG.KickIcon()
+    f = stage("deck-kicks")
+    ok(f == (RD.edgeFrame or RD.frame) and RD.Deck(), "deck-kicks: the deck on screen, cropped to its outline")
+    tank, oswin, vexa = box("party1"), box("party2"), box("party3")
+    local function litK(sp) return sp and sp.bogey and sp.bogey.face:GetAlpha() == 1 end
+    local function shield(sp) local g = sp and sp.bogey.face.guard return g and g:GetAlpha() == 1 end
+    local function strip(sp) local b = sp and sp.castStrip return b and b:GetAlpha() == 1 and b end
+    local function allKicks(what)
+        ok(litK(tank) and litK(vexa) and litK(oswin), what .. ": the kick lit on the three boxes whose target casts")
+        ok(not litK(box("player")) and not litK(box("party4")), what .. ": and on nobody else")
+        ok(tank and tank.bogey.deckIcon:IsShown() and tank.bogey.deckIcon.__texture == ST.KICK_ICON,
+           what .. ": the interrupt's own icon on it (Earth Shock)", tank and tank.bogey.deckIcon.__texture)
+        ok(shield(oswin) and not shield(tank) and not shield(vexa), what .. ": the shield on the one cast that cannot be stopped")
+        local st, sv, so = strip(tank), strip(vexa), strip(oswin)
+        ok(st and sv and so, what .. ": a cast bar under each")
+        ok(st and st.__color and st.__color[1] == RD.CAST_COL[1] and st:GetValue() == 0.65
+           and so and so.__color and so.__color[1] == RD.CAST_SHIELDED[1], what .. ": red, grey on the shielded one")
+    end
+    allKicks("deck-kicks")
+    ok(tank and tank.bogey:GetAttribute("*spell-kick") == ST.KICK_SPELL, "deck-kicks: the kick button armed with it (out of a fight)")
+    RD.Look()                                      -- the deck's own tick: nobody really casts
+    allKicks("deck-kicks after the deck's next look")
+    ids["deck-kicks"].Clear()
+    ok(not litK(tank) and not litK(vexa) and not litK(oswin) and not shield(oswin) and not strip(tank) and not strip(oswin),
+       "deck-kicks: the kicks, the shield and the cast bars out")
+    ok(FG.KickCast() == realKick and FG.KickIcon() == realIcon, "deck-kicks: the character's own interrupt again")
+    local armed = box("player") or tank
+    ok(not armed or armed.bogey:GetAttribute("*spell-kick") == realKick,
+       "deck-kicks: the kick button armed again with the real one", armed and armed.bogey:GetAttribute("*spell-kick"))
+    ok(not armed or not armed.bogey.deckIcon or armed.bogey.deckIcon.__texture == realIcon, "deck-kicks: and its real icon")
+    sameScene("deck-kicks")
+
+    -- THE CHAIN HEAL PATH (Arn: "the chain heals bounces"): the real bolt over three boxes, held bright, no sound
+    local fxB = RD.bounceFx
+    ok(fxB ~= nil, "(the path's layer exists from the path's own checks)")
+    if fxB then fxB.GetLeft, fxB.GetBottom = function() return 10 end, function() return 20 end end
+    for i, sp in ipairs(RD.spokes) do                 -- the client places frames; the mock does not
+        if sp.deckPlate then sp.deckPlate.GetCenter = function() return 60 + 90 * i, 200 - 20 * (i % 2) end end
+    end
+    local played, keepPS = 0, _G.PlaySound
+    _G.PlaySound = function() played = played + 1 return true end
+    f = stage("deck-chain-heal")
+    _G.PlaySound = keepPS
+    ok(f == (RD.edgeFrame or RD.frame), "deck-chain-heal: the deck on screen, cropped to its outline")
+    fxB = RD.bounceFx
+    local core, glow = 0, nil
+    for _, l in ipairs((fxB and fxB.lines) or {}) do
+        if l:IsShown() then core = core + 1 glow = glow or l.color end
+    end
+    ok(fxB and fxB:IsShown() and core == 2 * RD.BOUNCE_SEGS * 2, "deck-chain-heal: two hops of jagged bolt across three boxes", core)
+    ok(glow and math.abs(glow[2] - RD.BOUNCE_COL[3][2]) < 0.01, "deck-chain-heal: gold, all three reached")
+    local stars = 0
+    for _, s in ipairs((fxB and fxB.stars) or {}) do if s:IsShown() then stars = stars + 1 end end
+    ok(stars == 2 and fxB.stars[1].__w == ST.STAR_PX, "deck-chain-heal: a star on each of the two crits", stars)
+    ok(fxB and fxB:GetScript("OnUpdate") == nil and fxB:GetAlpha() == 1, "deck-chain-heal: held at full for the picture (no fade running)")
+    ok(played == 0 and RD.Sw("bsound") == false and RD.Sw("bounce") == true, "deck-chain-heal: the path on, its sounds off (read, never written)")
+    ids["deck-chain-heal"].Clear()
+    ok(not fxB:IsShown() and fxB:GetScript("OnUpdate") == nil, "deck-chain-heal: the bolt away, nothing left running")
+    sameScene("deck-chain-heal")
+    for _, sp in ipairs(RD.spokes) do if sp.deckPlate then sp.deckPlate.GetCenter = nil end end
 
     -- THE DECK, A RAID OF TWENTY
     f = stage("deck-raid")

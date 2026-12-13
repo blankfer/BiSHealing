@@ -15,6 +15,9 @@
     * what they show   the painters (EN.Paint, EN.HeadMana, RD.PaintOutline, FG.Paint...) run as always, then the
                        pretend health, mana and words go into the SAME bars and labels - plain made-up numbers handed to
                        the drawing code only. Forever's health is secret: nothing here ever reads anyone's.
+    * the kicks        FG.KickSpell / KickCast / KickIcon answer Earth Shock (a level 1 knows no interrupt), KG.Protected
+                       answers the staged casts, RD.Look and RD.CastStrip run as always and then light the staged kicks
+    * the bolt         RD.BounceDraw draws a real Chain Heal path over pretend boxes; its fade is stopped, held bright
   The saved tables are never written. A real event mid-run still lands where it always does (the painters run first).
   Clear() puts every swapped function back, lights out, the pretend words hidden, the deck and the grid laid out again
   for the real group - safe twice, and after a Stage that failed half way. A stage proves how a window LOOKS, never that
@@ -248,13 +251,14 @@ function ST.PaintCell(f, p)
 end
 
 --- The swaps every staged group shares: who is there, who they are, and the painters.
-local function pretendGroup(kind, look)
+local function pretendGroup(kind, look, extra)
     local FG, RD, EN = NS.FG, NS.RD, NS.EN
     local units, by = ST.Cast(kind)
     ST.units, ST.by, ST.kind = units, by, kind
     local sw = {}
     for k, v in pairs(ST.SW) do sw[k] = v end
     if kind == "raid" then for k, v in pairs(ST.SW_RAID) do sw[k] = v end end
+    for k, v in pairs(extra or {}) do sw[k] = v end              -- one shot's own switches (the kicks' cast bars, the bolt)
     ST.sw = sw
     swap(FG, "Look", function() return look end)
     swap(RD, "DeckSort", function() return "tanks" end)      -- the tanks on top, whatever this character sorts by
@@ -378,13 +382,14 @@ local function remember()
     ST.was = { deck = (RD and RD.Active and RD.Active()) or false, look = FG and FG.Look and FG.Look() }
 end
 
---- The deck on screen with a pretend group. Answers the frame to crop to (the deck's whole outline).
-function ST.Deck(kind)
+--- The deck on screen with a pretend group. Answers the frame to crop to (the deck's whole outline). `extra` = switches
+--- this one shot wants read on or off besides ST.SW (read, never written).
+function ST.Deck(kind, extra)
     local RD, FG = NS.RD, NS.FG
     if not (RD and RD.Build and RD.Arm and FG and FG.anchor) then return nil, "the deck is not built yet" end
     if fight() then return nil, "in a fight" end
     remember()
-    pretendGroup(kind, "radar")
+    pretendGroup(kind, "radar", extra)
     RD.Build()
     RD.shownFor = true
     RD.Place()
@@ -402,6 +407,146 @@ function ST.BoxOf(unit)
         if sp.unit == unit and sp.deckPlate and sp.deckPlate:IsShown() then return sp end
     end
     return nil
+end
+
+-- ------------------------------------------------------------------ the kicks (your interrupt, lit on the boxes)
+
+--[[ THE KICKS. A level 1 character knows no interrupt, so the stage pretends one: FG.KickSpell / KickCast / KickIcon answer
+  a shaman's Earth Shock BEFORE the deck lays out, so the layout arms the kick buttons with it and dresses them in its icon
+  (RD.DeckKick) - out of a fight only, and Clear lays the deck out again with the real answers (the secure ones too).
+  Who casts: the deck's own look (RD.Look, every tick) runs as always - nobody really casts, so it puts every kick out -
+  then the staged ones are lit again the way the look lights a real one: RD.BogeyAlpha, the shield (KG.Paint, reading
+  KG.Protected - swapped for the staged target tokens only), the mini cast bar (RD.CastStrip: the real one first, then a
+  plain made-up fill in the same bar - the real one wants the cast's own duration, which nobody here has). Nothing pulses
+  (the size pulse is off), so the picture is the lit look. ]]
+ST.KICK_SPELL = "Earth Shock"
+ST.KICK_ICON = "Interface\\Icons\\Spell_Nature_EarthShock"
+-- whose target casts: `who` = the place in ST.units (2 the tank, 3 the paladin, 4 the rogue); `fill` how far the cast is;
+-- `shield` = a cast that cannot be stopped
+ST.KICKS = { { who = 2, fill = 0.65 }, { who = 4, fill = 0.35 }, { who = 3, fill = 0.8, shield = true } }
+
+--- The target token a unit's kick aims at (the layout's own rule: you -> "target", partyN -> "partyNtarget").
+local function kickTok(u) return (u == "player") and "target" or (u .. "target") end
+
+--- The staged cast on a target token, or nil.
+function ST.KickOf(tok)
+    local units = ST.units
+    if not (ST.kicking and units and type(tok) == "string") then return nil end
+    for _, k in ipairs(ST.KICKS) do
+        local u = units[k.who]
+        if u and kickTok(u) == tok then return k end
+    end
+    return nil
+end
+
+--- Swap the interrupt and the casts for the stage. Called BEFORE ST.Deck, so its layout arms with them.
+function ST.PretendKicks()
+    local FG, RD, KG = NS.FG, NS.RD, NS.KG
+    if not (FG and RD) then return false end
+    ST.kicking = true
+    swap(FG, "KickSpell", function() return ST.KICK_SPELL end)
+    swap(FG, "KickCast", function() return ST.KICK_SPELL end)
+    swap(FG, "KickIcon", function() return ST.KICK_ICON end)
+    swap(RD, "KickCooldown", function() return false end)      -- no sweep: the character does not own the spell
+    if KG then
+        local realP = realOf(KG, "Protected")
+        swap(KG, "Protected", function(tok, ...)
+            local k = ST.KickOf(tok)
+            if k then return k.shield == true end
+            return realP(tok, ...)
+        end)
+    end
+    local realStrip = realOf(RD, "CastStrip")
+    swap(RD, "CastStrip", function(sp, lit, ...)
+        local r = realStrip(sp, lit, ...)
+        local k = sp and ST.KickOf(sp.tok)
+        local b = sp and sp.castStrip
+        if not (k and lit and b and RD.Sw("cast") and RD.Deck()) then return r end
+        local c = k.shield and RD.CAST_SHIELDED or RD.CAST_COL
+        b:SetMinMaxValues(0, 1)
+        b:SetValue(k.fill or 0.5)
+        b:SetStatusBarColor(c[1], c[2], c[3])
+        b:SetAlpha(1)
+        return true
+    end)
+    local realLook = realOf(RD, "Look")
+    swap(RD, "Look", function(...)
+        local a, b = realLook(...)                                -- the real look first: a real cast lands as always
+        ST.LightKicks()
+        return a, b
+    end)
+    return true
+end
+
+--- The staged kicks lit (after every look). Answers how many.
+function ST.LightKicks()
+    local RD, KG = NS.RD, NS.KG
+    if not (ST.kicking and ST.units and RD and RD.BogeyAlpha) then return 0 end
+    local n = 0
+    ST.litKicks = ST.litKicks or {}
+    for _, k in ipairs(ST.KICKS) do
+        local sp = ST.BoxOf(ST.units[k.who])
+        local b = sp and sp.bogey
+        if b and b.face and sp.kick and sp.tok == kickTok(sp.unit) and RD.Sw("kicks") and b:IsShown() then
+            RD.BogeyAlpha(b, 1, RD.COL.bogey)
+            if KG and KG.Paint then pcall(KG.Paint, b.face, sp.tok, b.GetWidth and b:GetWidth()) end
+            pcall(RD.CastStrip, sp, true)
+            ST.litKicks[sp] = true
+            n = n + 1
+        end
+    end
+    return n
+end
+
+--- The staged kicks out (Clear, after the real functions are back): the face, the shield, the cast bar.
+function ST.UnlightKicks()
+    local RD = NS.RD
+    local n = 0
+    for sp in pairs(ST.litKicks or {}) do
+        local b = sp.bogey
+        if b and b.face and RD and RD.BogeyAlpha then
+            RD.BogeyAlpha(b, 0)
+            if b.face.guard then b.face.guard:SetAlpha(0) end
+        end
+        if sp.castStrip then sp.castStrip:SetAlpha(0) end
+        n = n + 1
+    end
+    ST.litKicks = nil
+    return n
+end
+
+-- ------------------------------------------------------------------ the Chain Heal path (held bright)
+
+--[[ THE BOLT. The real drawing code (RD.BounceDraw) across three pretend boxes, the crits starred; it fades by itself over
+  RD.BOUNCE_HOLD (1.5 s, shorter than the studio's wait), so the stage stops its fade and holds it at full. The sounds are
+  switched off for the stage (`bsound`, read only). Clear hides it. ]]
+ST.BOLT = { 2, 4, 3 }                    -- the tank, the low rogue, the paladin (places in ST.units): three boxes, gold
+ST.BOLT_CRIT = { [2] = true, [4] = true }
+ST.STAR_PX = 24
+
+--- Draw the path and hold it. Answers the bolt's layer, or nil, why.
+function ST.Bolt()
+    local RD = NS.RD
+    if not (RD and RD.BounceDraw and ST.units) then return nil, "no Chain Heal path to draw" end
+    local path, crit = {}, {}
+    for _, i in ipairs(ST.BOLT) do
+        local sp = ST.BoxOf(ST.units[i])
+        if not sp then return nil, "a box on the path is missing" end
+        path[#path + 1] = sp
+        if ST.BOLT_CRIT[i] then crit[sp] = true end
+    end
+    ST.bolt = true                                     -- (Clear hides it, even after a draw that failed half way)
+    local okD, n = pcall(RD.BounceDraw, path, crit)
+    local fx = RD.bounceFx
+    if not (okD and fx and n == #path) then return nil, "the path would not draw" end
+    fx:SetScript("OnUpdate", nil)                      -- held at full for the picture (it would fade before the shot)
+    fx:SetAlpha(1)
+    fx:Show()
+    for i = 1, fx.nStars or 0 do
+        local s = fx.stars[i]
+        if s then s:SetSize(ST.STAR_PX, ST.STAR_PX) end
+    end
+    return fx
 end
 
 --- The classic cells with a pretend group. Answers a crop frame round the header and the cells.
@@ -437,6 +582,15 @@ function ST.Clear()
     local was = ST.was
     unswap()
     ST.by, ST.units, ST.kind, ST.sw, ST.was = nil, nil, nil, nil, nil
+    -- the kicks out and the bolt away (plain frames: allowed in a fight too); the kick buttons get their real spell back
+    -- when the deck is laid out again below
+    ST.kicking = nil
+    ST.UnlightKicks()
+    if ST.bolt and RD and RD.bounceFx then
+        RD.bounceFx:SetScript("OnUpdate", nil)
+        RD.bounceFx:Hide()
+    end
+    ST.bolt = nil
     for _, w in pairs(ST.words or {}) do w:Hide() end
     if NS.BW and NS.BW.ClearAll then pcall(NS.BW.ClearAll) end
     if ST.crop then ST.crop:Hide() end
@@ -490,6 +644,29 @@ ST.SHOTS = {
           if not (BW and BW.Show and sp) then return nil, "no box to light" end
           if not BW.Show(sp, "red", ST.WARN_ICON, ST.WARN_HOLD) then return nil, "the light would not show" end
           BW.Tick(false)                                 -- held bright for the picture (the pulse would catch it dim)
+          return f
+      end },
+    { id = "deck-kicks", title = "The deck: your interrupt",
+      caption = "When someone's target starts casting, your interrupt lights up on their box with a red bar showing the "
+                .. "cast - one click stops it. A shield and a grey bar mean that cast cannot be stopped.",
+      files = { "Studio.lua", "Radar.lua", "Grid.lua", "Guard.lua", "Engineer.lua" }, wait = ST.WAIT,
+      Stage = function()
+          if fight() then return nil, "in a fight" end
+          ST.PretendKicks()                              -- before the layout: the kick buttons arm with it
+          local f, why = ST.Deck("party", { kicks = true, cast = true })
+          if not f then return nil, why end
+          if ST.LightKicks() < #ST.KICKS then return nil, "the kicks would not light" end
+          return f
+      end },
+    { id = "deck-chain-heal", title = "The deck: Chain Heal's path",
+      caption = "After your Chain Heal, a bolt runs across the boxes it landed on - gold when it reached all three, a star "
+                .. "on each one that crit.",
+      files = { "Studio.lua", "Radar.lua", "Engineer.lua" }, wait = ST.WAIT,
+      Stage = function()
+          local f, why = ST.Deck("party", { bounce = true, bsound = false })
+          if not f then return nil, why end
+          local fx, whyB = ST.Bolt()
+          if not fx then return nil, whyB end
           return f
       end },
     { id = "deck-raid", title = "The deck: a raid of twenty",
