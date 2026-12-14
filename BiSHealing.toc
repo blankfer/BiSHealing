@@ -74,6 +74,8 @@ ClassRow.lua
 DeadMark.lua
 # the game's own boss warning names someone: their deck box lights up (switch "Boss warnings")
 BossWarn.lua
+# a debuff a boss or a mob put on someone: one big icon on their bar, in a dungeon or a raid (switch "Boss debuffs")
+BossDebuffs.lua
 Mvp.lua
 # BiS Studio's shot list (BiSHealingAPI.StudioShots): the deck and the cells staged with a pretend group, shown never saved
 Studio.lua

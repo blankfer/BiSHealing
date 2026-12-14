@@ -866,6 +866,8 @@ _G.CreateFrameUnguarded = function(kind, name, parent, template)
         c.slots, c.unit, c.enabled = {}, nil, false
         function c:SetUnit(u) self.unit = u end
         function c:SetEnabled(v) self.enabled = v and true or false end
+        -- the slot's order, as the client's (ForeverAuras sets it so): method + direction, kept per slot key
+        function c:SetAuraSlotSortMethod(k, m, dir) self.sorts = self.sorts or {} self.sorts[k] = { m, dir } end
         function c:SetFrameLevel(l) self.__level = l end
         function c:GetFrameLevel() return self.__level or 1 end
         function c:AddAuraSlot(key, filter, opts)
@@ -19755,6 +19757,144 @@ do
             sp.dh, sp.deckW, DH.sig = keepDH, keepW, nil
         else
             ok(false, "a deck box for the heals-over-time test")
+        end
+    end
+    -- A BOSS'S DEBUFF ON THE BOX (Arn, 13 Dec: "a lot of boss debuffs that did not show up in the frames" - his pick C: one big
+    -- icon on the bar; "under the bar is click stuff")
+    do
+        local BD, FA, EN, RD = NS.BD, NS.FA, NS.EN, NS.RD
+        local sp
+        for _, s in ipairs(RD.spokes or {}) do if s.heal and s.unit == "party1" and s.en then sp = s break end end
+        if not sp then for _, s in ipairs(RD.spokes or {}) do if s.heal and s.unit and s.en then sp = s break end end end
+        ok(BD ~= nil, "BossDebuffs.lua is loaded")
+        if BD and sp and FA then
+            local d = NS.DB().radar
+            d.sw = d.sw or {}
+            local keepSw, keepRoad, keepBD, keepII, keepICL = d.sw.bossdebuff, d.bdRoad, sp.bd, _G.IsInInstance, _G.InCombatLockdown
+            local where = { false }
+            _G.IsInInstance = function() return where[1], where[2] end
+            local function zone(inside, kind) where[1], where[2] = inside, kind fire(BD.ev, "PLAYER_ENTERING_WORLD") end
+            local function slot() return sp.bd and sp.bd.row and sp.bd.row.slots[sp.bd.key] end
+            -- the switch: the BOSS group, next to the warnings, off for a new player
+            local def, wAt, dAt
+            for i, s in ipairs(RD.SW) do
+                if s.key == "bossdebuff" then def, dAt = s, i elseif s.key == "bosswarn" then wAt = i end
+            end
+            ok(def and def.group == "BOSS" and def.name == "Boss debuffs" and def.off and RD.SW_OFF.bossdebuff and dAt == (wAt or 0) + 1,
+               "a 'Boss debuffs' switch right after 'Boss warnings', off to start", dAt, wAt)
+            d.sw.bossdebuff, d.bdRoad, sp.bd = nil, nil, nil
+            -- THE COLD START: the deck's own repaint (EN.Paint, every box at login) hands the box on - no command, no click
+            local keepBP, seen = BD.Paint, nil
+            BD.Paint = function(s2, r) seen = { s2, r } end
+            local shown = EN.Paint(sp)
+            BD.Paint = keepBP
+            ok(seen and seen[1] == sp and seen[2] == shown, "every deck repaint passes the box on (the login's too)")
+            zone(true, "raid")
+            BD.Paint(sp, true)
+            ok(RD.Sw("bossdebuff") == false and sp.bd == nil, "off: not even a container is built, in a raid too")
+            RD.SetSw("bossdebuff", true)
+            zone(false, nil)
+            BD.Paint(sp, true)
+            ok(sp.bd == nil, "on, in the open world: nothing (Dazed and Sunder Armor stay off the deck)")
+            zone(true, "raid")
+            ok(BD.inside == true, "the zone event says: inside a raid")
+            BD.Paint(sp, true)
+            local b, s = sp.bd, slot()
+            ok(b and b.row.unit == sp.unit and b.row.enabled, "in a raid: a shown box builds the icon on its unit")
+            ok(s and s.filter == "HARMFUL" and s.opts.candidateFilters.isFromPlayerOrPlayerPet == false
+               and s.opts.candidateFilters.includeSpellIDs == nil,
+               "no list: every harmful aura a player did not cast (the Fojji packs' road)")
+            local bar = sp.en.bar
+            local rp = b and b.row.points[1]
+            ok(rp and rp[1] == "CENTER" and rp[2] == bar and rp[4] == 0 and rp[5] == 0, "in the middle of the health bar")
+            local bh = bar:GetHeight()
+            if bh <= 0 then bh = BD.PX_MAX + 4 end                    -- not laid out yet: the largest
+            local want = math.max(BD.PX_MIN, math.min(BD.PX_MAX, math.floor(bh - 4)))
+            ok(b and b.px == want and b.row:GetWidth() == want and s and s:GetWidth() == want, "the bar's height less 4", b and b.px, want, s and s:GetWidth())
+            ok(b.row:GetFrameLevel() == bar:GetFrameLevel() + 6, "over the dead mark (+5), under the cue words (+8 and up)",
+               b.row:GetFrameLevel(), bar:GetFrameLevel())
+            ok(s and s.durationCooldown and s.dcIcon and s.bdEdge and s.bdEdge.__color[1] == BD.EDGE[1],
+               "the game's own icon and countdown, a red edge")
+            ok(s and s.countText, "the stacks, written by the game")
+            ok(s and not s:IsMouseEnabled() and s.clicks == false, "nothing on it takes a click (the box still heals)")
+            ok(s and s.opts.sortMethod ~= nil or AuraContainerSortMethod == nil, "sorted by the order applied (the newest shown)")
+            -- a repaint of a built box: the same icon, a handful of calls
+            local Cost = dofile("../_bisdev/dev/cost.lua")
+            local n, by = Cost.Count(function() BD.Paint(sp, true) end)
+            ok(sp.bd == b and n <= 8, "one box's repaint: the same icon, <= 8 client calls", n, Cost.Top(by, 4))
+            print(("   cost: boss debuff icon, one box repaint = %d calls (%s)"):format(n, Cost.Top(by, 3)))
+            -- the newest one: the order applied, reversed (the client's own enums, when it has them)
+            local keepM, keepD = _G.AuraContainerSortMethod, _G.AuraContainerSortDirection
+            _G.AuraContainerSortMethod = keepM or { Default = 0, AuraInstanceIDOnly = 8 }
+            _G.AuraContainerSortDirection = keepD or { Normal = 0, Reverse = 1 }
+            NS.DO.bossdebuff("prio") NS.DO.bossdebuff("npc")
+            BD.Paint(sp, true)
+            local so = sp.bd and sp.bd.row.sorts and sp.bd.row.sorts[sp.bd.key]
+            ok(so and so[1] == AuraContainerSortMethod.AuraInstanceIDOnly and so[2] == AuraContainerSortDirection.Reverse
+               and slot().opts.sortMethod == AuraContainerSortMethod.AuraInstanceIDOnly, "the newest shown: the order applied, reversed")
+            _G.AuraContainerSortMethod, _G.AuraContainerSortDirection = keepM, keepD
+            b = sp.bd
+            -- a dungeon counts; a battleground does not
+            zone(true, "party")
+            BD.Paint(sp, true)
+            ok(sp.bd == b and b.row.enabled, "a dungeon: the same icon draws")
+            zone(true, "pvp")
+            ok(b.row.enabled == false, "a battleground: the icon stops at once (the zone event)")
+            zone(true, "raid")
+            BD.Paint(sp, true)
+            ok(b.row.enabled, "back in the raid: it draws again")
+            zone(false, nil)
+            BD.Paint(sp, true)
+            ok(b.row.enabled == false, "out in the open world: it stays off at the next repaint")
+            zone(true, "raid")
+            BD.Paint(sp, true)
+            -- the other roads, to try live
+            ok(NS.DO.bossdebuff("boss") == "boss" and sp.bd == nil, "/bish bossdebuff boss: every box builds again")
+            BD.Paint(sp, true)
+            s = slot()
+            ok(s and s.opts.candidateFilters.isBossAura == true and s.opts.candidateFilters.isFromPlayerOrPlayerPet == nil,
+               "the boss road: the game's boss mark")
+            NS.DO.bossdebuff("prio")
+            BD.Paint(sp, true)
+            s = slot()
+            ok(s and s.opts.candidateFilters.isPriorityAura == true, "the prio road: the game's important mark")
+            NS.DO.bossdebuff("npc")
+            ok(d.bdRoad == nil, "npc is the default: nothing saved for it")
+            BD.Paint(sp, true)
+            b = sp.bd
+            -- a fight keeps what it has: a new size is not built mid-fight
+            _G.InCombatLockdown = function() return true end
+            local keepH = bar.GetHeight
+            bar.GetHeight = function() return 14 end
+            BD.Paint(sp, true)
+            ok(sp.bd == b and b.row.enabled, "a fight: the icon it has stays (nothing built in a fight)")
+            ok(BD.Reset() == false and sp.bd == b, "and a road change waits for the fight's end")
+            _G.InCombatLockdown = keepICL
+            BD.Paint(sp, true)
+            ok(sp.bd ~= b and sp.bd.px == BD.PX_MIN, "after it: built again at the new size, never smaller than " .. BD.PX_MIN, sp.bd and sp.bd.px)
+            bar.GetHeight = keepH
+            BD.Paint(sp, true)
+            b = sp.bd
+            -- a box with nobody in it: the icon stops; someone back: the same one
+            BD.Paint(sp, false)
+            local hid = b.row.enabled
+            BD.Paint(sp, true)
+            ok(hid == false and sp.bd == b and b.row.enabled, "an empty box: the icon stops; filled again: the same one draws")
+            -- switched off: every icon stops at once
+            NS.DO.bossdebuff("off")
+            ok(RD.Sw("bossdebuff") == false and b.row.enabled == false, "/bish bossdebuff off: the icons stop at once")
+            BD.Paint(sp, true)
+            ok(b.row.enabled == false, "and stay off at the next repaint")
+            ok(NS.DO.bossdebuff() == true and RD.Sw("bossdebuff"), "/bish bossdebuff with no word flips it back on")
+            ok(NS.SHORT.bossdebuff == "bdeb", "/bish bdeb is its short word")
+            ok(BD.Status():find("road npc", 1, true), "it says what it is doing", BD.Status())
+            -- put it all back
+            if sp.bd and sp.bd.row then sp.bd.row:SetEnabled(false) end
+            d.sw.bossdebuff, d.bdRoad, sp.bd = keepSw, keepRoad, keepBD
+            _G.IsInInstance, _G.InCombatLockdown = keepII, keepICL
+            fire(BD.ev, "PLAYER_ENTERING_WORLD")
+        else
+            ok(false, "a deck box for the boss debuff test")
         end
     end
     -- THE DEBUFF BOOK (Arn, 24 Nov: "if the helpers didn't pick up a [debuff], it can learn on the fly")
