@@ -7247,6 +7247,9 @@ function RD.TrinketChip(b)
     b.word:SetTextColor(0.93, 0.91, 0.96, 1)                                 -- art
     local ok, cd = pcall(CreateFrame, "Cooldown", nil, b, "CooldownFrameTemplate")
     if ok and cd then
+        -- the template comes anchored to all of b (setAllPoints): cleared first, or its BOTTOMRIGHT stays on the icon's,
+        -- the box is squeezed to nothing at the icon's edge and "6:51" sits half under the icon (Arn, 13 Dec 2026)
+        cd:ClearAllPoints()
         cd:SetPoint("TOPLEFT", b, "TOPRIGHT", 1, 0)
         cd:SetSize(RD.TRINK_MIN_W, RD.SYS_PX)
         if cd.SetDrawSwipe then cd:SetDrawSwipe(false) end

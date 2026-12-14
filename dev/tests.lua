@@ -953,6 +953,13 @@ _G.CreateFrameUnguarded = function(kind, name, parent, template)
         made.__regions = made.__regions or {}
         table.insert(made.__regions, cnt)
         made.__countdown = cnt
+        -- THE TEMPLATE ARRIVES ANCHORED (13 Dec 2026, Arn: "the cooling trinket is under the icon so you can only see the
+        -- seconds"): CooldownFrameTemplate is setAllPoints - TOPLEFT and BOTTOMRIGHT on its parent. A SetPoint of one
+        -- corner moves that corner only; the other stays, and SetSize loses to two anchors.
+        if template == "CooldownFrameTemplate" and type(parent) == "table" then
+            made:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, 0)
+            made:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", 0, 0)
+        end
     end
     return made
 end
@@ -16629,6 +16636,15 @@ do
                 local cdText = t.num and t.num.__countdown
                 ok(cdText and cdText.points and #cdText.points == 1 and cdText.points[1][1] == "CENTER" and cdText.points[1][2] == t.num,
                    "the client's countdown pinned to the middle of the word's place (Arn: \"center cooldown\")")
+                -- AND THE WORD'S PLACE IS REALLY THERE (13 Dec 2026, Arn: "the cooling trinket is under the icon so you can only
+                -- see the seconds"): the template came anchored to all of the chip; its BOTTOMRIGHT left on the icon squeezed
+                -- the box to nothing at the icon's edge and centred "6:51" there
+                local np = t.num and t.num.points or {}
+                ok(#np == 1 and np[1][1] == "TOPLEFT" and np[1][2] == t and np[1][3] == "TOPRIGHT",
+                   "the countdown's box hangs off the icon's right edge by one corner only - no template anchor left on the icon",
+                   #np, np[2] and np[2][1])
+                ok(t.num.__w and t.num.__w >= RD.TRINK_MIN_W and t.chipW == RD.SYS_PX + 3 + t.num.__w,
+                   "and it is the word's width, so the time sits in the middle of the word's place", t.num.__w, t.chipW)
                 ok(not t.word:IsShown() and t.num and t.num.__dur == 600,
                    "and the time takes the word's place: the client's countdown, the word away (Arn's pick B)")
                 cds[13] = nil

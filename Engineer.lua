@@ -618,6 +618,7 @@ function EN.LossBuild(q)
     L.word:SetJustifyH("LEFT")
     local okCd, cd = pcall(CreateFrame, "Cooldown", nil, L.bar, "CooldownFrameTemplate")
     if okCd and cd then
+        cd:ClearAllPoints()                                  -- the template comes anchored to all of its parent
         cd:SetPoint("TOPRIGHT", q, "TOPRIGHT", -1, -1)
         cd:SetPoint("BOTTOMRIGHT", q, "BOTTOMRIGHT", -1, 1)
         cd:SetWidth(20)
