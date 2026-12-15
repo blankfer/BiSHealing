@@ -178,7 +178,7 @@ function DM.Paint(sp)
         m.fightKey = hidden and key or nil                   -- (a plain answer always paints in full)
     else
         m.fightKey = nil
-        by = NS.FZ and NS.FZ.ClaimOn and NS.FZ.ClaimOn(unit) or nil
+        by = NS.FN and NS.FN.ResBy and NS.FN.ResBy(unit) or nil     -- a claim, a res coming or landed (14 Dec)
         local clicks = sp.heal and sp.heal.__res and true or false
         local okR, r = pcall(C_Spell and C_Spell.IsSpellInRange or IsSpellInRange, spell, unit)
         r = okR and plain(r) or nil
@@ -193,7 +193,7 @@ function DM.Paint(sp)
     if t ~= m.tex then m.icon:SetTexture(t) m.tex = t end
     if m.icon.SetDesaturated then m.icon:SetDesaturated(not lit) end
     m.icon:SetAlpha(lit and 1 or DM.DIM)
-    m.who:SetText(by or "")
+    m.who:SetText(by == true and "rez" or by or "")
     if RD.AttnSet then RD.AttnSet(m, lit and "red" or nil) end
     if sp.deckPlate and RD.AttnSet then RD.AttnSet(sp.deckPlate, (lit and not hidden) and "red" or nil) end
     -- shown: plainly dead, or the client draws it from the hidden answer
