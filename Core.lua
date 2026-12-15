@@ -1937,6 +1937,29 @@ function NS.DO.bosswarn(word)
     return on
 end
 
+--- /bish bossdebuff [on|off|npc|boss|prio] - A BOSS'S DEBUFF ON THE DECK BOX (13 Dec 2026; BossDebuffs.lua): one big icon
+--- in the middle of the bar, in a dungeon or a raid. on / off = the deck's "Boss debuffs" switch; no word flips it, and
+--- says what it is doing. npc / boss / prio = which of the game's answers picks the debuff (npc, the default, = not cast by
+--- a player; the other two are there to try live).
+function NS.DO.bossdebuff(word)
+    local BD, RD = NS.BD, NS.RD
+    if not (BD and RD) then return nil end
+    if word and BD.ROADS[word] then
+        BD.SetRoad(word)
+        Print("boss debuffs: the game picks by %s", word == "npc" and "not cast by a player" or word == "boss"
+            and "its boss mark" or "its important mark")
+        Print(BD.Status())
+        return word
+    end
+    local on
+    if word == "on" then on = true elseif word == "off" then on = false else on = not RD.Sw("bossdebuff") end
+    RD.SetSw("bossdebuff", on)
+    Print(on and "boss debuffs on: in a dungeon or a raid, a boss's debuff shows as one big icon on the bar"
+        or "boss debuffs off")
+    Print(BD.Status())
+    return on
+end
+
 --- /bish pad [on|off] - heal with a controller (Arn, 15 Nov 2026, option A): the D-pad lights one person, A/B/X/Y are
 --- your left/right/middle/thumb binds on them. Off by default (PadHeal.lua).
 function NS.DO.pad(how)
@@ -2119,6 +2142,7 @@ function NS.DO.help()
     Print("  |cffb980ffefficiency|r which heal, mana for mana   |cffb980ffheals|r the probe behind it")
     Print("  |cffb980ffbuffs|r BiS> now's buff buttons   |cffb980fftrinkets|r your trinkets' priority list")
     Print("  |cffb980ffbosswarn|r on / off / test / log  a box lights up when the boss's warning names that person")
+    Print("  |cffb980ffbossdebuff|r on / off  a boss's debuff as one big icon on the bar (dungeons and raids)")
     Print("  |cffb980ffcures|r |cffb980ffhover|r |cffb980ffflash|r |cffb980ffoverword|r |cffb980ffbetween|r  on or off")
     Print("  |cffb980ffoverword|r off / any / half / 75%   |cffb980ffoverbutton|r left / right / wheel / thumb1 / thumb2")
     Print("  |cffb980ffwheel|r frames / ours / everywhere  where the wheel binds work")
@@ -2155,7 +2179,7 @@ NS.SHORT = {
     buffsound = "bsnd", buffs = "bufs", markers = "mark", cures = "cure", trinkets = "trin",
     hover = "hov", flash = "flsh", overword = "ovw", overbutton = "ovb", clique = "clq", layout = "lay", pyramid = "pyr", columns = "cols",
     across = "rows", saved = "db", macro = "keep",
-    pvpmode = "pvp", healabsorb = "habs", bosswarn = "warn",
+    pvpmode = "pvp", healabsorb = "habs", bosswarn = "warn", bossdebuff = "bdeb",
 }
 local LONG = {}
 for long, short in pairs(NS.SHORT) do LONG[short] = long end
@@ -2437,6 +2461,8 @@ SlashCmdList.BISHEALING = function(input)
         NS.DO.ring(msg:match("^ring%s+(%S+)"))
     elseif msg == "bosswarn" or msg:match("^bosswarn%s") then
         NS.DO.bosswarn(msg:match("^bosswarn%s+(%a+)"))
+    elseif msg == "bossdebuff" or msg:match("^bossdebuff%s") then
+        NS.DO.bossdebuff(msg:match("^bossdebuff%s+(%a+)"))
     elseif msg == "trinkets" or msg:match("^trinkets%s") then
         NS.DO.trinkets(msg:match("^trinkets%s+(%a+)"))
     elseif msg == "hover" or msg:match("^hover%s") then
