@@ -56,8 +56,30 @@ end
 
 --- Does this character know the spell at all? A level 20 shaman has no Water Shield, and being
 --- told about it after every pull is the Earth Shield mistake again (19 Sep).
+--- A PASSIVE IS NOT A BUFF YOU KEEP UP (14 Dec 2026, Arn's screenshot: the deck offered Omen of Clarity as "Click to cast
+--- it" - on Forever it is a passive in the druid's book, spell 16864, nothing to cast or recast). The book has the
+--- spell, so it used to count as known: now a spell the client calls passive (C_Spell.IsSpellPassive, on every id the
+--- book has for it) is not watched at all - no button, no "no Omen" word, no badge.
+FS.passiveById = {}
+function FS.Passive(name)
+    local ids = NS.FM and NS.FM.BookIds and NS.FM.BookIds(name) or {}
+    local ask = C_Spell and C_Spell.IsSpellPassive
+    if not ask then return false end
+    for _, id in ipairs(ids) do
+        local p = FS.passiveById[id]
+        if p == nil then
+            local ok, v = pcall(ask, id)
+            v = ok and NS.Plain(v)
+            if v == true or v == false then FS.passiveById[id] = v end   -- a hidden or missing answer is asked again
+            p = v
+        end
+        if p == true then return true end
+    end
+    return false
+end
+
 function FS.Knows(name)
-    if NS.FM and NS.FM.Ranks then return #NS.FM.Ranks(name) > 0 end
+    if NS.FM and NS.FM.Ranks then return #NS.FM.Ranks(name) > 0 and not FS.Passive(name) end
     return false
 end
 

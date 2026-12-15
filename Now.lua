@@ -108,33 +108,197 @@ local function plainTrue(f, unit)
     return ok and NS.Plain(v) == true
 end
 
---- The best corpse to res now: unit, short name. Nil in a fight, with no res, or nobody to res.
+--- WHO TO RES, AND WHO IS ALREADY ON IT (14 Dec 2026, Arn: "it keeps ressing people that are already being rezzed and it
+--- stops at people that are out of range" ... "the most important thing is that it shows that someone is already being
+--- ressed by someone"). Two holes in the old pick: a res is "incoming" only WHILE it is cast - once it lands the corpse
+--- lies there waiting to accept, the game says nothing, and the pick took them again; and it never asked range.
+---   coming   UnitHasIncomingResurrection, heard on INCOMING_RESURRECT_CHANGED (FN.HeardIncoming). WHO: a BiS healer's
+---            claim (RezComm, Rez.lua) by name; else the group member casting a res AT them (their target), else the
+---            only one casting a res when only one corpse has one coming (FN.ResCaster). Unknown = true.
+---   pending  the res LANDED (coming went off while they are still dead): skipped FN.RES_PENDING s (the game's accept
+---            window) or until they stand up. Your own res that was interrupted or failed is not a landing
+---            (FN.HeardMyFail), nor one a BiS healer says it freed (RFREE, FN.Unpend). A stranger's interrupted res
+---            cannot be told from a landed one: that corpse waits the minute - the Shift list still shows it.
+---   far/los  the client says too far (C_Spell.IsSpellInRange), or a res on them just failed on line of sight
+---            (FN.NoteLOS, FN.RES_LOS s): the pick goes past them to someone it can reach, and comes back if nobody is.
 --- RELEASED COUNTS (10 Nov 2026, Arn: "people that have released should not be skipped sometime healers release but
 --- they should still be res"): a ghost is res'd at its corpse like anyone dead - it ranks the same.
-function FN.ResTarget()
-    if InCombatLockdown and InCombatLockdown() then return nil end
+FN.RES_PENDING = 60
+FN.RES_LOS = 8
+FN.RES_GAP = 1                -- seconds: your own res failing this close to a res ending = that res was yours, not landed
+FN.resComing = {}             -- key -> the caster's short name, or true (someone), while a res is cast on them
+FN.resPending = {}            -- key -> { till = GetTime(), by = name or true }: landed, waiting for them to accept
+FN.resLOS = {}                -- key -> GetTime() a line-of-sight fail is forgotten
+
+local function now() return (GetTime and GetTime()) or 0 end
+local function shortName(u)
+    local n = UnitName and UnitName(u)
+    return (not NS.Secret(n) and type(n) == "string") and (n:match("^%s*(%S+)") or n) or nil
+end
+
+--- A corpse's key: its whole name (as the RezComm claims are kept), else its GUID.
+function FN.ResKey(u)
+    local names = NS.FZ and NS.FZ.Names and NS.FZ.Names(u)
+    if names and names[1] then return names[1] end
+    local ok, g = pcall(UnitGUID or function() end, u)
+    g = ok and NS.Plain(g) or nil
+    return type(g) == "string" and g or nil
+end
+
+--- Every res spell there is, by name (FM.RES), for "is that member casting a res".
+function FN.ResNames()
+    if FN.resNames then return FN.resNames end
+    local t = {}
+    for _, list in pairs(NS.FM and NS.FM.RES or {}) do for _, n in ipairs(list) do t[n] = true end end
+    FN.resNames = t
+    return t
+end
+
+--- Who in the group is casting a res right now: { unit, ... }. Plain answers only (out of a fight they are).
+function FN.ResCasters()
+    local out, names = {}, FN.ResNames()
+    if not (UnitCastingInfo and NS.FG and NS.FG.Roster) then return out end
+    for _, m in ipairs(NS.FG.Roster()) do
+        if not (NS.FG.IsPetUnit and NS.FG.IsPetUnit(m)) then
+            local ok, spell = pcall(UnitCastingInfo, m)
+            spell = ok and NS.Plain(spell) or nil
+            if type(spell) == "string" and names[spell] then out[#out + 1] = m end
+        end
+    end
+    return out
+end
+
+--- Who is casting the res on this corpse: their short name ("you" for you), or true when the game says one is coming
+--- but not whose. `alone` = this is the only corpse with a res coming (then a lone caster must be the one).
+function FN.ResCaster(u, alone)
+    local casters = FN.ResCasters()
+    for _, m in ipairs(casters) do
+        local ok, same = pcall(UnitIsUnit or function() end, m .. "target", u)
+        if ok and NS.Plain(same) == true then
+            return m == "player" and "you" or (shortName(m) or true)
+        end
+    end
+    if alone and #casters == 1 then return casters[1] == "player" and "you" or (shortName(casters[1]) or true) end
+    return true
+end
+
+--- INCOMING_RESURRECT_CHANGED for one unit: a res began (who), or ended - landed, unless it was yours and it failed.
+function FN.HeardIncoming(u)
+    if type(u) ~= "string" or NS.Secret(u) then return false end
+    local key = FN.ResKey(u)
+    if not key then return false end
+    if plainTrue(UnitHasIncomingResurrection, u) then
+        local alone = true
+        for k in pairs(FN.resComing) do if k ~= key then alone = false break end end
+        FN.resComing[key] = FN.ResCaster(u, alone)
+        FN.resPending[key] = nil
+        return true
+    end
+    local by = FN.resComing[key]
+    if by == nil then return false end
+    FN.resComing[key] = nil
+    if plainTrue(UnitIsDeadOrGhost, u) and not (FN.myFailAt and now() - FN.myFailAt <= FN.RES_GAP) then
+        FN.resPending[key] = { till = now() + FN.RES_PENDING, by = by }
+        FN.lastPend = { key = key, at = now() }
+    end
+    return true
+end
+
+--- Your own cast failed or was cut short (UNIT_SPELLCAST_FAILED / _INTERRUPTED): a res of yours did not land.
+function FN.HeardMyFail(spellID)
+    local name = spellID and C_Spell and C_Spell.GetSpellName and NS.Plain(select(2, pcall(C_Spell.GetSpellName, spellID)))
+    if type(name) ~= "string" or not FN.ResNames()[name] then return false end
+    FN.myFailAt = now()
+    local lp = FN.lastPend
+    if lp and now() - lp.at <= FN.RES_GAP then FN.resPending[lp.key] = nil FN.lastPend = nil return true end
+    return false
+end
+
+--- A BiS healer says the res they claimed did not happen (RezComm RFREE): that corpse is not waiting.
+function FN.Unpend(key)
+    if key and FN.resPending[key] then FN.resPending[key] = nil return true end
+    return false
+end
+
+--- A res on this unit just failed on line of sight: the pick goes past them for FN.RES_LOS s.
+function FN.NoteLOS(u)
+    local key = u and FN.ResKey(u)
+    if key then FN.resLOS[key] = now() + FN.RES_LOS end
+    return key
+end
+
+--- Who is ressing this corpse right now: the name (or true = someone), and how ("claim" a BiS healer said so, "coming"
+--- a res is being cast, "pending" it landed and they have not accepted). nil = nobody.
+function FN.ResBy(u, key)
+    local claim = NS.FZ and NS.FZ.ClaimOn and NS.FZ.ClaimOn(u)
+    if claim then return claim, "claim" end
+    key = key or FN.ResKey(u)
+    local coming = plainTrue(UnitHasIncomingResurrection, u)
+    if coming then
+        local by = key and FN.resComing[key]
+        if by == nil or by == true then by = FN.ResCaster(u) end
+        return by, "coming"
+    end
+    local p = key and FN.resPending[key]
+    if p then
+        if now() < p.till then return p.by, "pending" end
+        FN.resPending[key] = nil
+    end
+    return nil
+end
+
+--- The res list, best first: { unit, key, name, class, rank, by, how, far, los, busy, next } for each dead person (not
+--- you, not pets, not offline). Rank = healers (role) 0, then FN.RES_ORDER: the ones who can res, the other mana users,
+--- no mana last (Arn, 14 Dec: "people that can res on top everyone else at the bottom people with no mana at the bottom
+--- bottom"); same rank = group order. `next` marks the one the RES button casts on. Empty in a fight or with no res.
+function FN.ResList()
+    local out = {}
+    if InCombatLockdown and InCombatLockdown() then return out end
     local res = NS.FM and NS.FM.ResSpell and NS.FM.ResSpell()
-    if not res or not (NS.FG and NS.FG.Roster) then return nil end
+    if not res or not (NS.FG and NS.FG.Roster) then return out end
     local healer = {}
     for _, u in ipairs(NS.FG.Healers and NS.FG.Healers() or {}) do healer[u] = true end
-    local best, bestRank, bestName
-    for _, u in ipairs(NS.FG.Roster()) do
-        if u ~= "player" and not (NS.FG.IsPetUnit and NS.FG.IsPetUnit(u))
-           and UnitExists and UnitExists(u)
-           and plainTrue(UnitIsDeadOrGhost, u)
-           and (not UnitIsConnected or plainTrue(UnitIsConnected, u))
-           and not plainTrue(UnitHasIncomingResurrection, u)
-           and not (NS.FZ and NS.FZ.ClaimOn and NS.FZ.ClaimOn(u)) then
-            local class = UnitClass and NS.Plain(select(2, UnitClass(u))) or nil
-            local rank = healer[u] and 0 or FN.RES_ORDER[class or ""] or 99
-            if not bestRank or rank < bestRank then
-                best, bestRank = u, rank
-                local n = UnitName and UnitName(u)
-                bestName = (not NS.Secret(n) and type(n) == "string") and (n:match("^%s*(%S+)") or n) or u
+    local t, waiting = now(), next(FN.resPending) ~= nil
+    for i, u in ipairs(NS.FG.Roster()) do
+        if u ~= "player" and not (NS.FG.IsPetUnit and NS.FG.IsPetUnit(u)) and UnitExists and UnitExists(u) then
+            if plainTrue(UnitIsDeadOrGhost, u) then
+                if not UnitIsConnected or plainTrue(UnitIsConnected, u) then
+                    local key = FN.ResKey(u)
+                    local class = UnitClass and NS.Plain(select(2, UnitClass(u))) or nil
+                    local e = { unit = u, key = key, name = shortName(u) or u, class = class, at = i,
+                                rank = healer[u] and 0 or FN.RES_ORDER[class or ""] or 99 }
+                    e.by, e.how = FN.ResBy(u, key)
+                    e.busy = e.by ~= nil
+                    e.los = key and FN.resLOS[key] and t < FN.resLOS[key] or false
+                    if C_Spell and C_Spell.IsSpellInRange then
+                        local ok, r = pcall(C_Spell.IsSpellInRange, res, u)
+                        e.far = ok and NS.Plain(r) == false or false
+                    end
+                    out[#out + 1] = e
+                end
+            elseif waiting then
+                local key = FN.ResKey(u)                    -- stood up: whatever was waiting on them is done
+                if key then FN.resPending[key] = nil end
             end
         end
     end
-    return best, bestName
+    table.sort(out, function(a, b) if a.rank ~= b.rank then return a.rank < b.rank end return a.at < b.at end)
+    local pick
+    for _, e in ipairs(out) do
+        if not e.busy then
+            if not (e.far or e.los) then pick = e break end
+            pick = pick or e                                -- nobody in reach: the best one, and the word says why
+        end
+    end
+    if pick then pick.next = true end
+    return out, res, pick
+end
+
+--- The best corpse to res now: unit, short name. Nil in a fight, with no res, or nobody to res.
+function FN.ResTarget()
+    local _, _, pick = FN.ResList()
+    if not pick then return nil end
+    return pick.unit, pick.name
 end
 
 --- Aim the button at the next corpse. Out of combat only - and a res is out of combat only.
@@ -204,7 +368,20 @@ do
                          "UNIT_CONNECTION", "INCOMING_RESURRECT_CHANGED" }) do
         pcall(w.RegisterEvent, w, e)
     end
-    w:SetScript("OnEvent", function() FN.ResSoon() end)
+    -- your own res cut short (14 Dec): only yours, so a stranger's casts never come here
+    if w.RegisterUnitEvent then
+        pcall(w.RegisterUnitEvent, w, "UNIT_SPELLCAST_INTERRUPTED", "player")
+        pcall(w.RegisterUnitEvent, w, "UNIT_SPELLCAST_FAILED", "player")
+    end
+    w:SetScript("OnEvent", function(_, e, u, _, spellID)
+        if e == "UNIT_SPELLCAST_INTERRUPTED" or e == "UNIT_SPELLCAST_FAILED" then
+            if not FN.HeardMyFail(spellID) then return end
+            if NS.RD then NS.RD.resDirty = true end
+        elseif e == "INCOMING_RESURRECT_CHANGED" then
+            FN.HeardIncoming(u)
+        end
+        FN.ResSoon()
+    end)
     FN.resWatcher = w
 end
 
