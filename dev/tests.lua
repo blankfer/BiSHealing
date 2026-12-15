@@ -10872,6 +10872,34 @@ do
         FE.jumps, FE.riptide = keepJumps, keepRip
         if NS.RD then NS.RD.jmp = keepJmp end
     end
+    do  -- HIDDEN IN A FIGHT, SO REMEMBERED (15 Dec 2026, Arn's screenshot: "+0 healing 0.0% crit ... 0.0 mana a second
+        -- back while casting" - his gear gives 76% while casting; the window was opened in a fight)
+        local d0 = FE.Data()
+        ok(d0.crit == 4.643 and d0.bonus == 150 and not d0.stale and FE.SubLine(d0):find("(51%)", 1, true),
+           "out of a fight: read now, the casting share shown", FE.SubLine(d0))
+        local keepRates = NS.FR.Rates
+        _G.GetSpellCritChance = function() return secret() end
+        _G.GetSpellBonusHealing = function() return secret() end
+        local keepRegenF = _G.GetManaRegen
+        _G.GetManaRegen = function() return secret(), secret() end         -- a fight hides it too
+        NS.FR.Rates = function() return 16.276, 8.3385, "GetManaRegen", true end
+        local d1 = FE.Data()
+        _G.GetManaRegen = keepRegenF
+        ok(d1.crit == 4.643 and d1.bonus == 150 and d1.regen == 8.3385 and d1.stale,
+           "in a fight: crit, +healing and regen from before it - never 0", tostring(d1.crit) .. " " .. tostring(d1.regen))
+        ok(FE.SubLine(d1):find("from before the fight", 1, true), "and the line says so", FE.SubLine(d1))
+        FE.kept = {}
+        NS.FR.Rates = function() return nil end
+        local d2 = FE.Data()
+        ok(d2.blind and FE.SubLine(d2):find("open this once out of combat", 1, true), "nothing known yet: says so, no 0s shown",
+           FE.SubLine(d2))
+        NS.FR.Rates = keepRates
+        _G.GetSpellCritChance = function() return 4.643 end
+        _G.GetSpellBonusHealing = function() return 150 end
+        FE.Keep()
+        ok(FE.kept.crit == 4.643 and NS.FE.listener and NS.FE.listener.__events and NS.FE.listener.__events.PLAYER_REGEN_ENABLED,
+           "kept fresh when a fight ends")
+    end
     _G.UnitPowerMax, _G.GetManaRegen, _G.GetSpellCritChance = keepPow, keepRegen, keepCrit
     NS.FM.BookIds = keep.ids
     C_Spell.GetSpellPowerCost, C_Spell.GetSpellInfo, C_Spell.GetSpellDescription = keep.cost, keep.info, keep.desc

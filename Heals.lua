@@ -258,17 +258,44 @@ function FE.Parse(desc)
     return nil
 end
 
+--- Crit and +healing: read now if the client says, else the last plain answer. Returns { crit, bonus, stale }.
+FE.kept = {}
+function FE.Keep(class)
+    if not class then
+        local _, c = ask(UnitClass, "player")
+        class = plain(c)
+    end
+    local crit = plain(ask(GetSpellCritChance, FE.SCHOOL[class or ""] or 2))
+    local bonus = plain(ask(GetSpellBonusHealing))
+    local k = FE.kept
+    local stale = false
+    if type(crit) == "number" then k.crit = crit elseif k.crit ~= nil then stale = true end
+    if type(bonus) == "number" then k.bonus = bonus elseif k.bonus ~= nil then stale = true end
+    return { crit = k.crit, bonus = k.bonus, stale = stale }
+end
+
 --- Everything the window shows, read now: { mana, regen, crit, bonus, rows = { ... } }.
 function FE.Data()
     local _, class = ask(UnitClass, "player")
     class = plain(class)
-    local d = {
-        mana = plain(ask(UnitPowerMax, "player", 0)) or 0,
-        regen = plain(select(2, ask(GetManaRegen))) or 0,       -- while casting: you are, the whole fight
-        crit = plain(ask(GetSpellCritChance, FE.SCHOOL[class or ""] or 2)) or 0,
-        bonus = plain(ask(GetSpellBonusHealing)) or 0,
-        rows = {},
-    }
+    local d = { mana = plain(ask(UnitPowerMax, "player", 0)) or 0, rows = {} }
+    -- HIDDEN IN A FIGHT, SO REMEMBERED (15 Dec 2026, Arn's screenshot: "+0 healing 0.0% crit ... 0.0 mana a second back
+    -- while casting" - opened in a fight, the three came back secret and read as 0, though his gear gives 76% while
+    -- casting). Crit and +healing: the last plain answer (FE.Keep, out of a fight); the regen pair: Regen.lua's
+    -- (FR.Rates - live, else remembered). `d.stale` = some came from before the fight; `d.blind` = none known at all.
+    local kept = FE.Keep(class)
+    d.crit, d.bonus = kept.crit or 0, kept.bonus or 0
+    d.stale = kept.stale
+    d.blind = kept.crit == nil
+    local FR = NS.FR
+    local base, casting, _, remembered
+    if FR and FR.Rates then base, casting, _, remembered = FR.Rates() end
+    if type(casting) == "number" then
+        d.regen, d.regenBase = casting, base                    -- while casting: you are, the whole fight
+        if remembered then d.stale = true end
+    else
+        d.regen, d.blind = 0, true
+    end
     local FM = NS.FM
     local rip = FE.riptide and FE.Riptide() or nil
     d.rip = rip
@@ -575,6 +602,16 @@ local function row(f, i)
     return r
 end
 
+--- The line under the title: your numbers, and where they came from when a fight hides them.
+function FE.SubLine(d)
+    if d.blind then
+        return "in a fight the game hides crit, +healing and regen - open this once out of combat"
+    end
+    local share = d.regenBase and d.regenBase > 0 and ("  (%d%%)"):format(math.floor(d.regen / d.regenBase * 100 + 0.5)) or ""
+    return ("+%d healing   %.1f%% crit   %s mana   %.1f mana a second back while casting%s%s"):format(
+        d.bonus, d.crit, comma(d.mana), d.regen, share, d.stale and "  - from before the fight" or "")
+end
+
 --- A row's name: a chain says the targets it counts, and the Riptide rotation.
 function FE.Label(r)
     if not r.chain then return r.label end
@@ -619,8 +656,7 @@ function FE.Paint()
     local f = FE.Win()
     local d = FE.Data()
     FE.data = d
-    f.sub:SetText(("+%d healing   %.1f%% crit   %s mana   %.1f mana a second back while casting"):format(
-        d.bonus, d.crit, comma(d.mana), d.regen))
+    f.sub:SetText(FE.SubLine(d))
     local bestHpm, bestHps, partial
     for _, r in ipairs(d.rows) do
         if r.partial then
@@ -716,6 +752,20 @@ end
 function FE.Docked()
     return FE.dockedTo ~= nil and FE.win ~= nil and FE.win:IsShown() and true or false
 end
+
+--- Kept fresh at the moments the client still answers: a fight's end, a login / reload, gear changed (3 events, one
+--- read each - nothing in a fight).
+function FE.Listen()
+    if FE.listener or type(CreateFrame) ~= "function" then return FE.listener end
+    local f = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD", "PLAYER_EQUIPMENT_CHANGED" }) do
+        pcall(f.RegisterEvent, f, e)
+    end
+    f:SetScript("OnEvent", function() FE.Keep() end)
+    FE.listener = f
+    return f
+end
+FE.Listen()
 
 --- `/bish heals`: the readout, selected, ready to copy.
 function FE.Show()
