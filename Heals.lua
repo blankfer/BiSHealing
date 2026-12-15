@@ -143,8 +143,83 @@ end
 --   a fight   the most healing in a fight of N seconds: full speed until dry, then what regen pays for
 FE.GCD = 1.5
 FE.CRIT_HEAL = 0.5                        -- a crit heals 150%: half again
-FE.CHAIN = 1.75                           -- Chain Heal on three targets: 1 + 1/2 + 1/4 (UNVERIFIED on Forever)
 FE.FIGHTS = { 15, 30, 60, 120, 300 }
+
+--[[ CHAIN HEAL, WORKED OUT (15 Dec 2026). The tooltip gives the jump's loss and the targets (FE.Parse); these are only
+  for a tooltip that does not say (Classic's numbers, UNVERIFIED on Forever).
+  HOW MANY IT REALLY HITS: FE.jumps = "all" (the tooltip's targets, every jump lands), 1 / 2 / 3, or "fight" = the deck's
+  own count of your last fight (Radar.lua RD.jmp: how many casts hit 1, 2 and 3 - from the pull until the next one; the
+  JMP switch or the bounce path has to be on for it to count).
+  RIPTIDE (Blizzard's hotfixes, 15 Dec 2026, CONFIRMED https://worldofwarcraft.blizzard.com/en-us/news/24315281: "Riptide's
+  bonus to Chain Heal is increased to 50% (was 25%)", cooldown 8 s (was 12), an initial tick): with FE.riptide on, a
+  Chain Heal row is the ROTATION - Riptide every cooldown on the one you start the chain on, Chain Heals in between,
+  each landing its first target stronger by Riptide's own number (read off Riptide's tooltip, FE.RIPTIDE_BONUS if it
+  does not say). Riptide's mana, its global cooldown and its own heal are in the row. Whether a Chain Heal uses Riptide
+  up is not said anywhere on Forever (UNVERIFIED): its tooltip does not say so, so the row keeps it for every Chain Heal
+  of the cycle. ]]
+FE.JUMP_DROP = 0.5
+FE.JUMP_TARGETS = 3
+FE.RIPTIDE_BONUS = 0.5
+FE.jumps = "all"
+FE.riptide = true          -- Arn, 15 Dec: "assume i am healing the riptide target" (only counts if you know Riptide)
+FE.JUMP_PICKS = { "all", 2, 1, "fight" }
+
+--- How much of a heal a chain lands in all: the first target whole, each jump `drop` less than the one before - for
+--- `n` targets (may be a fraction: an average), the first target `rip` stronger (Riptide).
+function FE.ChainFactor(drop, n, rip)
+    drop = type(drop) == "number" and drop or FE.JUMP_DROP
+    n = math.max(1, type(n) == "number" and n or FE.JUMP_TARGETS)
+    local total, share, k = 0, 1, 0
+    while k < n do
+        local part = math.min(1, n - k)              -- the last of an average lands only that often
+        total = total + share * part
+        share = share * (1 - drop)
+        k = k + 1
+    end
+    return total + (type(rip) == "number" and rip or 0)
+end
+
+--- The last fight's Chain Heals, as the deck counted them: { by = { hit 1, hit 2, hit 3 }, casts, avg } or nil.
+function FE.FightJumps()
+    local RD = NS.RD
+    local j = RD and RD.jmp
+    if type(j) ~= "table" or type(j.casts) ~= "number" or j.casts < 1 or type(j.by) ~= "table" then return nil end
+    return { by = j.by, casts = j.casts, avg = j.hits / j.casts }
+end
+
+--- The heal factor for a chain with `targets` at most, as FE.jumps says: the factor, and the targets it counts (for the label).
+function FE.Chain(h, rip)
+    local most = h.targets or FE.JUMP_TARGETS
+    local pick = FE.jumps
+    if pick == "fight" then
+        local f = FE.FightJumps()
+        if f then
+            -- each cast's own count, not the average's: 2 casts hitting 1 and 3 heal more than two hitting 2
+            local sum = 0
+            for n = 1, 3 do sum = sum + (f.by[n] or 0) * FE.ChainFactor(h.drop, math.min(n, most), rip) end
+            return sum / f.casts, math.min(f.avg, most)
+        end
+        pick = "all"
+    end
+    local n = pick == "all" and most or math.min(tonumber(pick) or most, most)
+    return FE.ChainFactor(h.drop, n, rip), n
+end
+
+--- Riptide, if you know it: { id, cost, heal, cd, bonus } read off the book and its tooltip, else nil.
+function FE.Riptide()
+    local FM = NS.FM
+    local ids = FM and FM.BookIds and FM.BookIds("Riptide") or {}
+    local id = ids[#ids]
+    if not id then return nil end
+    local r = FE.Rank(id)
+    local desc = plain(r.desc)
+    local text = type(desc) == "string" and desc:lower() or ""
+    local bonus = tonumber(text:match("chain heal[^%.]-by (%d+)%%"))
+    local h = FE.Parse(desc)
+    local cd = FM.RiptideCooldown and FM.RiptideCooldown() or 8
+    return { id = id, cost = plain(r.cost) or 0, heal = h and (h.lo + h.hi) / 2 or 0,
+             cd = cd, bonus = bonus and bonus / 100 or FE.RIPTIDE_BONUS }
+end
 
 local function num(s) return tonumber((tostring(s or ""):gsub(",", ""))) end
 
@@ -162,7 +237,20 @@ function FE.Parse(desc)
     local lo, hi = desc:match("for ([%d,]+) to ([%d,]+)")
     if lo then
         if low:find("over [%d,]+ sec") then partial = true end            -- direct, then a HoT
-        return { lo = num(lo), hi = num(hi), chain = desc:find("jump", 1, true) ~= nil, partial = partial and true or nil }
+        local chain = low:find("jump", 1, true) ~= nil
+        local h = { lo = num(lo), hi = num(hi), chain = chain, partial = partial and true or nil }
+        if chain then
+            -- CHAIN HEAL IS WORKED OUT (15 Dec 2026, Arn: "big shaman changes today need more comprehensive
+            -- chainheal"). Forever's words, "If cast on a party member, the heal will only jump to other party
+            -- members", tripped the party test above: it was shown with a `*` and never ranked. Its own numbers
+            -- come off the same tooltip - "Each jump reduces the effectiveness of the heal by 50%. Heals 3 total
+            -- targets." - so a hotfix to either is read, never assumed.
+            h.partial = nil
+            h.drop = (tonumber(low:match("reduces the effectiveness of the heal by (%d+)%%")) or FE.JUMP_DROP * 100) / 100
+            h.targets = tonumber(low:match("heals (%d+) total targets")) or tonumber(low:match("up to (%d+) targets"))
+                or FE.JUMP_TARGETS
+        end
+        return h
     end
     local total, secs = desc:match("([%d,]+) damage over ([%d,]+) sec")
     if not total then total, secs = desc:match("for ([%d,]+) over ([%d,]+) sec") end
@@ -182,6 +270,9 @@ function FE.Data()
         rows = {},
     }
     local FM = NS.FM
+    local rip = FE.riptide and FE.Riptide() or nil
+    d.rip = rip
+    local critX = 1 + d.crit / 100 * FE.CRIT_HEAL
     for _, name in ipairs(FE.HEALS[class or ""] or {}) do
         local ids = FM and FM.BookIds and FM.BookIds(name) or {}
         for i, id in ipairs(ids) do
@@ -189,12 +280,26 @@ function FE.Data()
             local h = FE.Parse(plain(r.desc))
             local cost, cast = plain(r.cost), plain(r.cast)
             if h and type(cost) == "number" and cost > 0 then
-                local avg = (h.lo + h.hi) / 2 * (h.chain and FE.CHAIN or 1) * (1 + d.crit / 100 * FE.CRIT_HEAL)
                 local secs = math.max(FE.GCD, (type(cast) == "number" and cast or 0) / 1000)
+                local factor, hits = 1, nil
+                if h.chain then factor, hits = FE.Chain(h, rip and rip.bonus or nil) end
+                local one = (h.lo + h.hi) / 2 * factor * critX          -- one cast, every target it lands on
                 local row = { name = name, rank = i, label = ("%s %d"):format(name, i), id = id,
-                              heal = avg, cost = cost, cast = secs, hpm = avg / cost, hps = avg / secs,
-                              chain = h.chain, hot = h.hot, partial = h.partial }
-                local burn = cost / secs - d.regen
+                              heal = one, cost = cost, cast = secs, hpm = one / cost, hps = one / secs,
+                              chain = h.chain, hits = hits, most = h.targets, hot = h.hot, partial = h.partial }
+                if h.chain and rip then
+                    -- THE ROTATION: one Riptide and the Chain Heals that fit until it is ready again (a cast that runs
+                    -- past it still counts whole: the cycle is then that much longer)
+                    local n = math.max(1, math.ceil((rip.cd - FE.GCD) / secs - 0.001))
+                    local cycle = FE.GCD + n * secs
+                    local healed = rip.heal + n * one
+                    local spent = rip.cost + n * cost
+                    row.rip, row.perCycle = true, n
+                    row.heal, row.cost = healed / (n + 1), spent / (n + 1)          -- per cast, for the columns
+                    row.hpm, row.hps = healed / spent, healed / cycle
+                    row.burn = spent / cycle
+                end
+                local burn = (row.burn or cost / secs) - d.regen
                 row.dry = burn > 0 and d.mana / burn or nil       -- nil: it never runs you dry
                 d.rows[#d.rows + 1] = row
             end
@@ -290,6 +395,8 @@ end
 FE.COLS = { { "spell", 170, "LEFT" }, { "heal", 62 }, { "mana", 50 }, { "per mana", 70 }, { "per sec", 62 }, { "dry in", 62 } }
 FE.ROW_H = 16
 FE.fight = 60
+FE.LIST_FOOT = 88          -- the list's bottom edge; FE.LIST_FOOT_CHAIN with Chain Heal's row under it
+FE.LIST_FOOT_CHAIN = 114
 
 local function comma(n)
     local s = tostring(math.floor((n or 0) + 0.5))
@@ -349,11 +456,33 @@ function FE.Win()
     -- the ranks, in a scroll (a priest at 60 has forty)
     local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 12, -64)
-    scroll:SetPoint("BOTTOMRIGHT", -30, 88)
+    scroll:SetPoint("BOTTOMRIGHT", -30, FE.LIST_FOOT)
     local list = CreateFrame("Frame", nil, scroll)
     list:SetSize(FE.W - 50, 10)
     scroll:SetScrollChild(list)
-    f.list, f.rows = list, {}
+    f.scroll, f.list, f.rows = scroll, list, {}
+    -- CHAIN HEAL'S ROW (15 Dec 2026): how many it really hits, and the Riptide rotation - shown only when a chain is listed
+    f.chainWord = cell(f, "GameFontNormalSmall")
+    f.chainWord:SetJustifyH("LEFT")
+    f.chainWord:SetPoint("BOTTOMLEFT", 12, 92)
+    f.chainWord:SetText("chain hits")
+    f.chainBtns = {}
+    local x = 80
+    for i, pick in ipairs(FE.JUMP_PICKS) do
+        local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+        local w = pick == "fight" and 80 or 52
+        b:SetSize(w, 20)
+        b:SetPoint("BOTTOMLEFT", x, 88)
+        b.pick = pick
+        b:SetScript("OnClick", function() FE.jumps = pick FE.Paint() end)
+        f.chainBtns[i] = b
+        x = x + w + 4
+    end
+    local rip = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    rip:SetSize(96, 20)
+    rip:SetPoint("BOTTOMLEFT", x + 12, 88)
+    rip:SetScript("OnClick", function() FE.riptide = not FE.riptide FE.Paint() end)
+    f.ripBtn = rip
     -- the fight: how long you spam
     f.fightWord = cell(f, "GameFontNormalSmall")
     f.fightWord:SetJustifyH("LEFT")
@@ -446,6 +575,45 @@ local function row(f, i)
     return r
 end
 
+--- A row's name: a chain says the targets it counts, and the Riptide rotation.
+function FE.Label(r)
+    if not r.chain then return r.label end
+    local n = r.hits and (r.hits % 1 == 0 and ("%d"):format(r.hits) or ("%.1f"):format(r.hits)) or "?"
+    if r.rip then return ("%s (%s, Riptide)"):format(r.label, n) end
+    return ("%s (%s target%s)"):format(r.label, n, r.hits == 1 and "" or "s")
+end
+
+--- The note under a list with a chain in it: how it was worked out.
+function FE.ChainNote(d)
+    local bits = { "Chain Heal: the first target whole, each jump less" }
+    if d.rip then
+        bits[#bits + 1] = ("Riptide every %gs on the first target, +%d%% to it"):format(d.rip.cd, math.floor(d.rip.bonus * 100 + 0.5))
+    end
+    if FE.jumps == "fight" and not FE.FightJumps() then bits[#bits + 1] = "no fight counted yet (JMP switch)" end
+    return table.concat(bits, ".  ") .. "."
+end
+
+--- Chain Heal's row: shown with a chain listed; the list shortens to make room.
+function FE.PaintChainRow(f, d, chain)
+    local on = chain ~= nil
+    f.scroll:ClearAllPoints()
+    f.scroll:SetPoint("TOPLEFT", 12, -64)
+    f.scroll:SetPoint("BOTTOMRIGHT", -30, on and FE.LIST_FOOT_CHAIN or FE.LIST_FOOT)
+    f.chainWord:SetShown(on)
+    local fight = FE.FightJumps()
+    for _, b in ipairs(f.chainBtns) do
+        b:SetShown(on)
+        local word = b.pick == "all" and tostring(chain and chain.most or FE.JUMP_TARGETS)
+            or b.pick == "fight" and (fight and ("fight %.1f"):format(fight.avg) or "last fight")
+            or tostring(b.pick)
+        b:SetText(word)
+        if b.LockHighlight then if b.pick == FE.jumps then b:LockHighlight() else b:UnlockHighlight() end end
+    end
+    local ripKnown = on and (d.rip or not FE.riptide and FE.Riptide()) and true or false
+    f.ripBtn:SetShown(ripKnown)
+    f.ripBtn:SetText(FE.riptide and "Riptide: on" or "Riptide: off")
+end
+
 --- Paint the window from what the client says now, for a fight of FE.fight seconds.
 function FE.Paint()
     local f = FE.Win()
@@ -462,13 +630,17 @@ function FE.Paint()
             if not bestHps or r.hps > bestHps.hps then bestHps = r end
         end
     end
+    local chain
+    for _, r in ipairs(d.rows) do if r.chain then chain = r break end end
     f.note:SetText(partial and "* group heals and heal-then-HoT spells: shown, not worked out yet - not ranked."
+        or chain and FE.ChainNote(d)
         or "Your gear, +healing and talents are already in these numbers.")
+    FE.PaintChainRow(f, d, chain)
     local best = FE.Best(d, FE.fight)
     for i, r in ipairs(d.rows) do
         local w = row(f, i)
         local c = w.cells
-        c[1]:SetText(r.label .. (r.chain and " (3 targets)" or "") .. (r.partial and " *" or ""))
+        c[1]:SetText(FE.Label(r) .. (r.partial and " *" or ""))
         c[2]:SetText(comma(r.heal))
         c[3]:SetText(comma(r.cost))
         c[4]:SetText(("%.2f"):format(r.hpm))

@@ -538,6 +538,11 @@ local function newFrame(kind, name, parent)
     -- would read it as "nothing typed", and the suite would call that a pass while the player's
     -- 567458 sat in the box in front of them. The client's own box answers "" when it is empty,
     -- never nil, and takes digits only once SetNumeric is on - so this one does the same.
+    -- A BUTTON SAYS ITS WORD BACK (15 Dec 2026): the client's Button has SetText / GetText (nil when never set)
+    if kind == "Button" then
+        function f:SetText(t) self.__text = t ~= nil and tostring(t) or nil end
+        function f:GetText() return self.__text end
+    end
     if kind == "EditBox" then
         f.__text = ""
         function f:SetText(t)
@@ -10779,6 +10784,94 @@ do
     C_Spell.GetSpellDescription = function() return secret() end
     ok(#FE.Data().rows == 0, "secret tooltips: nothing to show, no error")
     w:Hide()
+    do  -- CHAIN HEAL, WORKED OUT (15 Dec 2026, Arn: "big shaman changes today need more comprehensive chainheal" ...
+        -- "assume i am healing the riptide target"). Forever's own words, from Arn's level-40 tooltip (16 Nov):
+        local CH = "Heals the friendly target for %d to %d, then jumps to heal additional nearby targets. If cast on a party "
+            .. "member, the heal will only jump to other party members. Each jump reduces the effectiveness of the heal by "
+            .. "50%%. Heals 3 total targets."
+        local p = FE.Parse(CH:format(320, 368))
+        ok(p and p.chain and not p.partial and p.drop == 0.5 and p.targets == 3,
+           "Chain Heal is read whole off its tooltip, never a `*` group heal (the 'party member' words tripped it)")
+        local p4 = FE.Parse("Heals the friendly target for 100 to 120, then jumps. Each jump reduces the effectiveness of the heal by 40%. Heals 4 total targets.")
+        ok(p4.drop == 0.4 and p4.targets == 4, "a hotfix to the jump or the targets is read, never assumed")
+        ok(math.abs(FE.ChainFactor(0.5, 3) - 1.75) < 1e-9 and FE.ChainFactor(0.5, 1) == 1, "three targets 1 + 1/2 + 1/4; one = 1")
+        ok(math.abs(FE.ChainFactor(0.5, 3, 0.5) - 2.25) < 1e-9, "Riptide: +50% on the first target only")
+        ok(math.abs(FE.ChainFactor(0.5, 2.5) - 1.625) < 1e-9, "an average: the last jump counted that often")
+        ok(math.abs(FE.ChainFactor(0.4, 4) - (1 + 0.6 + 0.36 + 0.216)) < 1e-9, "a 40% jump over four")
+        -- a shaman's book: Chain Heal 1-3 and Riptide
+        local CHR = { [1064] = { 260, 2500, 320, 368 }, [10622] = { 315, 2500, 405, 465 }, [10623] = { 405, 2500, 551, 629 } }
+        local book = { ["Chain Heal"] = { 1064, 10622, 10623 }, ["Riptide"] = { 408521 } }
+        local keepIds, keepCd, keepCost, keepInfo, keepDesc = NS.FM.BookIds, NS.FM.RiptideCooldown,
+            C_Spell.GetSpellPowerCost, C_Spell.GetSpellInfo, C_Spell.GetSpellDescription
+        local keepJumps, keepRip, keepJmp = FE.jumps, FE.riptide, NS.RD and NS.RD.jmp
+        local keepClass = _G.UnitClass
+        _G.UnitClass = function() return "Shaman", "SHAMAN" end
+        NS.FM.BookIds = function(name) return book[name] or {} end
+        NS.FM.RiptideCooldown = function() return 8 end
+        C_Spell.GetSpellPowerCost = function(id) return { { type = 0, name = "MANA", cost = id == 408521 and 150 or CHR[id][1] } } end
+        C_Spell.GetSpellInfo = function(id) return { name = "x", castTime = id == 408521 and 0 or CHR[id][2] } end
+        C_Spell.GetSpellDescription = function(id)
+            if id == 408521 then
+                return "Heals a friendly target for 445 over 15 sec, and increases the effectiveness of your Chain Heal casts directly on that target by 50%."
+            end
+            return CH:format(CHR[id][3], CHR[id][4])
+        end
+        local critX = 1 + 0.04643 * 0.5
+        local function ch1(dd) for _, r in ipairs(dd.rows) do if r.label == "Chain Heal 1" then return r end end end
+        FE.riptide, FE.jumps = false, "all"
+        local dd = FE.Data()
+        local r1 = ch1(dd)
+        ok(#dd.rows == 3 and math.abs(r1.heal - 344 * 1.75 * critX) < 0.01, "every jump counted: 344 x 1.75, with crit", r1 and r1.heal)
+        ok(not r1.partial and FE.Best(dd, 60)[1] ~= nil, "Chain Heal is ranked now")
+        FE.riptide = true
+        dd = FE.Data()
+        r1 = ch1(dd)
+        local one = 344 * 2.25 * critX
+        local n = math.ceil((8 - 1.5) / 2.5)                      -- 3 Chain Heals fit Riptide's 8 s
+        ok(r1.rip and r1.perCycle == n, "with Riptide: the rotation, 3 Chain Heals between Riptides", r1.perCycle)
+        ok(math.abs(r1.hpm - (445 + n * one) / (150 + n * 260)) < 1e-9,
+           "per mana: Riptide's own heal and mana in, each Chain Heal's first target +50%", r1.hpm)
+        ok(math.abs(r1.hps - (445 + n * one) / (1.5 + n * 2.5)) < 1e-9, "per second: Riptide's global cooldown in the cycle")
+        ok(math.abs(r1.dry - 1375 / ((150 + n * 260) / (1.5 + n * 2.5) - 8.3385)) < 0.01, "dry in: the rotation's mana a second")
+        FE.jumps = 1
+        r1 = ch1(FE.Data())
+        ok(r1.hits == 1 and math.abs(r1.hpm - (445 + n * 344 * 1.5 * critX) / (150 + n * 260)) < 1e-9, "hits 1: no jumps, Riptide still")
+        FE.riptide = false
+        NS.RD.jmp = { casts = 2, hits = 4, crits = 0, by = { 1, 0, 1 } }
+        FE.jumps = "fight"
+        r1 = ch1(FE.Data())
+        ok(math.abs(r1.heal - 344 * (1 + 1.75) / 2 * critX) < 0.01 and r1.hits == 2,
+           "the last fight: each cast's own count (one hit 1, one hit 3), not the average's", r1.heal)
+        -- the window
+        FE.riptide, FE.jumps = true, "all"
+        NS.DO.efficiency()
+        local cw = FE.win
+        local labelOk = false
+        for i = 1, 3 do if cw.rows[i].cells[1]:GetText() == "Chain Heal 1 (3, Riptide)" then labelOk = true end end
+        ok(labelOk, "the row says what it counts: 3 targets, the Riptide rotation")
+        ok(cw.chainBtns[1]:IsShown() and cw.chainBtns[1]:GetText() == "3" and cw.ripBtn:IsShown() and cw.ripBtn:GetText() == "Riptide: on",
+           "Chain Heal's row: the targets and Riptide", cw.chainBtns[1]:GetText())
+        ok(cw.chainBtns[4]:GetText() == "fight 2.0", "the last fight's average on its button", cw.chainBtns[4]:GetText())
+        ok(cw.note:GetText():find("Riptide every 8s", 1, true), "the note says how", cw.note:GetText())
+        cw.chainBtns[3]:Click()
+        ok(FE.jumps == 1 and cw.rows[1].cells[1]:GetText():find("(1, Riptide)", 1, true), "a click: hits 1", cw.rows[1].cells[1]:GetText())
+        cw.ripBtn:Click()
+        ok(FE.riptide == false and cw.ripBtn:GetText() == "Riptide: off" and cw.ripBtn:IsShown(), "Riptide off, its switch stays to turn it back")
+        book["Riptide"] = nil
+        FE.riptide = true
+        FE.Paint()
+        ok(not cw.ripBtn:IsShown() and cw.rows[1].cells[1]:GetText() == "Chain Heal 1 (1 target)", "no Riptide in the book: no switch, plain chain",
+           cw.rows[1].cells[1]:GetText())
+        book["Chain Heal"] = nil
+        FE.Paint()
+        ok(not cw.chainBtns[1]:IsShown() and not cw.ripBtn:IsShown(), "no chain listed: no chain row")
+        _G.UnitClass = keepClass
+        cw:Hide()
+        NS.FM.BookIds, NS.FM.RiptideCooldown = keepIds, keepCd
+        C_Spell.GetSpellPowerCost, C_Spell.GetSpellInfo, C_Spell.GetSpellDescription = keepCost, keepInfo, keepDesc
+        FE.jumps, FE.riptide = keepJumps, keepRip
+        if NS.RD then NS.RD.jmp = keepJmp end
+    end
     _G.UnitPowerMax, _G.GetManaRegen, _G.GetSpellCritChance = keepPow, keepRegen, keepCrit
     NS.FM.BookIds = keep.ids
     C_Spell.GetSpellPowerCost, C_Spell.GetSpellInfo, C_Spell.GetSpellDescription = keep.cost, keep.info, keep.desc
