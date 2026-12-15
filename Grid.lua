@@ -2100,7 +2100,9 @@ function FG.StatusWord(unit)
         if ok and NS.Plain(dead) == true then
             -- SOMEBODY IS ALREADY RESSING THEM (10 Oct 2026, Rez.lua): say who, so a second healer
             -- does not walk up and cast the same res
-            local by = NS.FZ and NS.FZ.ClaimOn and NS.FZ.ClaimOn(unit)
+            -- (14 Dec: any res coming or landed too, with the caster's name when it can be learned - FN.ResBy)
+            local by = NS.FN and NS.FN.ResBy and NS.FN.ResBy(unit)
+            if by == true then return "rez" end
             if by then return "rez: " .. by end
             return "DEAD"
         end
