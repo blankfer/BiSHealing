@@ -76,3 +76,14 @@ Main sources:
 - The shield runs dry after 3 globes and needs a recast (no mana cost, but a 1.5 s GCD).
 - Revelation feeds Water Shield, but only after a non-crit. Insight's Spirit works through Mindfulness (up to 50% regen while casting).
 - No source gives proc rates for either enchant, so no number-backed verdict is possible yet.
+
+## Measured in our own raid logs (15 Dec 2026, `Logs/WoWCombatLog-*.txt`, 12 + 13 Dec raids)
+- Water Shield orb = 2% of max mana: 128 at 6,405 max (12 Dec), 145 at 7,275 (13 Dec). CONFIRMED (log).
+- Water Shield costs 0 mana to cast (powerCost 0 on every SPELL_CAST_SUCCESS of 408510). CONFIRMED (log).
+- "Only one globe every few seconds": the shortest gap between two orbs was 3.5 s (12 Dec) and 3.8 s (13 Dec). BETA (measured, not stated).
+- On bosses the shield sat EMPTY 43% (12 Dec) / 40% (13 Dec) of the time; 104 / 59 heal crits landed while it was empty.
+  Orbs on bosses: 216 / 326 mana a boss minute.
+- Insight (aura 1299796): 5.6-5.9% a cast, 10 s, up 18-19% of boss time (both nights).
+- Revelation (1323418), measured on another raider (not Arn, who has not worn it): 11.2% a non-crit cast at 28% crit;
+  74% of the buffs ended on a crit.
+- Arn's casting regen in the mana window's line: 0.0 mana a second while casting.
