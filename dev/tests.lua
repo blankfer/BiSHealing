@@ -1322,6 +1322,8 @@ local ALLOWED_GLOBALS = {
     -- the client's own table; the mock has none before load, so Core's `if not SlashCmdList` makes
     -- it here (the source check "no file writes a Blizzard global outright" guards the client side)
     SlashCmdList = true,
+    -- the res key's line in the game's Key Bindings, under BiS>Keybinds (ResList.lua + Bindings.xml, 14 Dec 2026)
+    BINDING_HEADER_BISHEALING = true, ["BINDING_NAME_CLICK BiSHealingResNext:LeftButton"] = true,
 }
 do
     local leaked = {}
@@ -10195,6 +10197,177 @@ do
     d.selfBuffs, BOOK[77], _G.C_Spell.IsSpellPassive = keep.list, keep.book, keep.passive
     FS.passiveById = {}
     FS.Forget()
+    bookSaid()
+end
+
+print("the res after a wipe: who is on whom, the list, the key (14 Dec 2026)")
+do
+    -- Arn: "it keeps ressing people that are already being rezzed and it stops at people that are out of range" ...
+    -- "the most important thing is that it shows that someone is already being ressed by someone" ... "hold down the
+    -- button or a keybind and it smartly goes down the list"
+    local FN, FZ, RL, RD = NS.FN, NS.FZ, NS.RL, NS.RD
+    local keep = { units = STATE.units, dead = STATE.dead, roles = STATE.roles, classes = STATE.classes, name = _G.UnitName,
+                   b28 = BOOK[28], range = _G.C_Spell.IsSpellInRange, ci = _G.UnitCastingInfo, isu = _G.UnitIsUnit,
+                   gsn = _G.C_Spell.GetSpellName, t = _G.GetTime }
+    local clock = 1000
+    _G.GetTime = function() return clock end
+    STATE.units = { player = true, party1 = true, party2 = true, party3 = true, party4 = true }
+    STATE.classes = { party1 = "WARRIOR", party2 = "MAGE", party3 = "PRIEST", party4 = "HUNTER" }
+    STATE.dead, STATE.ghost, STATE.resComing, STATE.roles = {}, {}, {}, {}
+    _G.UnitName = function(u) return "P" .. tostring(u) end
+    BOOK[28] = { name = "Ancestral Spirit", rank = "" }
+    bookSaid()
+    local far = {}
+    _G.C_Spell.IsSpellInRange = function(_, u) return not far[u] end
+    local casting, targets = {}, {}
+    _G.UnitCastingInfo = function(u) return casting[u] end
+    _G.UnitIsUnit = function(a, b) return targets[a] == b end
+    _G.C_Spell.GetSpellName = function(id) return id == 2008 and "Ancestral Spirit" or "Healing Wave" end
+    FN.resComing, FN.resPending, FN.resLOS, FN.lastPend, FN.myFailAt = {}, {}, {}, nil, nil
+    for k in pairs(FZ.claims) do FZ.claims[k] = nil end
+
+    STATE.dead.party1, STATE.dead.party2, STATE.dead.party3, STATE.dead.party4 = true, true, true, true
+    -- THE ORDER: who can res, then the other mana users, no mana last
+    local list = FN.ResList()
+    local order = {}
+    for i, e in ipairs(list) do order[i] = e.unit end
+    ok(table.concat(order, " ") == "party3 party2 party4 party1",
+       "the list: the priest (can res), the mage, the hunter, the warrior last (no mana)", table.concat(order, " "))
+    ok(list[1].next and FN.ResTarget() == "party3", "the priest is NEXT")
+
+    -- OUT OF RANGE: the pick goes past them, and comes back when nobody else is in reach
+    far.party3 = true
+    ok(FN.ResTarget() == "party2", "the priest too far: the mage next, not stuck on the priest", FN.ResTarget())
+    local e3 = FN.ResList()[1]
+    ok(e3.unit == "party3" and e3.far and RL.Word(e3) == "RANGE", "the priest's row stays first and says RANGE")
+    far.party2, far.party4, far.party1 = true, true, true
+    ok(FN.ResTarget() == "party3", "everyone too far: the best one after all (the word says why)")
+    far = {}
+
+    -- A RES BEING CAST: whose - their target is the corpse
+    STATE.dead.party1 = nil                                     -- (the warrior is up for this, and casting: the mock does not mind)
+    casting.party1 = "Ancestral Spirit"
+    targets.party1target = "party3"
+    STATE.resComing.party3 = true
+    FN.resComing.Pparty4 = true                                 -- (another corpse has a res coming too: no lone-caster guess)
+    FN.HeardIncoming("party3")
+    FN.resComing.Pparty4 = nil
+    local by, how = FN.ResBy("party3")
+    ok(by == "Pparty1" and how == "coming", "a res coming to the priest: by whom (the caster's target)", tostring(by))
+    ok(FN.ResTarget() == "party2", "and the pick goes past the priest")
+    local w = RL.Word(FN.ResList()[1])
+    ok(w == "REZ: Pparty1", "the row says REZ: and the caster's name (Arn: \"so i know its working\")", w)
+    targets.party1target = nil
+    ok(FN.ResCaster("party3", true) == "Pparty1", "no target to go by: the only caster, when only one corpse has a res coming")
+    ok(FN.ResCaster("party3", false) == true, "two corpses with a res coming: no guess, just someone")
+    targets.party1target = "party3"
+    -- IT LANDS: the game says nothing more, they lie there to accept - still skipped, still named
+    STATE.resComing.party3 = nil
+    casting.party1 = nil
+    STATE.dead.party1 = true
+    FN.HeardIncoming("party3")
+    by, how = FN.ResBy("party3")
+    ok(by == "Pparty1" and how == "pending", "landed, not accepted yet: REZ'D by the same healer", tostring(by) .. " " .. tostring(how))
+    ok(FN.ResTarget() == "party2", "the old bug: the landed priest is NOT picked again")
+    ok(RL.Word(FN.ResList()[1]) == "REZ'D: Pparty1", "the row says REZ'D:")
+    clock = clock + FN.RES_PENDING + 1
+    ok(FN.ResBy("party3") == nil and FN.ResTarget() == "party3", "a minute on and still dead (declined): back in the list")
+    -- they stood up: the wait is forgotten at once
+    STATE.resComing.party3 = true FN.HeardIncoming("party3")
+    STATE.resComing.party3 = nil FN.HeardIncoming("party3")
+    ok(FN.resPending.Pparty3, "landed again")
+    STATE.dead.party3 = nil
+    FN.ResList()
+    ok(FN.resPending.Pparty3 == nil, "they stood up: nothing waits on them")
+    STATE.dead.party3 = true
+
+    -- YOUR OWN RES CUT SHORT (moved): not a landing
+    STATE.resComing.party2 = true FN.HeardIncoming("party2")
+    STATE.resComing.party2 = nil FN.HeardIncoming("party2")
+    ok(FN.resPending.Pparty2, "your res ended")
+    ok(FN.HeardMyFail(2008) and FN.resPending.Pparty2 == nil, "then the game says it was interrupted: the mage is not waiting")
+    ok(not FN.HeardMyFail(331), "another spell failing changes nothing")
+    clock = clock + 5
+    FN.myFailAt = clock
+    STATE.resComing.party2 = true FN.HeardIncoming("party2")
+    STATE.resComing.party2 = nil FN.HeardIncoming("party2")
+    ok(FN.resPending.Pparty2 == nil, "the interrupt heard first: the ending is not a landing either")
+    FN.myFailAt = nil
+    clock = clock + 5
+
+    -- A BiS HEALER'S CLAIM names them, and RFREE lets a waiting corpse go
+    FZ.claims.Pparty4 = { by = "Arn", at = clock }
+    by, how = FN.ResBy("party4")
+    ok(by == "Arn" and how == "claim", "a BiS healer's claim: their name", tostring(by))
+    FZ.claims.Pparty4 = nil
+    FN.resPending.Pparty4 = { till = clock + 30, by = "Arn" }
+    FZ.OnMessage(FZ.PREFIX, FZ.PROTO .. "|RFREE|Pparty4", "RAID", "Arn")
+    ok(FN.resPending.Pparty4 == nil, "Arn says his res is off (RFREE): the hunter is not waiting")
+
+    -- SOMEONE UNKNOWN: still says it is being ressed
+    STATE.resComing.party4 = true
+    FN.HeardIncoming("party4")
+    ok(FN.ResBy("party4") == true, "a res coming and no caster found: someone is on it")
+    local e4
+    for _, e in ipairs(FN.ResList()) do if e.unit == "party4" then e4 = e end end
+    ok(e4 and RL.Word(e4) == "REZ", "the row says REZ with no name", e4 and RL.Word(e4))
+    STATE.resComing.party4 = nil
+    FN.resComing.Pparty4 = nil
+
+    -- LINE OF SIGHT: a failed res moves the pick on
+    ok(FN.ResTarget() == "party3", "the priest first again", FN.ResTarget())
+    FN.NoteLOS("party3")
+    ok(FN.ResTarget() == "party2", "the priest failed on LOS: the mage next")
+    clock = clock + FN.RES_LOS + 1
+    ok(FN.ResTarget() == "party3", "a while later the priest is tried again")
+
+    -- THE KEY: the pick is made AT THE PRESS - press, press, press walks the list
+    local key = _G.BiSHealingResNext
+    ok(key and RL.key == key, "the hidden res key exists by name (for the binding)")
+    ok(_G["BINDING_NAME_" .. RL.BINDING] == "Res the next one", "named in the game's Key Bindings")
+    local f = assert(io.open("Bindings.xml"))
+    local xml = f:read("*a") f:close()
+    ok(xml:find(RL.BINDING, 1, true) and xml:find("BiS&gt;Keybinds", 1, true), "Bindings.xml puts it under BiS>Keybinds")
+    key:GetScript("PreClick")(key)
+    ok(key:GetAttribute("unit") == "party3" and key:GetAttribute("*spell1") == "Ancestral Spirit", "press 1: the priest",
+       key:GetAttribute("unit"))
+    STATE.resComing.party3 = true FN.HeardIncoming("party3")    -- your res on the priest is under way
+    key:GetScript("PreClick")(key)
+    ok(key:GetAttribute("unit") == "party2", "press 2 (held, mid-cast): already the mage - no wait for a tick",
+       key:GetAttribute("unit"))
+    STATE.resComing.party3 = nil FN.HeardIncoming("party3")     -- it landed
+    key:GetScript("PreClick")(key)
+    ok(key:GetAttribute("unit") == "party2", "after it lands: still the mage, never the priest again")
+    for _, u in ipairs({ "party2", "party4", "party1" }) do
+        STATE.resComing[u] = true FN.HeardIncoming(u) STATE.resComing[u] = nil FN.HeardIncoming(u)
+    end
+    key:GetScript("PreClick")(key)
+    ok(key:GetAttribute("unit") == nil and key:GetAttribute("*type1") == nil, "everyone ressed: a press does nothing")
+    FN.resPending = {}
+    key:SetAttribute("unit", "x")
+    STATE.inCombat = true
+    key:GetScript("PreClick")(key)
+    ok(key:GetAttribute("unit") == "x", "in a fight the press writes nothing (it may not)")
+    STATE.inCombat = false
+
+    -- THE SWITCH sits under the res icon's
+    local at, rez
+    for i, s in ipairs(RD.SW) do if s.key == "reslist" then at = i end if s.key == "rez" then rez = i end end
+    ok(at and rez and at == rez + 1, "the \"Res list on Shift\" switch sits right after \"Res icon\"")
+
+    -- LEAN: the list over a 40-raid with ten dead
+    local Cost = dofile("../_bisdev/dev/cost.lua")
+    FN.resPending, FN.resComing = {}, {}
+    for i = 1, 40 do STATE.units["raid" .. i] = true STATE.dead["raid" .. i] = (i % 4 == 0) end
+    local n, cby = Cost.Count(function() FN.ResList() end)
+    print(("   cost: the res list over a 40-raid roster = %d calls (%s)"):format(n, Cost.Top(cby, 3)))
+    ok(n <= 40 * 12, "the res list stays a few calls a person: " .. n, Cost.Top(cby, 4))
+
+    STATE.units, STATE.dead, STATE.roles, STATE.classes = keep.units, keep.dead, keep.roles, keep.classes
+    STATE.ghost, STATE.resComing = nil, nil
+    _G.UnitName, BOOK[28], _G.C_Spell.IsSpellInRange = keep.name, keep.b28, keep.range
+    _G.UnitCastingInfo, _G.UnitIsUnit, _G.C_Spell.GetSpellName, _G.GetTime = keep.ci, keep.isu, keep.gsn, keep.t
+    FN.resComing, FN.resPending, FN.resLOS = {}, {}, {}
     bookSaid()
 end
 

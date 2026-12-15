@@ -49,7 +49,10 @@ function FZ.OnMessage(prefix, msg, channel, sender)
         return true
     elseif cmd == "RFREE" or cmd == "RDONE" then
         local c = FZ.claims[dead]
-        if c and c.by == who then FZ.claims[dead] = nil return true end
+        if c and c.by == who then FZ.claims[dead] = nil end
+        -- a res they said is off: that corpse is not lying there waiting to accept (14 Dec, Now.lua FN.resPending)
+        if cmd == "RFREE" and NS.FN and NS.FN.Unpend then NS.FN.Unpend(dead) end
+        if c and c.by == who then return true end
     end
     return false
 end

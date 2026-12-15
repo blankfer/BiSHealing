@@ -72,6 +72,8 @@ PadHeal.lua
 CallPeek.lua
 ClassRow.lua
 DeadMark.lua
+# the res list on Shift over RES, and the res key (14 Dec 2026)
+ResList.lua
 # the game's own boss warning names someone: their deck box lights up (switch "Boss warnings")
 BossWarn.lua
 Mvp.lua

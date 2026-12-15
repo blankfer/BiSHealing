@@ -8702,7 +8702,11 @@ function RD.HeardError(msg)
     local word = RD.ClickWords()[msg]
     -- the res under the mouse (RD.ArmRes): LOS stays a while; RANGE it already says by itself
     if word and RD.overRes and RD.res and RD.res.unit then
-        if word == "LOS" then RD.res.losUntil = ((GetTime and GetTime()) or 0) + RD.RES_LOS end
+        if word == "LOS" then
+            RD.res.losUntil = ((GetTime and GetTime()) or 0) + RD.RES_LOS
+            -- (14 Dec) and the pick goes past them to someone it can reach (Now.lua FN.NoteLOS)
+            if NS.FN and NS.FN.NoteLOS then NS.FN.NoteLOS(RD.res.unit) RD.resDirty = true end
+        end
         RD.PaintResWord()
         return word
     end
