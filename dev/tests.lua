@@ -10167,6 +10167,39 @@ do
     FN.Layout()
 end
 
+print("a passive is not a self buff (14 Dec 2026)")
+do
+    -- Arn's screenshot: the deck offered Omen of Clarity as "Click to cast it" - on Forever it is a passive (16864)
+    local FS, d = NS.FS, NS.DB()
+    local keep = { list = d.selfBuffs, book = BOOK[77], passive = _G.C_Spell.IsSpellPassive }
+    BOOK[77] = { name = "Omen of Clarity", rank = "" }
+    bookSaid()
+    d.selfBuffs = { "Omen of Clarity" }
+    FS.passiveById = {}
+    _G.C_Spell.IsSpellPassive = function(id) return false end
+    ok(FS.Knows("Omen of Clarity") and FS.Target() == "Omen of Clarity", "a castable Omen (the old client's): watched")
+    FS.passiveById = {}
+    local asked = 0
+    _G.C_Spell.IsSpellPassive = function(id) asked = asked + 1 return id == 1077 end
+    ok(not FS.Knows("Omen of Clarity"), "Forever's passive Omen: not a buff to keep up")
+    ok(FS.Target() == nil, "so no deck button and no badge for it")
+    FS.Forget()
+    local missing = FS.Check()
+    ok(missing == nil or #missing == 0, "and no \"no Omen of Clarity\" word")
+    local n = asked
+    FS.Knows("Omen of Clarity")
+    ok(asked == n, "the answer is kept per spell id: asked once")
+    _G.C_Spell.IsSpellPassive = nil
+    FS.passiveById = {}
+    ok(FS.Knows("Omen of Clarity"), "a client with no such question: the book decides, as before")
+    _G.C_Spell.IsSpellPassive = function() return secret() end
+    ok(FS.Knows("Omen of Clarity") and next(FS.passiveById) == nil, "a hidden answer: not passive, and asked again next time")
+    d.selfBuffs, BOOK[77], _G.C_Spell.IsSpellPassive = keep.list, keep.book, keep.passive
+    FS.passiveById = {}
+    FS.Forget()
+    bookSaid()
+end
+
 print("the res after a wipe: who is on whom, the list, the key (14 Dec 2026)")
 do
     -- Arn: "it keeps ressing people that are already being rezzed and it stops at people that are out of range" ...
