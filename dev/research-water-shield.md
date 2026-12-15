@@ -87,3 +87,8 @@ Main sources:
 - Revelation (1323418), measured on another raider (not Arn, who has not worn it): 11.2% a non-crit cast at 28% crit;
   74% of the buffs ended on a crit.
 - Arn's casting regen in the mana window's line: 0.0 mana a second while casting.
+- Insight DOUBLES Spirit, gear included: Arn's character sheet read Spirit 146, then 292 with Insight up (15 Dec 2026,
+  level 60). CONFIRMED (in game). His sheet: Spirit 146 = 122 mana per 5 s not casting; 73% of regen continues while
+  casting (Mindfulness 3/3 50%, Polished Driftwood Icon 8%, Green Dragon Mail 3/3 15%) -> Insight up = about +18 mana/s
+  while casting, up ~19% of boss time = ~200 mana a boss minute. The log measurement above (+4 / +11 mana/s from mana
+  between casts) undercounts: trust the sheet.
