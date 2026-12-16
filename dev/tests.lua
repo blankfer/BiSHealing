@@ -20204,21 +20204,45 @@ do
             FS.Target = function() return nil end
             RD.ConsoleLayout()
             ok(not b:IsShown() and RD.ShieldBandH() == 0, "no watched buff you know: no band, no room")
-            -- THE SOUND ROW in the DECK tab: click = hear it, right-click = the options' drawer
+            -- THE SOUND ROW in the DECK tab (Arn, 15 Dec: "make a pop out with some already selected and a box to type if
+            -- they know the number"): a click opens the pop-out beside it
             local panel = RD.BuildSwitches and (RD.swPanel or RD.BuildSwitches())
             local row = panel and panel.soundRow
-            ok(row and row.text:GetText() == "Sound: " .. tostring(FS.File()), "the sound row: the sound id", row and row.text:GetText())
-            local heard, drawer = 0, nil
-            FS.Play = function() heard = heard + 1 return true end
-            local CFG = NS.CFG
-            local keepOpen, keepDrawer = CFG.Open, CFG.Drawer
-            CFG.Open, CFG.Drawer = function() end, function(v) drawer = v end
-            if row then
-                row.__scripts.OnClick(row, "LeftButton")
-                row.__scripts.OnClick(row, "RightButton")
+            db.buffSound = nil
+            RD.PaintSwitches()
+            ok(row and row.text:GetText() == "Sound: Countdown tick  >", "the sound row names today's sound", row and row.text:GetText())
+            local heard = {}
+            FS.Play = function(id) heard[#heard + 1] = id or FS.File() return true end
+            if row then row.__scripts.OnClick(row, "LeftButton") end
+            local pick = SA.pick
+            ok(pick and pick:IsShown() and #pick.rows == #SA.SOUNDS and #SA.SOUNDS >= 6, "a click: the pop-out, the game's sounds listed")
+            local p1, rel = pick:GetPoint(1)
+            ok(p1 == "TOPLEFT" and rel == row and pick:GetParent() == panel, "beside the row, and goes with the window")
+            ok(pick.rows[1].dot:IsShown() and not pick.rows[2].dot:IsShown(), "today's one marked")
+            local ids = {}
+            for _, s2 in ipairs(SA.SOUNDS) do
+                ok(type(s2.id) == "number" and s2.id > 100000 and not ids[s2.id], "a file id, once: " .. s2.name)
+                ids[s2.id] = true
             end
-            ok(heard == 1 and drawer == true, "click hears it, right-click opens the sound id drawer")
-            CFG.Open, CFG.Drawer = keepOpen, keepDrawer
+            -- pick one: kept in the same field /bish buffsound writes, registered, played, marked, the row says it
+            sounds = 0
+            db.buffQuiet = true
+            pick.rows[2].__scripts.OnClick(pick.rows[2])
+            ok(db.buffSound == SA.SOUNDS[2].id and db.buffQuiet == false and sounds == 1 and heard[#heard] == SA.SOUNDS[2].id,
+               "a click on one: kept, the sound back on, registered with the client, played")
+            ok(pick.rows[2].dot:IsShown() and not pick.rows[1].dot:IsShown(), "and marked")
+            ok(row.text:GetText() == "Sound: " .. SA.SOUNDS[2].name .. "  >", "the row says it", row.text:GetText())
+            -- the box: any number
+            pick.box:SetText("569200")
+            pick.ok.__scripts.OnClick(pick.ok)
+            ok(db.buffSound == 569200 and heard[#heard] == 569200 and pick.box:GetText() == "", "a typed number: kept and played, the box cleared")
+            ok(row.text:GetText() == "Sound: 569200  >", "an id not on the list: the row shows the number")
+            pick.box:SetText("")
+            pick.box.__scripts.OnEnterPressed(pick.box)
+            ok(db.buffSound == 569200 and pick.say:GetText() ~= "", "nothing typed: nothing changed, a hint")
+            row.__scripts.OnClick(row, "LeftButton")
+            ok(not pick:IsShown(), "a second click puts it away")
+            db.buffSound = nil
             local inFlow = false
             for _, fl in ipairs(panel and panel.flow or {}) do if fl.el == row then inFlow = true end end
             ok(inFlow, "the row flows with the panel's columns")
