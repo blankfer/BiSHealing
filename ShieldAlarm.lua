@@ -16,8 +16,8 @@
   THE REMINDERS GROUP in BiS>Deck's DECK tab: "Watch my buff" and "Sound when it drops" are the options window's own
   two settings (selfBuffs.none / buffQuiet - one truth, RD.Sw / RD.SetSw wrapped, like Cues.lua's), kept out of the
   presets (`layout`, so BARE / LEAN / FULL never turn a reminder off); "Shield alarm" (`shieldalarm`, off until ticked,
-  `layout` too); a sound row under them: click = hear
-  it, right-click = the options' sound id drawer. ]]
+  `layout` too); a sound row under them: a click opens
+  the sound pop-out (the game's own sounds + a box for any id). ]]
 local ADDON, NS = ...
 NS = NS or {}
 local RD, FS = NS.RD, NS.FS
@@ -79,15 +79,49 @@ RD.SetSw = function(key, on)
     return setSw(key, on)
 end
 
---- The sound row under "Sound when it drops": click = hear it, right-click = the options' drawer to type another.
-function SA.Word() return ("Sound: %s"):format(tostring(FS.File and FS.File() or "?")) end
-RD.SW_AFTER = RD.SW_AFTER or {}
-RD.SW_AFTER.buffsound = function(p, y, font)
+--- THE SOUND PICKER (Arn, 15 Dec: "I want to be able to change the sounds from here, make a pop out with some already
+--- selected and a box to type if they know the number"). The row under "Sound when it drops" opens a pop-out beside it:
+--- the game's own sounds (FILE ids - the client's aura sound takes only those; names out of the community listfile,
+--- 15 Dec) - a click picks one and plays it - and a box for any number. The same field /bish buffsound writes.
+SA.SOUNDS = {
+    { id = 567474, name = "Countdown tick" },        -- sound/interface/ui_battlegroundcountdown_timer.ogg (Arn's pick, 23 Sep)
+    { id = 567458, name = "Alarm clock 3" },         -- sound/interface/alarmclockwarning3.ogg (heard 23 Sep)
+    { id = 567399, name = "Alarm clock 2" },         -- sound/interface/alarmclockwarning2.ogg
+    { id = 567436, name = "Alarm clock 1" },         -- sound/interface/alarmclockwarning1.ogg
+    { id = 567397, name = "Raid warning" },          -- sound/interface/raidwarning.ogg
+    { id = 567409, name = "Ready check" },           -- sound/interface/readycheck.ogg
+    { id = 567488, name = "PvP warning" },           -- sound/interface/pvpwarning.ogg
+    { id = 567416, name = "Map ping" },              -- sound/interface/mapping.ogg
+}
+SA.PICK_W, SA.PICK_ROW = 170, 16
+function SA.NameOf(id)
+    for _, s in ipairs(SA.SOUNDS) do if s.id == id then return s.name end end
+    return nil
+end
+function SA.Word()
+    local f = FS.File and FS.File()
+    local n = SA.NameOf(f)
+    return n and ("Sound: %s"):format(n) or ("Sound: %s"):format(tostring(f or "?"))
+end
+--- Keep a sound (a file id): the same two fields /bish buffsound writes, the client's sounds registered again, and play it.
+function SA.SetFile(id)
+    id = tonumber(id)
+    local d = NS.DB and NS.DB()
+    if not id or id <= 0 or type(d) ~= "table" then return false end
+    d.buffSound, d.buffQuiet = id, false
+    if FS.Sounds then FS.Sounds() end
+    if NS.FK and NS.FK.Save then NS.FK.Save(d.binds or {}) end      -- it outlives a restart
+    if FS.Play then FS.Play(id) end
+    if RD.PaintSwitches then RD.PaintSwitches() end
+    if SA.pick and SA.pick:IsShown() then SA.PaintPick() end
+    return true
+end
+
+local function lit(self, on) self.wash:SetShown(on) self.bar:SetShown(on) end
+local function hoverRow(parent, w, h, font, size)
     local c = RD.PHOS or { 0.3, 1, 0.6 }        -- the switch rows' own wash -- art
-    local row = CreateFrame("Button", nil, p)
-    row:SetPoint("TOPLEFT", p, "TOPLEFT", 4, y)
-    row:SetSize((RD.SW_W or 200) - 8, RD.SW_ROW_H or 18)
-    if row.RegisterForClicks then row:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+    local row = CreateFrame("Button", nil, parent)
+    row:SetSize(w, h)
     row.wash = row:CreateTexture(nil, "BACKGROUND")
     row.wash:SetAllPoints(row)
     row.wash:SetColorTexture(c[1], c[2], c[3], 0.14)
@@ -99,26 +133,138 @@ RD.SW_AFTER.buffsound = function(p, y, font)
     row.bar:SetColorTexture(1, 0.31, 0.66, 1)   -- the rows' hover bar (RD.BuildSortRow) -- art
     row.bar:Hide()
     row.text = row:CreateFontString(nil, "OVERLAY")
-    row.text:SetFont(font, 10, "")
-    row.text:SetPoint("LEFT", row, "LEFT", 24, 0)
+    row.text:SetFont(font, size or 10, "")
     row.text:SetTextColor(1, 1, 1, 1)
-    row.text:SetText(SA.Word())
-    row:SetScript("OnClick", function(_, button)
-        if button == "RightButton" then
-            local CFG = NS.CFG
-            if CFG and CFG.Open and CFG.Drawer then CFG.Open() CFG.Drawer(true) end
-        elseif FS.Play then
-            FS.Play()
-        end
-    end)
-    local function lit(self, on) self.wash:SetShown(on) self.bar:SetShown(on) end
+    return row
+end
+
+--- The pop-out, built on first need, a child of the switches panel (it goes when the window goes).
+function SA.BuildPick(p, font)
+    if SA.pick then return SA.pick end
+    local w, rh = SA.PICK_W, SA.PICK_ROW
+    local f = CreateFrame("Frame", nil, p)
+    f:SetSize(w, 22 + #SA.SOUNDS * rh + 30)
+    if f.SetFrameStrata then f:SetFrameStrata("DIALOG") end
+    if f.EnableMouse then f:EnableMouse(true) end              -- clicks on it never fall through to the deck
+    f.bg = f:CreateTexture(nil, "BACKGROUND")
+    f.bg:SetAllPoints(f)
+    f.bg:SetColorTexture(0, 0, 0, 0.95)
+    f.edge = {}
+    local ec = RD.PHOS or { 0.3, 1, 0.6 }       -- the panel's own edge -- art
+    for i, pt in ipairs({ { "TOPLEFT", "TOPRIGHT", 0, 1 }, { "BOTTOMLEFT", "BOTTOMRIGHT", 0, 1 },
+                          { "TOPLEFT", "BOTTOMLEFT", 1, 0 }, { "TOPRIGHT", "BOTTOMRIGHT", 1, 0 } }) do
+        local t = f:CreateTexture(nil, "BORDER")
+        t:SetPoint(pt[1], f, pt[1])
+        t:SetPoint(pt[2], f, pt[2])
+        if pt[3] == 1 then t:SetWidth(1) else t:SetHeight(1) end
+        t:SetColorTexture(ec[1], ec[2], ec[3], 0.6)
+        f.edge[i] = t
+    end
+    f.title = f:CreateFontString(nil, "OVERLAY")
+    f.title:SetFont(font, 9, "")
+    f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 8, -6)
+    f.title:SetTextColor(ec[1], ec[2], ec[3], 1)
+    f.title:SetText("PICK A SOUND - CLICK TO HEAR IT")
+    f.rows = {}
+    for i, snd in ipairs(SA.SOUNDS) do
+        local row = hoverRow(f, w - 8, rh, font, 10)
+        row:SetPoint("TOPLEFT", f, "TOPLEFT", 4, -20 - (i - 1) * rh)
+        row.text:SetPoint("LEFT", row, "LEFT", 16, 0)
+        row.text:SetText(snd.name)
+        row.num = row:CreateFontString(nil, "OVERLAY")
+        row.num:SetFont(font, 9, "")
+        row.num:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+        row.num:SetTextColor(0.6, 0.6, 0.6, 1)  -- the id, quiet -- art
+        row.num:SetText(tostring(snd.id))
+        row.dot = row:CreateTexture(nil, "OVERLAY")
+        row.dot:SetSize(6, 6)
+        row.dot:SetPoint("LEFT", row, "LEFT", 5, 0)
+        row.dot:SetColorTexture(ec[1], ec[2], ec[3], 1)
+        row.id = snd.id
+        row:SetScript("OnClick", function() SA.SetFile(snd.id) end)
+        row:SetScript("OnEnter", function(self) lit(self, true) end)
+        row:SetScript("OnLeave", function(self) lit(self, false) end)
+        f.rows[i] = row
+    end
+    -- the box for any number, and its OK
+    local y = -20 - #SA.SOUNDS * rh - 6
+    f.cap = f:CreateFontString(nil, "OVERLAY")
+    f.cap:SetFont(font, 9, "")
+    f.cap:SetPoint("TOPLEFT", f, "TOPLEFT", 8, y - 4)
+    f.cap:SetTextColor(0.7, 0.7, 0.7, 1)        -- quiet caption -- art
+    f.cap:SetText("ID")
+    local box = CreateFrame("EditBox", nil, f)
+    box:SetSize(80, 16)
+    box:SetPoint("TOPLEFT", f, "TOPLEFT", 26, y)
+    if box.SetFont then box:SetFont(font, 10, "") end
+    if box.SetAutoFocus then box:SetAutoFocus(false) end
+    if box.SetNumeric then box:SetNumeric(true) end
+    if box.SetMaxLetters then box:SetMaxLetters(9) end
+    box.bg = box:CreateTexture(nil, "BACKGROUND")
+    box.bg:SetAllPoints(box)
+    box.bg:SetColorTexture(1, 1, 1, 0.08)
+    local function take()
+        local ok = SA.SetFile(box:GetText())
+        if ok then box:SetText("") if box.ClearFocus then box:ClearFocus() end end
+        f.say:SetText(ok and "" or "a number, like 567458")
+    end
+    box:SetScript("OnEnterPressed", take)
+    box:SetScript("OnEscapePressed", function(self) if self.ClearFocus then self:ClearFocus() end end)
+    f.box = box
+    local okb = hoverRow(f, 40, 16, font, 10)
+    okb:SetPoint("LEFT", box, "RIGHT", 6, 0)
+    okb.text:SetPoint("CENTER", okb, "CENTER", 0, 0)
+    okb.text:SetText("USE")
+    okb:SetScript("OnClick", take)
+    okb:SetScript("OnEnter", function(self) lit(self, true) end)
+    okb:SetScript("OnLeave", function(self) lit(self, false) end)
+    f.ok = okb
+    f.say = f:CreateFontString(nil, "OVERLAY")
+    f.say:SetFont(font, 8, "")
+    f.say:SetPoint("TOPLEFT", box, "BOTTOMLEFT", -18, -2)
+    f.say:SetTextColor(1, 0.7, 0.28, 1)         -- the amber hint -- art
+    f.say:SetText("")
+    f:Hide()
+    SA.pick = f
+    return f
+end
+--- The chosen one marked (a dot, the name bright); the others dim.
+function SA.PaintPick()
+    local f = SA.pick
+    if not f then return end
+    local now = FS.File and FS.File()
+    for _, row in ipairs(f.rows) do
+        local on = row.id == now
+        row.dot:SetShown(on)
+        row.text:SetTextColor(1, 1, 1, on and 1 or 0.7)
+    end
+end
+function SA.TogglePick(row)
+    local p = row and row:GetParent()
+    local f = SA.BuildPick(p, SA.FONT)
+    if f:IsShown() then f:Hide() return false end
+    f:ClearAllPoints()
+    f:SetPoint("TOPLEFT", row, "TOPRIGHT", 4, 0)
+    f.say:SetText("")
+    SA.PaintPick()
+    f:Show()
+    return true
+end
+
+--- The sound row under "Sound when it drops": a click opens the pop-out beside it.
+RD.SW_AFTER = RD.SW_AFTER or {}
+RD.SW_AFTER.buffsound = function(p, y, font)
+    local row = hoverRow(p, (RD.SW_W or 200) - 8, RD.SW_ROW_H or 18, font, 10)
+    row:SetPoint("TOPLEFT", p, "TOPLEFT", 4, y)
+    row.text:SetPoint("LEFT", row, "LEFT", 24, 0)
+    row.text:SetText(SA.Word() .. "  >")
+    row:SetScript("OnClick", function(self) SA.TogglePick(self) end)
     row:SetScript("OnEnter", function(self)
         lit(self, true)
-        self.text:SetText(SA.Word())
         if GameTooltip then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:AddLine("SOUND")
-            GameTooltip:AddLine("Click to hear it. Right-click to type another sound id (the options window's drawer).", 1, 1, 1, true)
+            GameTooltip:AddLine("Click: pick from the game's sounds, or type a sound id.", 1, 1, 1, true)
             GameTooltip:Show()
         end
     end)
@@ -130,7 +276,7 @@ local paint = RD.PaintSwitches
 if paint then
     function RD.PaintSwitches(...)
         local p = RD.swPanel
-        if p and p.soundRow then p.soundRow.text:SetText(SA.Word()) end
+        if p and p.soundRow then p.soundRow.text:SetText(SA.Word() .. "  >") end
         return paint(...)
     end
 end
