@@ -20103,6 +20103,160 @@ do
             ok(false, "a deck box for the boss debuff test")
         end
     end
+    -- THE SHIELD ALARM + THE REMINDERS ON THE DECK (Arn, 15 Dec: "can you add that to the new one so i can turn it on here
+    -- and make it remind me more prominently" - his pick B: a red band across the deck, the game's cover over it)
+    do
+        local SA, RD, FS, FA = NS.SA, NS.RD, NS.FS, NS.FA
+        ok(SA ~= nil, "ShieldAlarm.lua is loaded")
+        -- the deck look for this test (the suite stands on the classic look and the retired disc here)
+        local keepLook, keepDisc = NS.DB().look, RD.FORCE_DISC
+        NS.DB().look, RD.FORCE_DISC = "radar", false
+        RD.Arm()
+        if SA and RD.Deck() and FA and FA.Available and FA.Available() then
+            local db = NS.DB()
+            local d = db.radar
+            d.sw = d.sw or {}
+            local keepSw, keepTarget, keepQuiet, keepSelf = d.sw.shieldalarm, FS.Target, db.buffQuiet, db.selfBuffs
+            local keepPlay, keepSounds = FS.Play, FS.Sounds
+            local sounds = 0
+            FS.Sounds = function() sounds = sounds + 1 return 1 end
+            -- the rows: a REMINDERS group after BOSS, out of the presets' reach, the alarm off for everyone to start
+            local idx, bossAt = {}, 0
+            for i, s in ipairs(RD.SW) do idx[s.key] = { i = i, s = s } if s.group == "BOSS" then bossAt = i end end
+            ok(idx.buffwatch and idx.buffsound and idx.shieldalarm and idx.buffwatch.i == bossAt + 1
+               and idx.buffsound.i == bossAt + 2 and idx.shieldalarm.i == bossAt + 3, "REMINDERS right after the BOSS group")
+            ok(idx.buffwatch.s.layout and idx.buffsound.s.layout and idx.shieldalarm.s.layout and RD.SW_OFF.shieldalarm,
+               "kept out of the presets; the alarm off until ticked")
+            d.sw.shieldalarm = nil
+            ok(RD.Sw("shieldalarm") == false, "nothing ticked: no alarm")
+            -- ONE TRUTH with the options window's two rows
+            db.selfBuffs, db.buffQuiet = nil, nil
+            ok(RD.Sw("buffwatch") == FS.Watching() and RD.Sw("buffwatch") == true, "Watch my buff = the options' 'watch my buff'")
+            RD.SetSw("buffwatch", false)
+            ok(FS.Watching() == false and RD.Sw("buffwatch") == false and db.selfBuffs and db.selfBuffs.none, "unticked: nothing watched")
+            RD.SetSw("buffwatch", true)
+            ok(FS.Watching() == true, "ticked again: watched")
+            sounds = 0
+            RD.SetSw("buffsound", false)
+            ok(db.buffQuiet == true and RD.Sw("buffsound") == false and sounds == 1, "Sound when it drops off: the same buffQuiet, sounds taken down")
+            RD.SetSw("buffsound", true)
+            ok(db.buffQuiet == false and RD.Sw("buffsound") == true, "and on again")
+            RD.SwPreset("bare")
+            ok(FS.Watching() and RD.Sw("buffsound"), "BARE never turns a reminder off")
+            RD.SetSw("shieldalarm", true)
+            RD.SwPreset("full")
+            ok(RD.Sw("shieldalarm"), "nor FULL the alarm")
+            -- THE BAND: the room over the boxes, the boxes moved down by it
+            FS.Target = function() return "Water Shield", { 408510, 408512 } end
+            local sp
+            for _, s in ipairs(RD.spokes or {}) do if s.heal and s.deckPlate and s.deckPlate:IsShown() then sp = s break end end
+            local function plateY() local _, _, _, _, y = sp.deckPlate:GetPoint(1) return y end
+            d.sw.shieldalarm = false
+            RD.ConsoleLayout()
+            local yOff, hOff = plateY(), RD.frame:GetHeight()
+            ok(RD.ShieldBandH() == 0 and not (SA.band and SA.band:IsShown()), "off: no room kept, no band")
+            d.sw.shieldalarm = true
+            RD.ConsoleLayout()
+            local b = SA.band
+            ok(b and b:IsShown() and math.abs((yOff - plateY()) - (SA.H + SA.GAP)) < 0.01
+               and math.abs(RD.frame:GetHeight() - hOff - (SA.H + SA.GAP)) < 0.01,
+               "on: a band over the boxes, the boxes and the window that much lower / taller", tostring(yOff) .. " " .. tostring(plateY()))
+            local p1, rel, rp, bx, by = b:GetPoint(1)
+            local C = RD.CON
+            ok(p1 == "TOPLEFT" and rp == "TOPLEFT" and math.abs(-by - (C.pad + RD.DeckHead())) < 0.01
+               and math.abs(b:GetWidth() - RD.deckInnerW) < 0.01 and b:GetHeight() == SA.H,
+               "under the alert strip, the boxes' width", tostring(by) .. " " .. tostring(b:GetWidth()))
+            ok(b.under.word:GetText() == "WATER SHIELD", "the buff's name on it", b.under.word:GetText())
+            ok(b.under.pulse ~= nil and b.under.red ~= nil, "red, breathing - the client's animation, no Lua a frame")
+            -- THE COVER: the game's button for the buff, the band's size, black, no mouse
+            local c = SA.container
+            local slot = c and select(2, next(c.slots))
+            ok(c and c.unit == "player" and c.enabled and slot and slot.filter == "HELPFUL"
+               and slot.opts.candidateFilters.includeSpellIDs[408510] and slot.opts.candidateFilters.includeSpellIDs[408512],
+               "a container on you, filtered to every rank of the buff")
+            ok(c and c:GetFrameLevel() > b.under:GetFrameLevel(), "the cover over the red")
+            ok(c and c:GetParent() == b and c:GetParent() ~= b.under, "and not on the breathing frame (a cover that fades lets the red through)")
+            local btn = SA.button
+            ok(btn and math.abs(btn:GetWidth() - b:GetWidth()) < 0.01 and btn:GetHeight() == SA.H,
+               "the game's button sized to the whole band, in its creation", btn and btn:GetWidth())
+            ok(SA.coverTex and SA.coverTex.__color and SA.coverTex.__color[1] == 0 and SA.coverTex.__color[4] == 1,
+               "dressed black, opaque")
+            ok(btn and btn.__mouse == false, "takes no mouse")
+            -- the same width again: the same cover; a new width: a new one, the old one stopped
+            RD.ConsoleLayout()
+            ok(SA.container == c, "laid out again, same size: the cover kept")
+            SA.sig = nil
+            local keepW = RD.deckInnerW
+            RD.ShieldBand(10, 20, keepW + 40)
+            ok(SA.container ~= c and c.enabled == false, "a new width: a new cover, the old one stopped")
+            -- not in a fight (and nothing secure in it anyway)
+            local keepICL = _G.InCombatLockdown
+            _G.InCombatLockdown = function() return true end
+            local cNow = SA.container
+            ok(RD.ShieldBand(0, 0, 50) == false and SA.container == cNow, "in a fight: left as it is")
+            _G.InCombatLockdown = keepICL
+            -- another look / the deck cleared: gone with the deck's parts
+            RD.DeckClear()
+            ok(not b:IsShown(), "the deck cleared: the band goes with it")
+            RD.ConsoleLayout()
+            ok(b:IsShown(), "and comes back with the layout")
+            -- nothing watched: no band, no room
+            FS.Target = function() return nil end
+            RD.ConsoleLayout()
+            ok(not b:IsShown() and RD.ShieldBandH() == 0, "no watched buff you know: no band, no room")
+            -- THE SOUND ROW in the DECK tab (Arn, 15 Dec: "make a pop out with some already selected and a box to type if
+            -- they know the number"): a click opens the pop-out beside it
+            local panel = RD.BuildSwitches and (RD.swPanel or RD.BuildSwitches())
+            local row = panel and panel.soundRow
+            db.buffSound = nil
+            RD.PaintSwitches()
+            ok(row and row.text:GetText() == "Sound: Countdown tick  >", "the sound row names today's sound", row and row.text:GetText())
+            local heard = {}
+            FS.Play = function(id) heard[#heard + 1] = id or FS.File() return true end
+            if row then row.__scripts.OnClick(row, "LeftButton") end
+            local pick = SA.pick
+            ok(pick and pick:IsShown() and #pick.rows == #SA.SOUNDS and #SA.SOUNDS >= 6, "a click: the pop-out, the game's sounds listed")
+            local p1, rel = pick:GetPoint(1)
+            ok(p1 == "TOPLEFT" and rel == row and pick:GetParent() == panel, "beside the row, and goes with the window")
+            ok(pick.rows[1].dot:IsShown() and not pick.rows[2].dot:IsShown(), "today's one marked")
+            local ids = {}
+            for _, s2 in ipairs(SA.SOUNDS) do
+                ok(type(s2.id) == "number" and s2.id > 100000 and not ids[s2.id], "a file id, once: " .. s2.name)
+                ids[s2.id] = true
+            end
+            -- pick one: kept in the same field /bish buffsound writes, registered, played, marked, the row says it
+            sounds = 0
+            db.buffQuiet = true
+            pick.rows[2].__scripts.OnClick(pick.rows[2])
+            ok(db.buffSound == SA.SOUNDS[2].id and db.buffQuiet == false and sounds == 1 and heard[#heard] == SA.SOUNDS[2].id,
+               "a click on one: kept, the sound back on, registered with the client, played")
+            ok(pick.rows[2].dot:IsShown() and not pick.rows[1].dot:IsShown(), "and marked")
+            ok(row.text:GetText() == "Sound: " .. SA.SOUNDS[2].name .. "  >", "the row says it", row.text:GetText())
+            -- the box: any number
+            pick.box:SetText("569200")
+            pick.ok.__scripts.OnClick(pick.ok)
+            ok(db.buffSound == 569200 and heard[#heard] == 569200 and pick.box:GetText() == "", "a typed number: kept and played, the box cleared")
+            ok(row.text:GetText() == "Sound: 569200  >", "an id not on the list: the row shows the number")
+            pick.box:SetText("")
+            pick.box.__scripts.OnEnterPressed(pick.box)
+            ok(db.buffSound == 569200 and pick.say:GetText() ~= "", "nothing typed: nothing changed, a hint")
+            row.__scripts.OnClick(row, "LeftButton")
+            ok(not pick:IsShown(), "a second click puts it away")
+            db.buffSound = nil
+            local inFlow = false
+            for _, fl in ipairs(panel and panel.flow or {}) do if fl.el == row then inFlow = true end end
+            ok(inFlow, "the row flows with the panel's columns")
+            -- put it all back
+            FS.Target, FS.Play, FS.Sounds = keepTarget, keepPlay, keepSounds
+            d.sw.shieldalarm, db.buffQuiet, db.selfBuffs = keepSw, keepQuiet, keepSelf
+            SA.Drop()
+            RD.ConsoleLayout()
+        else
+            ok(false, "the deck and aura containers for the shield alarm test")
+        end
+        NS.DB().look, RD.FORCE_DISC = keepLook, keepDisc
+        RD.Arm()
+    end
     -- THE DEBUFF BOOK (Arn, 24 Nov: "if the helpers didn't pick up a [debuff], it can learn on the fly")
     do
         local DK = NS.DK
