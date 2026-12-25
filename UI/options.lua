@@ -12,7 +12,7 @@
 -- every one of them goes through NS.DO -- the same table the slash command and
 -- the minimap menu use, so the three doors cannot drift apart.
 --
--- The window itself is BiSTheme's shared kit (Libs\BiSTheme\Options.lua), the
+-- The window itself is BiSTheme's shared kit (Libs\BiSKit\Options.lua), the
 -- 230 px one every BiS addon wears.
 -- =========================================================================
 
@@ -85,7 +85,7 @@ function CFG.Sections()
               get = function() return not (NS.MM and NS.MM.Hidden()) end,
               set = function(_, on) if NS.MM then NS.MM.SetHidden(not on) end end },
             -- a STEPPER, not a slider: the family's options lib has none, on purpose - "230 px has
-            -- no room for a track, and a stepper is exact" (Libs/BiSTheme/Options.lua)
+            -- no room for a track, and a stepper is exact" (Libs/BiSKit/Options.lua)
             -- WHATEVER SHOWS (11 Nov 2026, Arn: "people might try to reize from here" ... "only the scale work on the rader and
             -- nothing else"): with the radar look this row is the radar's size - the corner grip's own setting - and
             -- touches nothing else; otherwise the cells'. 50-200% for the radar; the cells' setter keeps theirs (60-160%).

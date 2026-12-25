@@ -30,7 +30,7 @@ function MV.On() return RD and RD.Sw and RD.Sw("pvpmvp") and RD.On and RD.On() o
 -- THE SWITCH, in a PVP group at the end of the deck's switches (off until ticked: nil reads off)
 if RD and RD.SW then
     RD.SW[#RD.SW + 1] = { key = "pvpmvp", group = "PVP", name = "Our MVP on their box", off = true, layout = true,
-        tip = "In a battleground: a gold MVP square on the box of our side's best healer and best killer. BiS Tools' battleground tool reads the scoreboard." }
+        tip = "In a battleground: a gold MVP square on the box of our side's best healer and best killer. BiS>OS's battleground tool reads the scoreboard." }
     if RD.SW_OFF then RD.SW_OFF.pvpmvp = true end
     -- (like the raid layout's switches: the presets and RESET leave it alone - a battleground thing, ticked on purpose)
 end

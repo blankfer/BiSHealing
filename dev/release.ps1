@@ -56,23 +56,17 @@ foreach ($l in $lines) {
 }
 $changelog = ($entry -join "`n").Trim()
 
-# embedded libs must be byte-identical to their canonical copies, or a release
-# ships an old lib (10 Sep 2026: minor 4 still in three addons while minor 5
-# fixed the phantom summon). ..\_bisdev\sync.ps1 copies them; -Check just looks.
-$canon = @{
-    "Libs\BiSTheme\Console.lua" = "..\BiSTheme\Console.lua"
-    "Libs\BiSTheme\Options.lua" = "..\BiSTheme\Options.lua"
-    "Libs\BiSTheme\Minimap.lua" = "..\BiSTheme\Minimap.lua"
-}
-foreach ($k in $canon.Keys) {
-    $mine = Join-Path $Root $k
-    $ref  = Join-Path $Root $canon[$k]
-    if ((Test-Path $mine) -and (Test-Path $ref)) {
-        $a = (Get-FileHash $mine -Algorithm MD5).Hash
-        $b = (Get-FileHash $ref  -Algorithm MD5).Hash
-        if ($a -ne $b) { throw "embedded $k differs from its canonical copy - run ..\_bisdev\sync.ps1 first" }
-    }
-}
+# THE ONE LIBRARY (BiSKit, 25 Dec 2026): whole, untouched, and for a release the newest there is (10 Sep 2026: minor 4 still in
+# three addons while minor 5 fixed the phantom summon). A dry run only says so. ..\BiSTheme\dev\kit.py put <Addon> brings it up.
+$kit = Join-Path $Root "..\BiSTheme\dev\kit.py"
+if (-not (Test-Path $kit)) { throw "no BiSTheme beside this folder: the library cannot be checked" }
+$python = @("python3", "python") | Where-Object { $c = Get-Command $_ -ErrorAction SilentlyContinue; $c -and $c.Source -notlike '*WindowsApps*' } | Select-Object -First 1
+if (-not $python) { throw "no Python 3: the library cannot be checked" }
+$kitArgs = @((Resolve-Path $kit).Path, "check", (Resolve-Path $Root).Path)
+if (-not $ZipOnly) { $kitArgs += "--newest" }
+$kitSays = & $python @kitArgs
+if ($LASTEXITCODE -ne 0) { throw "$kitSays" }
+Write-Host "library: $kitSays"
 
 # the zip: everything but dev/, CLAUDE.md, .git* (.git, .github, .gitignore, .gitattributes)
 # and this repo's local leftovers - desk debt 28, 16 Sep 2026
@@ -146,6 +140,10 @@ if ($ifaceLine -and (($ifaceLine[0] -split '[,\s]+') -contains '16001')) {
 # version"). A Forever addon's file goes up for Forever alone; files already up keep their TBC tag.
 # _bisdev/check.sh goes red on a release.ps1 without this line.
 if ($foreverId) { $gameVersionIds = @($foreverId) }
+# CurseForge lists a patch before the live game has it (25 Dec 2026: 1.60.2 listed, the game on 1.60.1, and two releases carried only the
+# newer one). So the newest TWO of the 1.60 family go on the file; nobody on either is left out.
+$foreverTwo = @($versions | Where-Object { $_.gameVersionTypeID -eq $typeId -and $_.name -like '1.60*' } | Sort-Object { [version]$_.name } | Select-Object -Last 2)
+if ($foreverId -and $foreverTwo.Count) { $gameVersionIds = @($foreverTwo | ForEach-Object { [int]$_.id }); Write-Host "goes up for: $(($foreverTwo | ForEach-Object { $_.name }) -join ', ')" }
 
 
 # multipart by hand: Invoke-RestMethod -Form needs PS 6+, this runs on 5.1 too
