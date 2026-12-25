@@ -81,6 +81,8 @@ BossWarn.lua
 # a debuff a boss or a mob put on someone: one big icon on their bar, in a dungeon or a raid (switch "Boss debuffs")
 BossDebuffs.lua
 Mvp.lua
+# your watched buff gone (Water Shield): a red band across the deck's top, covered by the game while it is up; the REMINDERS switches
+ShieldAlarm.lua
 # BiS Studio's shot list (BiSHealingAPI.StudioShots): the deck and the cells staged with a pretend group, shown never saved
 Studio.lua
 # last before the UI-only files: BiSHealingAPI, for other addons (playbook 5a)

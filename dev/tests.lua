@@ -538,6 +538,11 @@ local function newFrame(kind, name, parent)
     -- would read it as "nothing typed", and the suite would call that a pass while the player's
     -- 567458 sat in the box in front of them. The client's own box answers "" when it is empty,
     -- never nil, and takes digits only once SetNumeric is on - so this one does the same.
+    -- A BUTTON SAYS ITS WORD BACK (15 Dec 2026): the client's Button has SetText / GetText (nil when never set)
+    if kind == "Button" then
+        function f:SetText(t) self.__text = t ~= nil and tostring(t) or nil end
+        function f:GetText() return self.__text end
+    end
     if kind == "EditBox" then
         f.__text = ""
         function f:SetText(t)
@@ -10781,6 +10786,122 @@ do
     C_Spell.GetSpellDescription = function() return secret() end
     ok(#FE.Data().rows == 0, "secret tooltips: nothing to show, no error")
     w:Hide()
+    do  -- CHAIN HEAL, WORKED OUT (15 Dec 2026, Arn: "big shaman changes today need more comprehensive chainheal" ...
+        -- "assume i am healing the riptide target"). Forever's own words, from Arn's level-40 tooltip (16 Nov):
+        local CH = "Heals the friendly target for %d to %d, then jumps to heal additional nearby targets. If cast on a party "
+            .. "member, the heal will only jump to other party members. Each jump reduces the effectiveness of the heal by "
+            .. "50%%. Heals 3 total targets."
+        local p = FE.Parse(CH:format(320, 368))
+        ok(p and p.chain and not p.partial and p.drop == 0.5 and p.targets == 3,
+           "Chain Heal is read whole off its tooltip, never a `*` group heal (the 'party member' words tripped it)")
+        local p4 = FE.Parse("Heals the friendly target for 100 to 120, then jumps. Each jump reduces the effectiveness of the heal by 40%. Heals 4 total targets.")
+        ok(p4.drop == 0.4 and p4.targets == 4, "a hotfix to the jump or the targets is read, never assumed")
+        ok(math.abs(FE.ChainFactor(0.5, 3) - 1.75) < 1e-9 and FE.ChainFactor(0.5, 1) == 1, "three targets 1 + 1/2 + 1/4; one = 1")
+        ok(math.abs(FE.ChainFactor(0.5, 3, 0.5) - 2.25) < 1e-9, "Riptide: +50% on the first target only")
+        ok(math.abs(FE.ChainFactor(0.5, 2.5) - 1.625) < 1e-9, "an average: the last jump counted that often")
+        ok(math.abs(FE.ChainFactor(0.4, 4) - (1 + 0.6 + 0.36 + 0.216)) < 1e-9, "a 40% jump over four")
+        -- a shaman's book: Chain Heal 1-3 and Riptide
+        local CHR = { [1064] = { 260, 2500, 320, 368 }, [10622] = { 315, 2500, 405, 465 }, [10623] = { 405, 2500, 551, 629 } }
+        local book = { ["Chain Heal"] = { 1064, 10622, 10623 }, ["Riptide"] = { 408521 } }
+        local keepIds, keepCd, keepCost, keepInfo, keepDesc = NS.FM.BookIds, NS.FM.RiptideCooldown,
+            C_Spell.GetSpellPowerCost, C_Spell.GetSpellInfo, C_Spell.GetSpellDescription
+        local keepJumps, keepRip, keepJmp = FE.jumps, FE.riptide, NS.RD and NS.RD.jmp
+        local keepClass = _G.UnitClass
+        _G.UnitClass = function() return "Shaman", "SHAMAN" end
+        NS.FM.BookIds = function(name) return book[name] or {} end
+        NS.FM.RiptideCooldown = function() return 8 end
+        C_Spell.GetSpellPowerCost = function(id) return { { type = 0, name = "MANA", cost = id == 408521 and 150 or CHR[id][1] } } end
+        C_Spell.GetSpellInfo = function(id) return { name = "x", castTime = id == 408521 and 0 or CHR[id][2] } end
+        C_Spell.GetSpellDescription = function(id)
+            if id == 408521 then
+                return "Heals a friendly target for 445 over 15 sec, and increases the effectiveness of your Chain Heal casts directly on that target by 50%."
+            end
+            return CH:format(CHR[id][3], CHR[id][4])
+        end
+        local critX = 1 + 0.04643 * 0.5
+        local function ch1(dd) for _, r in ipairs(dd.rows) do if r.label == "Chain Heal 1" then return r end end end
+        FE.riptide, FE.jumps = false, "all"
+        local dd = FE.Data()
+        local r1 = ch1(dd)
+        ok(#dd.rows == 3 and math.abs(r1.heal - 344 * 1.75 * critX) < 0.01, "every jump counted: 344 x 1.75, with crit", r1 and r1.heal)
+        ok(not r1.partial and FE.Best(dd, 60)[1] ~= nil, "Chain Heal is ranked now")
+        FE.riptide = true
+        dd = FE.Data()
+        r1 = ch1(dd)
+        local one = 344 * 2.25 * critX
+        local n = math.ceil((8 - 1.5) / 2.5)                      -- 3 Chain Heals fit Riptide's 8 s
+        ok(r1.rip and r1.perCycle == n, "with Riptide: the rotation, 3 Chain Heals between Riptides", r1.perCycle)
+        ok(math.abs(r1.hpm - (445 + n * one) / (150 + n * 260)) < 1e-9,
+           "per mana: Riptide's own heal and mana in, each Chain Heal's first target +50%", r1.hpm)
+        ok(math.abs(r1.hps - (445 + n * one) / (1.5 + n * 2.5)) < 1e-9, "per second: Riptide's global cooldown in the cycle")
+        ok(math.abs(r1.dry - 1375 / ((150 + n * 260) / (1.5 + n * 2.5) - 8.3385)) < 0.01, "dry in: the rotation's mana a second")
+        FE.jumps = 1
+        r1 = ch1(FE.Data())
+        ok(r1.hits == 1 and math.abs(r1.hpm - (445 + n * 344 * 1.5 * critX) / (150 + n * 260)) < 1e-9, "hits 1: no jumps, Riptide still")
+        FE.riptide = false
+        NS.RD.jmp = { casts = 2, hits = 4, crits = 0, by = { 1, 0, 1 } }
+        FE.jumps = "fight"
+        r1 = ch1(FE.Data())
+        ok(math.abs(r1.heal - 344 * (1 + 1.75) / 2 * critX) < 0.01 and r1.hits == 2,
+           "the last fight: each cast's own count (one hit 1, one hit 3), not the average's", r1.heal)
+        -- the window
+        FE.riptide, FE.jumps = true, "all"
+        NS.DO.efficiency()
+        local cw = FE.win
+        local labelOk = false
+        for i = 1, 3 do if cw.rows[i].cells[1]:GetText() == "Chain Heal 1 (3, Riptide)" then labelOk = true end end
+        ok(labelOk, "the row says what it counts: 3 targets, the Riptide rotation")
+        ok(cw.chainBtns[1]:IsShown() and cw.chainBtns[1]:GetText() == "3" and cw.ripBtn:IsShown() and cw.ripBtn:GetText() == "Riptide: on",
+           "Chain Heal's row: the targets and Riptide", cw.chainBtns[1]:GetText())
+        ok(cw.chainBtns[4]:GetText() == "fight 2.0", "the last fight's average on its button", cw.chainBtns[4]:GetText())
+        ok(cw.note:GetText():find("Riptide every 8s", 1, true), "the note says how", cw.note:GetText())
+        cw.chainBtns[3]:Click()
+        ok(FE.jumps == 1 and cw.rows[1].cells[1]:GetText():find("(1, Riptide)", 1, true), "a click: hits 1", cw.rows[1].cells[1]:GetText())
+        cw.ripBtn:Click()
+        ok(FE.riptide == false and cw.ripBtn:GetText() == "Riptide: off" and cw.ripBtn:IsShown(), "Riptide off, its switch stays to turn it back")
+        book["Riptide"] = nil
+        FE.riptide = true
+        FE.Paint()
+        ok(not cw.ripBtn:IsShown() and cw.rows[1].cells[1]:GetText() == "Chain Heal 1 (1 target)", "no Riptide in the book: no switch, plain chain",
+           cw.rows[1].cells[1]:GetText())
+        book["Chain Heal"] = nil
+        FE.Paint()
+        ok(not cw.chainBtns[1]:IsShown() and not cw.ripBtn:IsShown(), "no chain listed: no chain row")
+        _G.UnitClass = keepClass
+        cw:Hide()
+        NS.FM.BookIds, NS.FM.RiptideCooldown = keepIds, keepCd
+        C_Spell.GetSpellPowerCost, C_Spell.GetSpellInfo, C_Spell.GetSpellDescription = keepCost, keepInfo, keepDesc
+        FE.jumps, FE.riptide = keepJumps, keepRip
+        if NS.RD then NS.RD.jmp = keepJmp end
+    end
+    do  -- HIDDEN IN A FIGHT, SO REMEMBERED (15 Dec 2026, Arn's screenshot: "+0 healing 0.0% crit ... 0.0 mana a second
+        -- back while casting" - his gear gives 76% while casting; the window was opened in a fight)
+        local d0 = FE.Data()
+        ok(d0.crit == 4.643 and d0.bonus == 150 and not d0.stale and FE.SubLine(d0):find("(51%)", 1, true),
+           "out of a fight: read now, the casting share shown", FE.SubLine(d0))
+        local keepRates = NS.FR.Rates
+        _G.GetSpellCritChance = function() return secret() end
+        _G.GetSpellBonusHealing = function() return secret() end
+        local keepRegenF = _G.GetManaRegen
+        _G.GetManaRegen = function() return secret(), secret() end         -- a fight hides it too
+        NS.FR.Rates = function() return 16.276, 8.3385, "GetManaRegen", true end
+        local d1 = FE.Data()
+        _G.GetManaRegen = keepRegenF
+        ok(d1.crit == 4.643 and d1.bonus == 150 and d1.regen == 8.3385 and d1.stale,
+           "in a fight: crit, +healing and regen from before it - never 0", tostring(d1.crit) .. " " .. tostring(d1.regen))
+        ok(FE.SubLine(d1):find("from before the fight", 1, true), "and the line says so", FE.SubLine(d1))
+        FE.kept = {}
+        NS.FR.Rates = function() return nil end
+        local d2 = FE.Data()
+        ok(d2.blind and FE.SubLine(d2):find("open this once out of combat", 1, true), "nothing known yet: says so, no 0s shown",
+           FE.SubLine(d2))
+        NS.FR.Rates = keepRates
+        _G.GetSpellCritChance = function() return 4.643 end
+        _G.GetSpellBonusHealing = function() return 150 end
+        FE.Keep()
+        ok(FE.kept.crit == 4.643 and NS.FE.listener and NS.FE.listener.__events and NS.FE.listener.__events.PLAYER_REGEN_ENABLED,
+           "kept fresh when a fight ends")
+    end
     _G.UnitPowerMax, _G.GetManaRegen, _G.GetSpellCritChance = keepPow, keepRegen, keepCrit
     NS.FM.BookIds = keep.ids
     C_Spell.GetSpellPowerCost, C_Spell.GetSpellInfo, C_Spell.GetSpellDescription = keep.cost, keep.info, keep.desc
@@ -20104,6 +20225,160 @@ do
         else
             ok(false, "a deck box for the boss debuff test")
         end
+    end
+    -- THE SHIELD ALARM + THE REMINDERS ON THE DECK (Arn, 15 Dec: "can you add that to the new one so i can turn it on here
+    -- and make it remind me more prominently" - his pick B: a red band across the deck, the game's cover over it)
+    do
+        local SA, RD, FS, FA = NS.SA, NS.RD, NS.FS, NS.FA
+        ok(SA ~= nil, "ShieldAlarm.lua is loaded")
+        -- the deck look for this test (the suite stands on the classic look and the retired disc here)
+        local keepLook, keepDisc = NS.DB().look, RD.FORCE_DISC
+        NS.DB().look, RD.FORCE_DISC = "radar", false
+        RD.Arm()
+        if SA and RD.Deck() and FA and FA.Available and FA.Available() then
+            local db = NS.DB()
+            local d = db.radar
+            d.sw = d.sw or {}
+            local keepSw, keepTarget, keepQuiet, keepSelf = d.sw.shieldalarm, FS.Target, db.buffQuiet, db.selfBuffs
+            local keepPlay, keepSounds = FS.Play, FS.Sounds
+            local sounds = 0
+            FS.Sounds = function() sounds = sounds + 1 return 1 end
+            -- the rows: a REMINDERS group after BOSS, out of the presets' reach, the alarm off for everyone to start
+            local idx, bossAt = {}, 0
+            for i, s in ipairs(RD.SW) do idx[s.key] = { i = i, s = s } if s.group == "BOSS" then bossAt = i end end
+            ok(idx.buffwatch and idx.buffsound and idx.shieldalarm and idx.buffwatch.i == bossAt + 1
+               and idx.buffsound.i == bossAt + 2 and idx.shieldalarm.i == bossAt + 3, "REMINDERS right after the BOSS group")
+            ok(idx.buffwatch.s.layout and idx.buffsound.s.layout and idx.shieldalarm.s.layout and RD.SW_OFF.shieldalarm,
+               "kept out of the presets; the alarm off until ticked")
+            d.sw.shieldalarm = nil
+            ok(RD.Sw("shieldalarm") == false, "nothing ticked: no alarm")
+            -- ONE TRUTH with the options window's two rows
+            db.selfBuffs, db.buffQuiet = nil, nil
+            ok(RD.Sw("buffwatch") == FS.Watching() and RD.Sw("buffwatch") == true, "Watch my buff = the options' 'watch my buff'")
+            RD.SetSw("buffwatch", false)
+            ok(FS.Watching() == false and RD.Sw("buffwatch") == false and db.selfBuffs and db.selfBuffs.none, "unticked: nothing watched")
+            RD.SetSw("buffwatch", true)
+            ok(FS.Watching() == true, "ticked again: watched")
+            sounds = 0
+            RD.SetSw("buffsound", false)
+            ok(db.buffQuiet == true and RD.Sw("buffsound") == false and sounds == 1, "Sound when it drops off: the same buffQuiet, sounds taken down")
+            RD.SetSw("buffsound", true)
+            ok(db.buffQuiet == false and RD.Sw("buffsound") == true, "and on again")
+            RD.SwPreset("bare")
+            ok(FS.Watching() and RD.Sw("buffsound"), "BARE never turns a reminder off")
+            RD.SetSw("shieldalarm", true)
+            RD.SwPreset("full")
+            ok(RD.Sw("shieldalarm"), "nor FULL the alarm")
+            -- THE BAND: the room over the boxes, the boxes moved down by it
+            FS.Target = function() return "Water Shield", { 408510, 408512 } end
+            local sp
+            for _, s in ipairs(RD.spokes or {}) do if s.heal and s.deckPlate and s.deckPlate:IsShown() then sp = s break end end
+            local function plateY() local _, _, _, _, y = sp.deckPlate:GetPoint(1) return y end
+            d.sw.shieldalarm = false
+            RD.ConsoleLayout()
+            local yOff, hOff = plateY(), RD.frame:GetHeight()
+            ok(RD.ShieldBandH() == 0 and not (SA.band and SA.band:IsShown()), "off: no room kept, no band")
+            d.sw.shieldalarm = true
+            RD.ConsoleLayout()
+            local b = SA.band
+            ok(b and b:IsShown() and math.abs((yOff - plateY()) - (SA.H + SA.GAP)) < 0.01
+               and math.abs(RD.frame:GetHeight() - hOff - (SA.H + SA.GAP)) < 0.01,
+               "on: a band over the boxes, the boxes and the window that much lower / taller", tostring(yOff) .. " " .. tostring(plateY()))
+            local p1, rel, rp, bx, by = b:GetPoint(1)
+            local C = RD.CON
+            ok(p1 == "TOPLEFT" and rp == "TOPLEFT" and math.abs(-by - (C.pad + RD.DeckHead())) < 0.01
+               and math.abs(b:GetWidth() - RD.deckInnerW) < 0.01 and b:GetHeight() == SA.H,
+               "under the alert strip, the boxes' width", tostring(by) .. " " .. tostring(b:GetWidth()))
+            ok(b.under.word:GetText() == "WATER SHIELD", "the buff's name on it", b.under.word:GetText())
+            ok(b.under.pulse ~= nil and b.under.red ~= nil, "red, breathing - the client's animation, no Lua a frame")
+            -- THE COVER: the game's button for the buff, the band's size, black, no mouse
+            local c = SA.container
+            local slot = c and select(2, next(c.slots))
+            ok(c and c.unit == "player" and c.enabled and slot and slot.filter == "HELPFUL"
+               and slot.opts.candidateFilters.includeSpellIDs[408510] and slot.opts.candidateFilters.includeSpellIDs[408512],
+               "a container on you, filtered to every rank of the buff")
+            ok(c and c:GetFrameLevel() > b.under:GetFrameLevel(), "the cover over the red")
+            ok(c and c:GetParent() == b and c:GetParent() ~= b.under, "and not on the breathing frame (a cover that fades lets the red through)")
+            local btn = SA.button
+            ok(btn and math.abs(btn:GetWidth() - b:GetWidth()) < 0.01 and btn:GetHeight() == SA.H,
+               "the game's button sized to the whole band, in its creation", btn and btn:GetWidth())
+            ok(SA.coverTex and SA.coverTex.__color and SA.coverTex.__color[1] == 0 and SA.coverTex.__color[4] == 1,
+               "dressed black, opaque")
+            ok(btn and btn.__mouse == false, "takes no mouse")
+            -- the same width again: the same cover; a new width: a new one, the old one stopped
+            RD.ConsoleLayout()
+            ok(SA.container == c, "laid out again, same size: the cover kept")
+            SA.sig = nil
+            local keepW = RD.deckInnerW
+            RD.ShieldBand(10, 20, keepW + 40)
+            ok(SA.container ~= c and c.enabled == false, "a new width: a new cover, the old one stopped")
+            -- not in a fight (and nothing secure in it anyway)
+            local keepICL = _G.InCombatLockdown
+            _G.InCombatLockdown = function() return true end
+            local cNow = SA.container
+            ok(RD.ShieldBand(0, 0, 50) == false and SA.container == cNow, "in a fight: left as it is")
+            _G.InCombatLockdown = keepICL
+            -- another look / the deck cleared: gone with the deck's parts
+            RD.DeckClear()
+            ok(not b:IsShown(), "the deck cleared: the band goes with it")
+            RD.ConsoleLayout()
+            ok(b:IsShown(), "and comes back with the layout")
+            -- nothing watched: no band, no room
+            FS.Target = function() return nil end
+            RD.ConsoleLayout()
+            ok(not b:IsShown() and RD.ShieldBandH() == 0, "no watched buff you know: no band, no room")
+            -- THE SOUND ROW in the DECK tab (Arn, 15 Dec: "make a pop out with some already selected and a box to type if
+            -- they know the number"): a click opens the pop-out beside it
+            local panel = RD.BuildSwitches and (RD.swPanel or RD.BuildSwitches())
+            local row = panel and panel.soundRow
+            db.buffSound = nil
+            RD.PaintSwitches()
+            ok(row and row.text:GetText() == "Sound: Countdown tick  >", "the sound row names today's sound", row and row.text:GetText())
+            local heard = {}
+            FS.Play = function(id) heard[#heard + 1] = id or FS.File() return true end
+            if row then row.__scripts.OnClick(row, "LeftButton") end
+            local pick = SA.pick
+            ok(pick and pick:IsShown() and #pick.rows == #SA.SOUNDS and #SA.SOUNDS >= 6, "a click: the pop-out, the game's sounds listed")
+            local p1, rel = pick:GetPoint(1)
+            ok(p1 == "TOPLEFT" and rel == row and pick:GetParent() == panel, "beside the row, and goes with the window")
+            ok(pick.rows[1].dot:IsShown() and not pick.rows[2].dot:IsShown(), "today's one marked")
+            local ids = {}
+            for _, s2 in ipairs(SA.SOUNDS) do
+                ok(type(s2.id) == "number" and s2.id > 100000 and not ids[s2.id], "a file id, once: " .. s2.name)
+                ids[s2.id] = true
+            end
+            -- pick one: kept in the same field /bish buffsound writes, registered, played, marked, the row says it
+            sounds = 0
+            db.buffQuiet = true
+            pick.rows[2].__scripts.OnClick(pick.rows[2])
+            ok(db.buffSound == SA.SOUNDS[2].id and db.buffQuiet == false and sounds == 1 and heard[#heard] == SA.SOUNDS[2].id,
+               "a click on one: kept, the sound back on, registered with the client, played")
+            ok(pick.rows[2].dot:IsShown() and not pick.rows[1].dot:IsShown(), "and marked")
+            ok(row.text:GetText() == "Sound: " .. SA.SOUNDS[2].name .. "  >", "the row says it", row.text:GetText())
+            -- the box: any number
+            pick.box:SetText("569200")
+            pick.ok.__scripts.OnClick(pick.ok)
+            ok(db.buffSound == 569200 and heard[#heard] == 569200 and pick.box:GetText() == "", "a typed number: kept and played, the box cleared")
+            ok(row.text:GetText() == "Sound: 569200  >", "an id not on the list: the row shows the number")
+            pick.box:SetText("")
+            pick.box.__scripts.OnEnterPressed(pick.box)
+            ok(db.buffSound == 569200 and pick.say:GetText() ~= "", "nothing typed: nothing changed, a hint")
+            row.__scripts.OnClick(row, "LeftButton")
+            ok(not pick:IsShown(), "a second click puts it away")
+            db.buffSound = nil
+            local inFlow = false
+            for _, fl in ipairs(panel and panel.flow or {}) do if fl.el == row then inFlow = true end end
+            ok(inFlow, "the row flows with the panel's columns")
+            -- put it all back
+            FS.Target, FS.Play, FS.Sounds = keepTarget, keepPlay, keepSounds
+            d.sw.shieldalarm, db.buffQuiet, db.selfBuffs = keepSw, keepQuiet, keepSelf
+            SA.Drop()
+            RD.ConsoleLayout()
+        else
+            ok(false, "the deck and aura containers for the shield alarm test")
+        end
+        NS.DB().look, RD.FORCE_DISC = keepLook, keepDisc
+        RD.Arm()
     end
     -- THE DEBUFF BOOK (Arn, 24 Nov: "if the helpers didn't pick up a [debuff], it can learn on the fly")
     do

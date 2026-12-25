@@ -582,9 +582,12 @@ FA.Place = place
 --- the client's own hand-over of the button, then the marker's own styling runs. place() above is
 --- kept for anything that still calls it; the grid's markers no longer do.
 function FA.Placed(init, px, point, rel, x, y)
+    -- `px` a number = a square; { w, h } = a strip (the shield alarm's band, 15 Dec 2026)
+    local w, h = px, px
+    if type(px) == "table" then w, h = px[1], px[2] end
     return function(button, ...)
         local ok = pcall(function()
-            button:SetSize(px, px)
+            button:SetSize(w, h)
             button:ClearAllPoints()
             button:SetPoint(point, rel, point, x, y)
         end)
