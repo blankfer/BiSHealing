@@ -41,8 +41,9 @@
 
 BiSTheme = BiSTheme or {}
 local T = BiSTheme
-if (T.MINIMAP_MINOR or 0) >= 5 then return end
-T.MINIMAP_MINOR = 5   -- 5: right = the addon's OWN options window (opts.onRight, a toggle: right-click again closes it),
+if (T.MINIMAP_MINOR or 0) >= 6 then return end
+T.MINIMAP_MINOR = 6   -- 6 (26 Dec, Arn: "thats how our minimap buttons look"): a drawing of our own is not cut round (M.Drawn)
+                      -- 5: right = the addon's OWN options window (opts.onRight, a toggle: right-click again closes it),
                       --    its page under BiS> only when it has no window of its own (Arn, 7 Nov live: "i liked these
                       --    old option windows that opened without opening the game option window, we keep them
                       --    opening how they used to")
@@ -99,6 +100,7 @@ end
 T.MINIMAP = {
   SIZE   = 31,     -- the button
   ICON   = 17,
+  DRAWN  = 20,     -- a drawing of our own, see-through round it: it fills the ring as the phone's does
   RING   = 53,     -- the tracking border art, which is bigger than the button on purpose
   ICON_X = 7,      -- where the icon sits inside the ring, from the top left
   ICON_Y = -6,
@@ -111,6 +113,11 @@ T.MINIMAP = {
   MIN_W  = 116,
   MAX_W  = 240,
 }
+--- A picture that brings its own shape: any file but the game's square Interface\Icons (those come by number too). It is not cut round: SetMask puts the
+--- mask's see-through in place of the picture's own, and the clear dots round a tablet came out as a purple disc (Arn's picture, 26 Dec 2026).
+function T.MINIMAP.Drawn(icon)
+  return type(icon) == "string" and not tonumber(icon) and not icon:lower():gsub("/", "\\"):find("^interface\\icons\\") and true or false
+end
 
 local SHADE = { frame = "0d0b18", header = "141127", field = "17132e",
                 hair = "2a2446", edge = "3a3260" }
@@ -401,11 +408,17 @@ function T.Minimap(key, opts)
     -- Round, by whichever means this client has. SetMask is the modern way and Forever has the
     -- modern API behind its 1.60 interface number; a client without it gets the old trim, which
     -- squares off the corners of an icon that is about to sit in a circular hole anyway.
-    local masked = false
-    if b.icon.SetMask then
-      masked = pcall(b.icon.SetMask, b.icon, "Interface\\CharacterFrame\\TempPortraitAlphaMask")
+    if M.Drawn(opts.icon) then                              -- (as large as the phone's, in the middle of the hole)
+      b.icon:SetSize(M.DRAWN, M.DRAWN)
+      b.icon:ClearAllPoints()
+      b.icon:SetPoint("CENTER", b, "CENTER", 0, 1)
+    else
+      local masked = false
+      if b.icon.SetMask then
+        masked = pcall(b.icon.SetMask, b.icon, "Interface\\CharacterFrame\\TempPortraitAlphaMask")
+      end
+      if not masked and b.icon.SetTexCoord then b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
     end
-    if not masked and b.icon.SetTexCoord then b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
   else
     b.icon:Hide()
     b.letter = fs(b, "B", 12, "accent")
