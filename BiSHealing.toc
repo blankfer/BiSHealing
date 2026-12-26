@@ -12,7 +12,7 @@
 ## X-Curse-Project-ID: 1703250
 ## X-CurseForge-GameVersionType: Burning Crusade
 
-# BiSKit 2: look minimap talk rez - written by BiSTheme/dev/kit.py put, never by hand
+# BiSKit 5: look minimap talk rez - written by BiSTheme/dev/kit.py put, never by hand
 Libs\BiSKit\Console.lua
 Libs\BiSKit\Options.lua
 Libs\BiSKit\Minimap.lua
