@@ -62,7 +62,7 @@ function MM.Build()
     if MM.button then return MM.button end
     if not (BiSTheme and BiSTheme.Minimap) then return nil end
     MM.button = BiSTheme.Minimap("BiSHealing", {
-        icon      = "Interface\\Icons\\Spell_Nature_HealingWaveGreater",
+        icon      = "Interface\\AddOns\\BiSHealing\\Media\\IconMini",      -- (this addon's device, 26 Dec 2026: BiSTheme/dev/icons.py)
         label     = "Healing",
         db        = MM.DB(),
         menu      = function() return {} end,
