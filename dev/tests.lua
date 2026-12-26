@@ -21196,6 +21196,93 @@ do
     STATE.inCombat, RD.FORCE_DISC = keepCombat, keepDisc
 end
 
+-- YOUR SPEC'S SIGN IN THE TABLET (26 Dec 2026): the points per tree as Forever's own talent window reads them (C_Traits; Blizzard_PlayerSpells/Camelot), GetTalentInfo answers nothing there.
+;(function()
+    local SP, MM = NS.SPEC, NS.MM
+    local keep = { S = _G.C_SpecializationInfo, T = rawget(_G, "C_Traits"), U = _G.UnitClass, C = rawget(_G, "C_Timer"), P = NS.Plain, on = SP.on }
+    local spent, order, class, group = { 5, 0, 31 }, { 1, 2, 3 }, "SHAMAN", 1
+    local SECRETNUM = {}
+    NS.Plain = function(v) if v == SECRETNUM then return nil end return v end
+    _G.UnitClass = function() return class, class end
+    _G.C_SpecializationInfo = { GetActiveSpecGroup = function() return group end, GetCombatConfigIDForSpecGroup = function(g) return g and 700 + g end }
+    rawset(_G, "C_Traits", {
+        GetConfigInfo = function(c) return c == 701 and { ID = c, treeIDs = { 40 } } or c == 702 and { ID = c, treeIDs = { 41 } } or nil end,
+        -- not in order, as nothing promises it
+        GetGroupDisplayInfoByTreeID = function(tree)
+            return { { groupID = 93, treeID = tree, orderIndex = order[3], displayName = "C", icon = 3 }, { groupID = 91, treeID = tree, orderIndex = order[1], displayName = "A", icon = 1 },
+                     { groupID = 92, treeID = tree, orderIndex = order[2], displayName = "B", icon = 2 } }
+        end,
+        GetGroupCurrencyInfo = function(c, ids)
+            local out = {}
+            for _, id in ipairs(ids) do
+                local n = spent[id - 90]
+                if c == 702 then n = id == 91 and 20 or 0 end
+                out[#out + 1] = { traitNodeGroupID = id, currencyInfos = { { traitCurrencyID = 1, quantity = 0, spent = n } } }
+            end
+            return out
+        end })
+    local g = SP.Groups()
+    ok(g and #g == 3 and g[1].name == "A" and g[3].spent == 31, "the three trees, left to right, with their points")
+    local c, at = SP.Mine()
+    ok(c == "SHAMAN" and at == 3, "most points = your spec")
+    local b = MM.Build()
+    SP.on = nil
+    ok(SP.Wear() == true and b.icon.__texture == SP.PATH .. "shaman-3", "and its sign is on the minimap button")
+    group = 2
+    SP.Wear()
+    ok(b.icon.__texture == SP.PATH .. "shaman-1", "the other spec group, its own sign")
+    group = 1
+    order = { 3, 2, 1 }
+    ok(select(2, SP.Mine()) == 1, "the place comes from the game's order, not from the number")
+    order = { 1, 2, 3 }
+    spent = { 20, 20, 0 }
+    ok(SP.Wear() == false and b.icon.__texture == SP.PLAIN, "a tie: the healer's sign")
+    spent = { 0, 0, 0 }
+    ok(select(2, SP.Mine()) == nil, "no points yet: the healer's sign")
+    spent = { 5, 0, SECRETNUM }
+    ok(select(2, SP.Mine()) == 1, "a number the game keeps to itself counts for nothing, and nothing breaks")
+    spent = { 0, 0, 31 }
+    class = "MONK"
+    ok(select(2, SP.Mine()) == nil, "a class with no pictures: the healer's sign")
+    class = "SHAMAN"
+    for _, broken in ipairs({ "GetConfigInfo", "GetGroupDisplayInfoByTreeID", "GetGroupCurrencyInfo" }) do
+        local was = C_Traits[broken]
+        C_Traits[broken] = function() error("no") end
+        ok(SP.Wear() == false and b.icon.__texture == SP.PLAIN, broken .. " refuses: the healer's sign, no error")
+        C_Traits[broken] = nil
+        ok(select(2, SP.Mine()) == nil, broken .. " is not there: the same")
+        C_Traits[broken] = was
+    end
+    -- the events: a burst is one look; at login it asks again until the game knows
+    local later = {}
+    rawset(_G, "C_Timer", { After = function(s, fn) later[#later + 1] = { s, fn } end })
+    ok(fire(SP.frame, "TRAIT_CONFIG_UPDATED", 701) and fire(SP.frame, "ACTIVE_TALENT_GROUP_CHANGED", 1), "it hears a changed talent and a spec switch")
+    ok(#later == 1 and later[1][1] == SP.WAIT, "a burst of them is one look")
+    table.remove(later, 1)[2]()
+    ok(b.icon.__texture == SP.PATH .. "shaman-3" and #later == 0, "looked, worn, and nothing runs on")
+    group = nil
+    fire(SP.frame, "PLAYER_LOGIN")
+    local n = 0
+    while #later > 0 and n < 20 do n = n + 1; table.remove(later, 1)[2]() end
+    ok(n == SP.TRIES + 1 and b.icon.__texture == SP.PLAIN, "at login it asks a few times, then rests", tostring(n))
+    group = 1
+    fire(SP.frame, "PLAYER_LOGIN")
+    table.remove(later, 1)[2]()
+    ok(#later == 0 and b.icon.__texture == SP.PATH .. "shaman-3", "known at once: asked once")
+    -- every picture it can ask for is in the addon, 32 x 32, see-through
+    for name in pairs(SP.CLASS) do
+        for i = 1, 3 do
+            local f = io.open("Media/Spec/" .. name:lower() .. "-" .. i .. ".tga", "rb")
+            local head = f and f:read(18) or ""
+            if f then f:close() end
+            ok(#head == 18 and head:byte(13) == 32 and head:byte(15) == 32 and head:byte(17) == 32, "the picture of " .. name .. " " .. i)
+        end
+    end
+    _G.C_SpecializationInfo, _G.UnitClass, NS.Plain, SP.on = keep.S, keep.U, keep.P, keep.on
+    rawset(_G, "C_Traits", keep.T)
+    rawset(_G, "C_Timer", keep.C)
+end)()
+
 print(fail == 0 and ("== BiS Healing ok (" .. checks .. " checks)")
       or ("!! BiS Healing: " .. fail .. " of " .. checks .. " failed"))
 os.exit(fail == 0 and 0 or 1)
