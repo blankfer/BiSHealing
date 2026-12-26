@@ -8,7 +8,7 @@
 -- Since 21 Sep 2026 the button has no menu of its own. Since 1.0 (7 Nov 2026):
 -- left-click the mouse binds, right-click the options (see MM.Build).
 --
--- The button is BiSTheme's (Libs\BiSTheme\Minimap.lua, shared with the rest of
+-- The button is BiSTheme's (Libs\BiSKit\Minimap.lua, shared with the rest of
 -- the family). This file is only where it sits and what a click does.
 -- =========================================================================
 
@@ -52,7 +52,7 @@ end
 ---   drag         move it round the edge
 ---
 --- THIS SWAPS THE 6 NOV ORDER (right = binds, left = options), on purpose: every BiS addon now reads
---- the same way. The click and the tooltip are the shared button's own (Libs\BiSTheme\Minimap.lua,
+--- the same way. The click and the tooltip are the shared button's own (Libs\BiSKit\Minimap.lua,
 --- minor 5: onRight first) - it also puts a minimap collector's backing back under the icon - so nothing here
 --- replaces them any more.
 ---

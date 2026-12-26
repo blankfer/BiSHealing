@@ -2015,12 +2015,9 @@ do
         for _ = 1, 500 do FZ.frame.__scripts.OnEvent(FZ.frame, "CHAT_MSG_ADDON", "DBM-Core", "x", "RAID", "Chain") end
     end)
     ok(n <= 500, "500 other addons' messages cost at most one client question each: " .. n)
-    -- BiS Healing CARRIES RezComm too, byte for byte the family's copy, so its own res casts are told
-    local function bytes(p) local fh = io.open(p, "rb") if not fh then return nil end local b = fh:read("*a") fh:close() return b end
-    local mine, canon = bytes("Libs/RezComm-1.0/RezComm-1.0.lua"), bytes("../_bisdev/RezComm-1.0/RezComm-1.0.lua")
-    ok(mine and (not canon or mine == canon), "the embedded RezComm is the canonical copy (run _bisdev/sync.ps1)")
+    -- BiS Healing CARRIES RezComm too (BiSKit, the one library), so its own res casts are told
     -- (the suite skips Libs lines - each lib has its own suite - so this one is loaded by hand)
-    local loaded = pcall(function() assert(loadfile("Libs/RezComm-1.0/RezComm-1.0.lua"))() end)
+    local loaded = pcall(function() assert(loadfile("Libs/BiSKit/RezComm-1.0.lua"))() end)
     ok(loaded and _G.BiSRezComm and _G.BiSRezComm.MINOR, "and it loads in this client's shape")
     -- RezComm minor 4 (12 Oct 2026, debt 37): a claim is never thrown into a lockdown, and the
     -- client's "try again" is heard. Minor 5 (18 Oct): the realm's "restricted" is NOT a block -
@@ -2047,11 +2044,16 @@ end
 -- running only BiS Healing never shared a spot with the guild's map
 do
     local function bytes(p) local fh = io.open(p, "rb") if not fh then return nil end local b = fh:read("*a") fh:close() return b end
-    local mine, canon = bytes("Libs/LibBiSComm-1.0/LibBiSComm-1.0.lua"), bytes("../_bisdev/LibBiSComm-1.0/LibBiSComm-1.0.lua")
-    ok(mine and (not canon or mine == canon), "the embedded LibBiSComm is the canonical copy (run _bisdev/sync.ps1)")
-    local toc = bytes("BiSHealing.toc") or ""
-    ok(toc:find("Libs\\LibBiSComm-1.0\\LibBiSComm-1.0.lua", 1, true) ~= nil, "the TOC loads it")
-    local loaded, err = pcall(function() assert(loadfile("Libs/LibBiSComm-1.0/LibBiSComm-1.0.lua"))() end)
+    -- THE ONE LIBRARY (BiSKit): its bytes are kit.py's to check (check.sh and the release ask it); here only that the TOC loads it, once, in order
+    local toc = (bytes("BiSHealing.toc") or ""):gsub("\r", "")
+    local function at(line) return toc:find("\n" .. line .. "\n", 1, true) end
+    for _, name in ipairs({ "Console", "Options", "Minimap", "Settings", "LibBiSComm-1.0", "RezComm-1.0" }) do
+        ok(at("Libs\\BiSKit\\" .. name .. ".lua"), "the TOC loads the library's " .. name)
+        ok(not toc:find("\nLibs\\[^\n]-1%.0\\" .. name:gsub("%p", "%%%0") .. "%.lua") and not at("Libs\\BiSTheme\\" .. name .. ".lua"), "and not its old copy: " .. name)
+    end
+    ok(at("Libs\\BiSKit\\Console.lua") < at("Libs\\BiSKit\\Options.lua"), "the prompt before the options")
+    ok(at("Libs\\BiSKit\\RezComm-1.0.lua") < at("Core.lua"), "the library before our own files")
+    local loaded, err = pcall(function() assert(loadfile("Libs/BiSKit/LibBiSComm-1.0.lua"))() end)
     local lib = _G.LibBiSComm
     ok(loaded and lib and lib.MINOR == 22, "LibBiSComm minor 22 loads in this client's shape", tostring(err))
     if lib then
@@ -7329,7 +7331,7 @@ do
     -- and the shared lib itself, which the TOC loop above skips: the click is only ours if the
     -- lib's own OnClick was really there to be replaced
     if not (BiSTheme and BiSTheme.Minimap) then
-        local lib = assert(loadfile("Libs/BiSTheme/Minimap.lua"))
+        local lib = assert(loadfile("Libs/BiSKit/Minimap.lua"))
         local loaded, why = pcall(lib)
         ok(loaded, "the shared minimap button loads headless", tostring(why))
     end
@@ -7431,7 +7433,7 @@ do
         -- the TOC loop skips, so every bar took the plain-label road here and the prompt was never
         -- tested; it is loaded now, and a block's bar is built with it.
         if not (BiSTheme and BiSTheme.Console) then
-            local lib = assert(loadfile("Libs/BiSTheme/Console.lua"))
+            local lib = assert(loadfile("Libs/BiSKit/Console.lua"))
             ok(pcall(lib), "the shared prompt lib loads headless")
         end
         do
@@ -7466,7 +7468,7 @@ do
         -- the window has to be BUILT for there to be a button to press, and the shared lib it is
         -- built from is one the TOC loop above skips
         if not (BiSTheme and BiSTheme.Options) then
-            local lib = assert(loadfile("Libs/BiSTheme/Options.lua"))
+            local lib = assert(loadfile("Libs/BiSKit/Options.lua"))
             ok(pcall(lib), "the shared options lib loads headless")
         end
         NS.CFG.Build()
@@ -7554,7 +7556,7 @@ do
         -- the shared lib, which the TOC loop skips: the drawer is built out of ITS primitives, so
         -- a suite that fakes them is a suite that proves nothing about the window a player opens
         if not (BiSTheme and BiSTheme.Options) then
-            local lib = assert(loadfile("Libs/BiSTheme/Options.lua"))
+            local lib = assert(loadfile("Libs/BiSKit/Options.lua"))
             local loaded, why = pcall(lib)
             ok(loaded, "the shared options lib loads headless", tostring(why))
         end
@@ -9602,7 +9604,7 @@ do
 
     -- TWO COLUMNS: the window is two of the old width, and the look / cells half sits on the right
     if not (BiSTheme and BiSTheme.Options) then
-        assert(loadfile("Libs/BiSTheme/Options.lua"))()
+        assert(loadfile("Libs/BiSKit/Options.lua"))()
     end
     NS.CFG.built, NS.CFG.frame = nil, nil
     local win = NS.CFG.Build()
@@ -11213,7 +11215,7 @@ do
         OpenToCategory = function(id) if not reg[id] then return false end opened[#opened + 1] = reg[id].name return true end,
     }
     if not (T and T.SettingsPage) then
-        local loaded, why = pcall(function() assert(loadfile("Libs/BiSTheme/Settings.lua"))() end)
+        local loaded, why = pcall(function() assert(loadfile("Libs/BiSKit/Settings.lua"))() end)
         ok(loaded, "the shared Settings kit loads headless", tostring(why))
         T = BiSTheme
     end

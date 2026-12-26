@@ -42,8 +42,8 @@
 ]]
 BiSTheme = BiSTheme or {}
 local T = BiSTheme
-if (T.SETTINGS_MINOR or 0) >= 3 then return end
-T.SETTINGS_MINOR = 3
+if (T.SETTINGS_MINOR or 0) >= 4 then return end
+T.SETTINGS_MINOR = 4
 
 -- palette fallback: only when this file is embedded and no other BiSTheme file ran (as the others do)
 if not T.rgb then
@@ -130,6 +130,19 @@ local function version(addon)
   return ok and type(v) == "string" and v or nil
 end
 
+--- What a page is called: the addon's whole name when it gave one (`name` = "BiS>OS"), else "BiS> " and its title.
+function T.SettingsName(addon)
+  local page = T.settingsPages[addon]
+  local spec = page and page.spec or {}
+  return spec.name and tostring(spec.name) or "BiS> " .. tostring(spec.title or addon)
+end
+--- The addon's own icon (its TOC's), or nil.
+local function icon(addon)
+  local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+  local ok, v = pcall(get, addon, "IconTexture")
+  return ok and type(v) == "string" and v ~= "" and v or nil
+end
+
 local function categoryID(cat)
   if type(cat) ~= "table" then return nil end
   if cat.GetID then
@@ -192,8 +205,11 @@ function T.PaintSettingsRoot()
         r:SetHeight(P.ROW)
         r.bg = tex(r, "BACKGROUND", "sunken", 0.6)
         r.bg:SetAllPoints()
+        r.icon = r:CreateTexture(nil, "ARTWORK")
+        r.icon:SetSize(24, 24)
+        r.icon:SetPoint("LEFT", 8, 0)
         r.name = fs(r, P.HEAD, "ink", "")
-        r.name:SetPoint("LEFT", 10, 6)
+        r.name:SetPoint("LEFT", 40, 6)
         r.ver = fs(r, P.SMALL, "dim", "")
         r.ver:SetPoint("LEFT", r.name, "RIGHT", 8, 0)
         r.state = fs(r, P.SMALL, "ink2", "")
@@ -206,7 +222,10 @@ function T.PaintSettingsRoot()
       r:ClearAllPoints()
       r:SetPoint("TOPLEFT", f, "TOPLEFT", P.PAD, y)
       r:SetPoint("RIGHT", f, "RIGHT", -P.PAD, 0)
-      r.name:SetText("BiS> " .. tostring(spec.title or addon))
+      r.name:SetText(T.SettingsName(addon))
+      local pic = icon(addon)
+      if pic then r.icon:SetTexture(pic) end
+      r.icon:SetShown(pic ~= nil)
       r.ver:SetText(version(addon) or "")
       local okS, s = pcall(function() return spec.status and spec.status() end)
       r.state:SetText(okS and type(s) == "string" and s or "")
@@ -267,7 +286,7 @@ function T.SettingsPage(addon, spec)
   if root and not page.category and S and S.RegisterCanvasLayoutSubcategory then
     local f = CreateFrame("Frame")
     f:Hide()
-    local ok, sub = pcall(S.RegisterCanvasLayoutSubcategory, root.category, f, "BiS> " .. tostring(spec.title or addon))
+    local ok, sub = pcall(S.RegisterCanvasLayoutSubcategory, root.category, f, T.SettingsName(addon))
     if ok and sub then
       page.frame, page.category = f, sub
       f:SetScript("OnShow", function() T.ShowSettingsPage(addon) end)
@@ -283,6 +302,16 @@ function T.ShowSettingsPage(addon)
   local page = T.settingsPages[addon]
   if not (page and page.frame and page.spec) then return end
   local f, spec, P = page.frame, page.spec, T.SETTINGS
+  if spec.whole then
+    -- THE WHOLE PAGE IS THE ADDON'S (minor 4): drawn once, painted every time it shows
+    if not f.built then
+      f.built = true
+      local okB, why = pcall(spec.whole, f)
+      if not okB and geterrorhandler then pcall(geterrorhandler(), addon .. " page: " .. tostring(why)) end
+    end
+    if spec.refresh then pcall(spec.refresh, f) end
+    return
+  end
   if not f.title then
     f.title = fs(f, P.TITLE, "accent", "")
     f.title:SetPoint("TOPLEFT", P.PAD, -P.PAD)
@@ -295,7 +324,7 @@ function T.ShowSettingsPage(addon)
     f.body:SetPoint("TOPLEFT", f, "TOPLEFT", P.PAD, -(P.PAD + P.TITLE + 6 + 34))
     f.body:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -P.PAD, P.PAD)
   end
-  f.title:SetText("BiS> " .. tostring(spec.title or addon))
+  f.title:SetText(T.SettingsName(addon))
   f.ver:SetText(version(addon) or "")
   f.about:SetText(spec.about or "")
   if spec.open and spec.open.func then
