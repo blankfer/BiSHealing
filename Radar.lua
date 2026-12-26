@@ -3200,7 +3200,10 @@ function RD.DeckLayout(T, order)
     -- under the deck's taller alert strip; when the target pair sits in the top row, a band for its header line too (Arn,
     -- 15 Nov, a screenshot: "TARGET - ITS TARGET" was drawn over the alert boxes)
     local band = (RD.DECK_HEADER and place.target and place.target.y == 0) and RD.DECK_LABEL_H or 0
-    local x0, y0 = (W - place.w) / 2, C.pad + RD.DeckHead() + band
+    -- THE SHIELD ALARM'S BAND (ShieldAlarm.lua, 15 Dec 2026): over the boxes, under the alert strip, the boxes' width
+    local alarm = RD.ShieldBandH and RD.ShieldBandH() or 0
+    local x0, y0 = (W - place.w) / 2, C.pad + RD.DeckHead() + band + alarm
+    if RD.ShieldBand then RD.ShieldBand(x0, C.pad + RD.DeckHead() + band, place.w) end
     local placed = {}
     -- THE ICONS UNDER THE BAR (15 Nov 2026). The kick and the cures are secure buttons that keep their click while unseen
     -- (a secure button's mouse may not change in a fight) - laid over the bar they ate the heal (Arn: "the middle part of
@@ -4613,6 +4616,13 @@ function RD.BuildSwitches()
         if s.key == "cols" then
             y = RD.BuildSortRow(p, y, font)                            -- the sort: one row that cycles (sheet 6)
             p.flow[#p.flow + 1] = { el = p.sortRow, h = RD.SW_ROW_H }
+        end
+        -- a row of another file's under its switch (ShieldAlarm.lua's sound row, 15 Dec 2026): builder(p, y, font) -> y, row
+        local after = RD.SW_AFTER and RD.SW_AFTER[s.key]
+        if after then
+            local el
+            y, el = after(p, y, font)
+            if el then p.flow[#p.flow + 1] = { el = el, h = RD.SW_ROW_H } end
         end
     end
     local reset = CreateFrame("Button", nil, p)
