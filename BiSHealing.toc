@@ -8,7 +8,7 @@
 ## SavedVariables: BiSHealingDB
 ## SavedVariablesPerCharacter: BiSHealingCharDB
 ## X-Category: Raid Frames
-## IconTexture: Interface\Icons\Spell_Nature_HealingWaveGreater
+## IconTexture: Interface\AddOns\BiSHealing\Media\Icon
 ## X-Curse-Project-ID: 1703250
 ## X-CurseForge-GameVersionType: Burning Crusade
 
@@ -88,3 +88,5 @@ API.lua
 
 UI\options.lua
 UI\minimap.lua
+# your spec's sign in the tablet on the minimap button
+Spec.lua
