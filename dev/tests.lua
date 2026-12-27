@@ -4099,8 +4099,8 @@ do
     for _, sec in ipairs(NS.CFG.Sections()) do
         for _, o in ipairs(sec.options) do if o.key == "scale" then found = o end end
     end
-    ok(found and found.kind == "step" and found.min == 0.5 and found.max == 2 and found.label == "size",
-       "the options window has a stepper for it (50-200%: the radar's range; the cells' setter keeps theirs)")
+    ok(found and found.kind == "step" and found.label == "size" and found.get(d) == d.scale and found.min == FG.SCALE_MIN
+       and found.max == FG.SCALE_MAX, "the options window has a stepper for it, ending where the cells end (27 Dec 2026)")
     local keepS = d.scale
     found.set(d, 2)
     ok(d.scale == FG.SCALE_MAX, "the cells never go past their own limit, whatever the stepper asks", d.scale)
@@ -11535,21 +11535,51 @@ do
     -- ONE SWITCH BACK
     local row
     for _, o in ipairs(NS.UI.Rows()) do if o.key == "look" then row = o end end
-    ok(row and row.kind == "seg" and table.concat(row.values, ",") == "classic,cockpit,radar" and row.help
-       and row.help:find("radar - ", 1, true),
-       "the options window has a look row: classic, cockpit, radar (Arn, 11 Nov 2026: \"can you not make it cut off\")")
+    ok(row and row.kind == "seg" and table.concat(row.values, ",") == "classic,deck" and row.help
+       and row.help:find("deck - ", 1, true),
+       "the options window has a look row: classic or deck (27 Dec 2026: three looks were one too many)")
     local keepL = NS.DB().look
     for _, v in ipairs(row.values) do
         ok(#v <= 7, "the button word fits the kit's segment: " .. v)
     end
-    row.set(nil, "radar")
-    ok(NS.DB().look == "radar" and row.get() == "radar", "the radar button sets the radar look, and shows it picked")
-    ok(NS.DO.look("dashboard") == "radar" and NS.DO.look("dash") == "radar", "its one-evening name still answers")
+    ok(d.look == "cockpit" and row.get() == "classic", "cockpit is classic in dark colours: the row says classic")
+    row.set(nil, "deck")
+    ok(NS.DB().look == "radar" and row.get() == "deck", "the deck button sets the deck (saved as \"radar\", which other addons read), and shows it picked")
+    ok(NS.DO.look("dashboard") == "radar" and NS.DO.look("dash") == "radar" and NS.DO.look("deck") == "radar", "every name it ever had still answers")
+    -- THE DARK COLOURS ARE REMEMBERED: to the deck and back
+    row.set(nil, "classic")
+    ok(NS.DB().look == "cockpit" and NS.Dress() == "cockpit", "back from the deck: classic, in the dark colours they had")
+    local dress = NS.CFG.DressRow()
+    ok(dress.kind == "toggle" and dress.get() == true and dress.help, "the BiS> page has the switch for them")
+    NS.DO.look("deck")
+    dress.set(nil, false)
+    ok(NS.DB().look == "radar" and dress.get() == false, "switched off while the deck is up: the deck stays")
+    row.set(nil, "classic")
+    ok(NS.DB().look == "classic", "and classic comes back plain")
+    dress.set(nil, true)
+    ok(NS.DB().look == "cockpit", "on again: at once")
+    dress.set(nil, false)
+    -- what a player reads says deck
+    do
+        local heard, real = {}, _G.DEFAULT_CHAT_FRAME
+        _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) heard[#heard + 1] = tostring(m) end }
+        SlashCmdList.BISHEALING("look deck")
+        _G.DEFAULT_CHAT_FRAME = real
+        ok((heard[#heard] or ""):find("look: deck", 1, true) and NS.DB().look == "radar", "/bish look deck says deck", heard[#heard])
+        for _, o in ipairs(NS.UI.Rows()) do
+            local w = ((o.help or "") .. " " .. (o.label or "")):lower()
+            ok(not w:find("radar", 1, true) and not w:find("engineer", 1, true), "no option says radar or engineer: " .. o.key)
+        end
+        for _, e in ipairs(NS.CFG.Entries()) do
+            local w = (e.title .. " " .. (e.desc or "") .. " " .. (e.usage or "")):lower()
+            ok(not w:find("radar", 1, true) and not w:find("engineer", 1, true), "nor the BiS> page: " .. e.key)
+        end
+    end
     NS.DB().look = "dashboard"
     ok(FG.Look() == "radar" and NS.DB().look == "radar", "a save holding \"dashboard\" reads as radar, and is written so")
     NS.DO.look(keepL)
-    row.set(d, "classic")
-    ok(d.look == "classic" and f.__look == "classic", "classic picked: every cell back at once")
+    NS.DO.dress(false)                                  -- (27 Dec 2026: the row's "classic" keeps the dark colours)
+    ok(d.look == "classic" and f.__look == "classic", "the dark colours off: every cell back at once")
     ok(not f.band.__shown and not f.bezel.top.__shown and not f.lamp.__shown and not f.readoutBox.__shown,
        "no strip, no bezel, no lamp, no readout window")
     ok(f.targetRing:GetFrameLevel() == f:GetFrameLevel() + 2 and f.notTarget:GetFrameLevel() == f:GetFrameLevel() + 3
@@ -13184,7 +13214,8 @@ do
         ok(RD.HeardError("Not enough mana") == nil and sp2.los.word.__text == "RNG", "any other error: nothing new")
         ok(RD.HeardError(secretString()) == nil, "a secret error text is never read")
         d.flash = false
-        ok(RD.HeardError(LOSMSG) == nil, "the grid's LOS flash switched off: off here too")
+        -- 27 Dec 2026: `flash` = false is what every NEW install starts with (NS.QUIET) - it kept their deck silent
+        ok(NS.QUIET.flash == false and RD.HeardError(LOSMSG) == "LOS", "a new install (the classic cells' flash off): the deck still says LOS")
         d.flash = true
         sp2.heal.__scripts.OnLeave(sp2.heal)
         ok(RD.over == nil and RD.HeardError(LOSMSG) == nil, "the mouse gone: nothing")
@@ -14659,7 +14690,46 @@ do
             ok(NS.DO.look() == "classic" and not RD.Active() and not FG.Hidden(d), "no word walks on: radar -> classic, the grid back")
             local e2, why2 = _G.BiSHealingAPI.RadarEdge()
             ok(e2 == nil and why2 == "not shown" and _G.BiSHealingAPI.Look() == "classic", "classic: RadarEdge says not shown")
-            ok(NS.DO.look() == "cockpit" and NS.DO.look() == "radar" and RD.Active(), "classic -> cockpit -> radar")
+            ok(NS.DO.look() == "radar" and RD.Active(), "no word again: back to the deck")
+            -- HIDE, SHOW AND CENTRE MOVE THE DECK (27 Dec 2026: they only ever moved the classic cells)
+            do
+                local function rowOf(k) for _, o in ipairs(NS.UI.Rows()) do if o.key == k then return o end end end
+                local showRow, sizeRow, keepCells = rowOf("shown"), rowOf("scale"), d.shown
+                local shownApi = _G.BiSHealingAPI.Shown
+                SlashCmdList.BISHEALING("hide")
+                ok(not RD.Active() and not RD.frame:IsShown() and showRow.get(d) == false and shownApi() == false, "/bish hide: the deck is gone, the switch and the API say so")
+                ok(FG.Hidden(d) and d.shown == keepCells, "and the classic cells do not come up in its place, their own switch untouched")
+                SlashCmdList.BISHEALING("show")
+                ok(RD.Active() and RD.frame:IsShown() and showRow.get(d) == true and shownApi() == true, "/bish show: back")
+                d.shown = false
+                ok(RD.On() and showRow.get(d) == true, "cells hidden long ago: an update never takes the deck away")
+                d.shown = keepCells
+                STATE.inCombat = true
+                showRow.set(nil, false)
+                ok(RD.Active() and RD.frame:IsShown() and RD.pending, "hidden in a fight: it waits")
+                STATE.inCombat = false
+                fire(RD.events, "PLAYER_REGEN_ENABLED")
+                ok(not RD.Active() and not RD.frame:IsShown() and FG.Hidden(d), "the fight over: gone")
+                NS.DO.look("deck")
+                ok(RD.Active() and not RD.Hidden(), "picking the deck brings a hidden one back")
+                NS.DB().radar.pos = { "TOPLEFT", "TOPLEFT", 9000, 9000 }
+                RD.Place()
+                NS.DO.center()
+                local p, _, _, x, y = RD.frame:GetPoint(1)
+                ok(NS.DB().radar.pos == nil and p == "CENTER" and x == -260 and y == -40, "centre: a deck dragged out of reach is back", tostring(p) .. " " .. tostring(x))
+                sizeRow.get(d)
+                ok(sizeRow.min == RD.SCALE_MIN and sizeRow.max == RD.SCALE_MAX, "the size arrows end where the deck does", sizeRow.max)
+                local keepSize = RD.Scale()
+                SlashCmdList.BISHEALING("scale 80")
+                ok(math.abs(RD.Scale() - 0.8) < 1e-9, "/bish scale 80 sizes the deck", RD.Scale())
+                RD.SetScale(keepSize)
+                NS.DB().radar.pos = nil
+                RD.Place()
+                NS.DO.look("classic")
+                sizeRow.get(d)
+                ok(sizeRow.min == FG.SCALE_MIN and sizeRow.max == FG.SCALE_MAX, "and on classic where the cells do", sizeRow.max)
+                NS.DO.look("deck")
+            end
             STATE.inCombat = true
             ok(NS.DO.look("classic") == "classic" and RD.Active() and RD.pending, "in a fight: the radar stays till the fight's end (pending)")
             STATE.inCombat = false

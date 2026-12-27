@@ -41,10 +41,10 @@ OV.MODES = { "off", "any", "half", "75%" }
 OV.SHARES = { any = 1.0, half = 0.5, ["75%"] = 0.25 }
 -- the options' help box holds about three lines, so the row says it short (Arn's screenshot, 12 Nov: the long one ran
 -- off the bottom); /bish overword prints the whole of it
-OV.HELP = "OVER/H under a teammate (radar, engineer view) when your heal would be wasted: your heal (the middle of its "
+OV.HELP = "The deck: OVER/H on a teammate's box when your heal would be wasted: your heal (the middle of its "
     .. "tooltip, that button's rank) against what they miss (minus heals on their way). any - any overheal. half - more "
     .. "than half wasted. 75% - three quarters. HoTs not judged."
-OV.HELP_LONG = "OVER/H shows under a teammate on the radar (under their box in the engineer view) when your heal would be "
+OV.HELP_LONG = "OVER/H shows on a teammate's box on the deck when your heal would be "
     .. "wasted. Your heal = the middle of its tooltip (\"heals for X to Y\") for the rank on that mouse button - on hover "
     .. "the heal on the button you pick in 'hover heal' (hold shift, ctrl or alt for theirs; when that button holds no "
     .. "heal - Nature's Swiftness, a res - the next button that does), on a click the heal you started. A macro bind "

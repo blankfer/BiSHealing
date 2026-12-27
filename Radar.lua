@@ -196,9 +196,24 @@ end
 -- look is the only switch. The black box rail along the bottom shows for everyone (Arn: "bottom rail is not hidden
 -- everyone sees it"); its codes need the key addon either way. The brains need the private key addon; the test
 -- camera is its own alpha feature.
-function RD.On()
+--- Is the deck the look they picked? (RD.On: and switched on.)
+function RD.Picked()
     local FG = NS.FG
     return (FG and FG.Look and FG.Look() == "radar") or false
+end
+--- The deck's own show / hide switch (`/bish hide`, the options), saved with the deck's settings - never the cells' `shown`.
+function RD.Hidden() return db().hidden == true end
+function RD.SetHidden(hide, quiet)
+    db().hidden = hide and true or nil
+    if not quiet and RD.Picked() then RD.Apply() end          -- in a fight: RD.pending, at its end
+    return RD.Hidden()
+end
+--- The deck is the look AND it is switched on.
+function RD.On() return RD.Picked() and not RD.Hidden() end
+--- Back to where it stood on the first day (out of a fight: RD.Place refuses in one).
+function RD.Center()
+    db().pos = nil
+    return RD.Place()
 end
 --- Once: the alpha radar on = the radar look (written down, `dash1` on the account). Answers true when it moved one.
 function RD.DashStamp()
@@ -8693,11 +8708,11 @@ function RD.ClickWords()
     return clickWords
 end
 
---- A failed click: the word under the pip under the mouse, fading by itself. The grid's switch (`flash`) turns it off
---- here too. Answers the word, or nil.
+--- A failed click: the word under the pip under the mouse, fading by itself. Answers the word, or nil.
+--- THE CLASSIC CELLS' `flash` IS NOT ASKED ANY MORE (27 Dec 2026): since 1.0 a new install starts with it OFF, so every
+--- new player's deck stayed silent about line of sight and range while its own switch ("LOS / RANGE / OVER boxes")
+--- said on - and Arn's save, older than that, showed them. The deck's switch only picks where the word stands.
 function RD.HeardError(msg)
-    local d = NS.DB()
-    if d.flash == false then return nil end
     if type(msg) ~= "string" or (NS.Secret and NS.Secret(msg)) then return nil end
     local word = RD.ClickWords()[msg]
     -- the res under the mouse (RD.ArmRes): LOS stays a while; RANGE it already says by itself
@@ -8982,7 +8997,7 @@ function RD.Apply()
         RD.Arm()
         startTicker()
     else
-        RD.shownFor = nil
+        RD.shownFor, RD.pending = nil, nil
         if RD.frame then RD.frame:Hide() end
         stopTicker()
     end
@@ -9049,8 +9064,7 @@ function RD.Command(rest)
         RD.Place()
         P("radar scale: %d%%", math.floor((db().scale or 1) * 100 + 0.5))
     elseif word == "center" or word == "centre" then
-        db().pos = nil
-        RD.Place()
+        RD.Center()
         P("radar: back in its place")
     elseif word == "brains" then
         RD.BrainsSay(P)
