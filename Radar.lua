@@ -2993,7 +2993,7 @@ function RD.DeckRow(sp, row, kick, ks, cs, rb)
     local cut = R
     if #shown > 0 then
         local need = math.max(#shown * (cs + 2), (R - L) * RD.FOOT_CURE)
-        cut = (kick and sp.bogey) and math.max(R - need, L + ks + 2) or L
+        cut = (kick and sp.bogey) and math.max(R - math.floor(need + 0.5), L + ks + 2) or L
     end
     local kr, cl = cut, cut
     if rb then                                         -- Rebirth's square stands between the two
@@ -3008,7 +3008,12 @@ function RD.DeckRow(sp, row, kick, ks, cs, rb)
         RD.KickFace(sp.bogey, ks)
     end
     local w = #shown > 0 and (R - cl) / #shown or 0
-    for n, c in ipairs(shown) do put(c.box, R - n * w, R - (n - 1) * w) end
+    local edge = R                                     -- whole pixels: crisp edges, the last one takes what is left
+    for n, c in ipairs(shown) do
+        local l = n == #shown and cl or R - math.floor(n * w + 0.5)
+        put(c.box, l, edge)
+        edge = l
+    end
 end
 
 --- Out of the deck: every box's plate and callsign away (the radar and the engineer's view draw neither); the kick back
