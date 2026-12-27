@@ -298,6 +298,20 @@ function EN.Box(sp)
         if mask and t and t.AddMaskTexture then t:AddMaskTexture(mask) end
         return o
     end
+    -- HEALING THEY CANNOT TAKE and THE SHIELD (EN.Shield): the first is a dark piece at the end of the health, under the
+    -- overheal; the second a thin line along the top of the bar
+    local habs = band(EN.HABS, fill, "TOPRIGHT")
+    local shield = CreateFrame("StatusBar", nil, box)
+    shield:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
+    shield:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, 0)
+    shield:SetHeight(EN.SHIELD_H)
+    shield:SetStatusBarTexture(EN.TEX)
+    shield:SetStatusBarColor(EN.SHIELD[1], EN.SHIELD[2], EN.SHIELD[3], EN.SHIELD[4])
+    shield:SetMinMaxValues(0, 1)
+    shield:SetValue(0)
+    local bl = bar.GetFrameLevel and bar:GetFrameLevel()
+    if type(bl) == "number" then habs:SetFrameLevel(bl + 2) shield:SetFrameLevel(bl + 4) end
+    e.habs, e.shield = habs, shield
     local over = band(EN.OVER, box, "TOPRIGHT")
     -- a white tick where the waste begins (the grid's overTick), masked the same way: drawn only when there IS an overheal
     local overFill = over:GetStatusBarTexture()
@@ -717,6 +731,7 @@ function EN.Size(sp)
     local h = b.GetHeight and b:GetHeight()
     if type(w) == "number" and w > 2 and type(h) == "number" and h > 2 then
         e.over:SetSize(w - 2, h - 2 - hh)
+        e.habs:SetSize(w - 2, h - 2 - hh)
         e.overHover:SetSize(w - 2, h - 2 - hh)
     end
 end
@@ -1744,6 +1759,41 @@ function EN.PaintStatusAll()
     end
 end
 
+--[[ THE SHIELD ON THE DECK (27 Dec 2026, Arn: "we can see shields, but I haven't put the shields on there ... Blizzard is
+  basically giving us a secret hose. We just need to tell it where to point it"). Classic has drawn both since October; the
+  deck never did. How much a shield still takes (UnitGetTotalAbsorbs) is a thin pale line along the top of the health, from
+  the left, as long as the shield is against their full health - a line, so the missing health on the right stays in sight.
+  Healing a debuff will swallow (UnitGetTotalHealAbsorbs) is the end of the health gone dark, as in classic. Both handed
+  over untouched, on the game's own events only; nothing ticks. Switch `shield`, on. ]]
+EN.SHIELD_H = 4
+EN.SHIELD = { 1.00, 0.97, 0.80, 0.95 }                    -- art
+EN.HABS = { 0.28, 0.02, 0.07, 0.92 }                      -- art (FG.HEAL_ABSORB)
+EN.HEAL_EVENTS = { "UNIT_HEAL_PREDICTION", "UNIT_ABSORB_AMOUNT_CHANGED", "UNIT_HEAL_ABSORB_AMOUNT_CHANGED" }
+function EN.Shield(sp)
+    local e = sp and sp.en
+    if not (e and e.shield and sp.unit) then return false end
+    local RD = NS.RD
+    local on = not (RD and RD.Sw) or RD.Sw("shield")
+    e.shield:SetShown(on)
+    e.habs:SetShown(on)
+    if not on then return false end
+    local okM, mx = pcall(UnitHealthMax, sp.unit)
+    if not okM then return false end
+    EN.Pour(UnitGetTotalAbsorbs, e.shield, sp.unit, mx)
+    EN.Pour(UnitGetTotalHealAbsorbs, e.habs, sp.unit, mx)
+    return true
+end
+--- One amount of the game's straight into a bar, never looked at.
+function EN.Pour(ask, bar, unit, mx)
+    if type(ask) ~= "function" then return false end
+    local ok, v = pcall(ask, unit)
+    if not ok then return false end
+    if v == nil then v = 0 end
+    pcall(bar.SetMinMaxValues, bar, 0, mx)
+    pcall(bar.SetValue, bar, v)
+    return true
+end
+
 --- Heals on their way into the box's incoming bar, untouched, on their max (asked here when not handed). True = drawn.
 function EN.Incoming(sp, mx)
     local e = sp and sp.en
@@ -1837,6 +1887,7 @@ function EN.Layout(con)
                 EN.Box(sp)
                 EN.Size(sp)
                 EN.Paint(sp)
+                EN.Shield(sp)
             elseif sp.en then
                 sp.en.box:Hide()
                 sp.en.ghost:Hide()
@@ -1848,8 +1899,9 @@ function EN.Layout(con)
     EN.HeadBoxes()                                                      -- the three boxes on the surface showing now
     -- heals on their way: heard only while the console shows (a raid's predictions cost nothing on the radar)
     if EN.events and EN.events.UnregisterEvent then
-        if con then pcall(EN.events.RegisterEvent, EN.events, "UNIT_HEAL_PREDICTION")
-        else EN.events:UnregisterEvent("UNIT_HEAL_PREDICTION") end
+        for _, ev in ipairs(EN.HEAL_EVENTS) do
+            if con then pcall(EN.events.RegisterEvent, EN.events, ev) else EN.events:UnregisterEvent(ev) end
+        end
     end
     EN.ArmHeadMana(con)                                                 -- the header's mana fill: who, and its events
     EN.ArmLossSay()                                                     -- the switch may have changed
@@ -2107,6 +2159,12 @@ ev:SetScript("OnEvent", function(_, event, unit, ptype)
     if event == "UNIT_HEAL_PREDICTION" then
         for _, sp in ipairs((NS.RD and NS.RD.spokes) or {}) do
             if sp.unit == unit and sp.en and sp.en.box:IsShown() then EN.Incoming(sp) end
+        end
+        return
+    end
+    if event == "UNIT_ABSORB_AMOUNT_CHANGED" or event == "UNIT_HEAL_ABSORB_AMOUNT_CHANGED" then
+        for _, sp in ipairs((NS.RD and NS.RD.spokes) or {}) do
+            if sp.unit == unit and sp.en and sp.en.box:IsShown() then EN.Shield(sp) end
         end
         return
     end

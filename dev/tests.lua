@@ -12877,6 +12877,25 @@ do
             ok(EN.Incoming(sp) and e.inc:GetValue() == INC and select(2, e.inc:GetMinMaxValues()) ~= nil,
                "heals on their way handed to it untouched (a secret), on their max")
             ok(EN.events.__events and EN.events.__events.UNIT_HEAL_PREDICTION, "it listens for heal predictions while the console shows")
+            do   -- THE SHIELD (27 Dec 2026)
+                local kA, kH = _G.UnitGetTotalAbsorbs, _G.UnitGetTotalHealAbsorbs
+                local A, H, A2 = secret(), secret(), secret()
+                _G.UnitGetTotalAbsorbs = function(u) return u == "party1" and A or 0 end
+                _G.UnitGetTotalHealAbsorbs = function(u) return u == "party1" and H or 0 end
+                ok(EN.Shield(sp) and e.shield:GetValue() == A and e.habs:GetValue() == H, "the shield and the healing they cannot take: handed over untouched")
+                ok(e.shield.__h == EN.SHIELD_H and e.shield.points[1][2] == e.bar and e.habs.points[1][2] == e.bar:GetStatusBarTexture(),
+                   "the shield a thin line on top of the health; the other the health's own end")
+                A = A2
+                fire(EN.events, "UNIT_ABSORB_AMOUNT_CHANGED", "party1")
+                ok(e.shield:GetValue() == A2, "the game says the shield changed: the line follows")
+                RD.SetSw("shield", false) EN.Shield(sp)
+                ok(not e.shield:IsShown() and not e.habs:IsShown(), "the switch off: neither")
+                RD.SetSw("shield", true) EN.Shield(sp)
+                ok(e.shield:IsShown(), "on again")
+                _G.UnitGetTotalAbsorbs = nil
+                ok(EN.Shield(sp) == true, "a client without shields: no error")
+                _G.UnitGetTotalAbsorbs, _G.UnitGetTotalHealAbsorbs = kA, kH
+            end
             local INC2 = secret()
             INC = INC2
             fire(EN.events, "UNIT_HEAL_PREDICTION", "party1")

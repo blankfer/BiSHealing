@@ -1810,6 +1810,8 @@ RD.SW = {
       tip = "The name header fills with that person's mana, with the % at its right end. A shaman's or mage's in violet so it stands apart from their blue health bar; a warrior's rage in red, a rogue's energy in orange, a druid's by form (bear rage red, cat energy yellow, else mana). Needs Name header on." },
     { key = "resbar", group = "LOOK",      name = "Resource bar",            layout = true,
       tip = "Under each health bar: that person's mana, rage or energy. Your interrupt and your cures live on it and light up when there is something to do. Off: the row stays dark." },
+    { key = "shield", group = "LOOK",      name = "Shields",                 layout = true,
+      tip = "A thin pale line along the top of the health: how much their shield still takes. The end of the health goes dark when a debuff will swallow that much healing." },
     { key = "timeline", group = "LOOK",    name = "Time on the box",         layout = true,
       tip = "A thin line under their health while they carry your Riptide, Light's Vigil, Oath of Light, Rejuvenation or Regrowth. It runs out with the spell and turns grey when the heal it helps would land too late." },
     { key = "bb",     group = "LOOK",      name = "Black box",               tip = "The red light and the keypad under the window." },
