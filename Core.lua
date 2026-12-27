@@ -251,10 +251,26 @@ function NS.DO.clique(on)
     return d.clique
 end
 
+--- Is what the player's look puts on the screen switched on? The deck has a switch of its OWN (`radar.hidden`, 27 Dec 2026):
+--- until then hide / show / centre only ever moved the classic cells, and the deck sat there ignoring them. Not the same
+--- switch on purpose - somebody who hid the cells and then took up the deck must not lose the deck to an update.
+function NS.IsShown()
+    local db, RD = DB(), NS.RD
+    if RD and RD.Picked and RD.Picked() then return not RD.Hidden() end
+    return db.shown ~= false
+end
+
 function NS.DO.show(on)
-    local db = DB()
-    if on == nil then on = not (db.shown ~= false) end
-    db.shown = on and true or false
+    local db, RD = DB(), NS.RD
+    if on == nil then on = not NS.IsShown() end
+    on = on and true or false
+    if RD and RD.Picked and RD.Picked() then
+        RD.SetHidden(not on)
+        if NS.Announce then NS.Announce("BiSHealing_Shown", on) end
+        Print("the deck is %s%s", on and "shown" or "hidden", RD.On() ~= RD.Active() and " - after this fight" or "")
+        return on
+    end
+    db.shown = on
     if NS.Announce then NS.Announce("BiSHealing_Shown", db.shown) end   -- API.lua, for other addons
     if InCombatLockdown and InCombatLockdown() then
         Print("the frames change when the fight ends: the client will not move them now")
@@ -283,6 +299,12 @@ function NS.DO.center()
     if not a then return end
     if InCombatLockdown and InCombatLockdown() then
         Print("not in combat -- the cells are secure frames and the client will not move them now")
+        return
+    end
+    local RD = NS.RD
+    if RD and RD.Picked and RD.Picked() then            -- the deck is what they see: it is the deck that comes back
+        RD.Center()
+        Print("the deck is back in its place -- drag its top strip to put it somewhere else")
         return
     end
     DB().gridPos = nil              -- forget where it was dragged to, then take the default
@@ -410,6 +432,10 @@ function NS.DO.now(arg)
     if FG and FG.Layout then FG.Layout() end
     Print("BiS> now is %s%s", d.now and "|cff4fd0cfon|r" or "|cfff08cb0off|r",
         d.now and (" - " .. tostring(d.nowAt or "under")) or "")
+    -- a switch that says on while nothing shows looks broken: say where it lives
+    if d.now and NS.RD and NS.RD.Picked and NS.RD.Picked() then
+        Print("  it stands beside the classic cells - the deck has buttons of its own")
+    end
     if d.now and FN then
         local mine = FN.Mine and FN.Mine() or {}
         Print("  buttons: |cffb980ff%s|r", #mine > 0 and table.concat(mine, " ") or "none yet")
@@ -1627,21 +1653,35 @@ local PVP_SAID = {
 --- 11 Nov 2026, "radar" - the radar in the grid's place (Arn: "take this alpha and add it to the look of bis
 --- healing"). No argument walks the three. The cells are dressed again at once (paint only, safe in a fight); the
 --- dashboard comes and goes through RD.Apply, which waits for the fight's end when it must.
-NS.LOOK_ORDER = { "classic", "cockpit", "radar" }
+--- TWO LOOKS SINCE 27 DEC 2026: the DECK and CLASSIC; "cockpit" is classic in dark colours (`dress` remembers which of the
+--- two they wear, so going to the deck and back keeps it). The saved word for the deck stays "radar" - other addons and
+--- every save read it - and only what a player reads says deck. No argument: the other one of the two.
+function NS.LookWord(v) return v == "radar" and "deck" or v end
+function NS.Dress()
+    local v = NS.FG and NS.FG.Look and NS.FG.Look() or "classic"
+    if v == "radar" then v = DB().dress end
+    return v == "cockpit" and "cockpit" or "classic"
+end
+--- The dark colours on or off: at once on classic, remembered for it while the deck is up.
+function NS.DO.dress(on)
+    local want = on and "cockpit" or "classic"
+    if NS.FG and NS.FG.Look and NS.FG.Look() == "radar" then DB().dress = want return want end
+    return NS.DO.look(want)
+end
 function NS.DO.look(how)
     local d = DB()
-    if how == "dash" or how == "dashboard" then how = "radar" end   -- its name for one evening (11 Nov 2026)
+    if how == "dash" or how == "dashboard" or how == "deck" then how = "radar" end   -- (its names: one evening, and since 27 Dec)
     if not (NS.FG and NS.FG.LOOKS and NS.FG.LOOKS[how or ""]) then
-        local cur = NS.FG and NS.FG.Look and NS.FG.Look() or "classic"
-        how = NS.LOOK_ORDER[1]
-        for i, v in ipairs(NS.LOOK_ORDER) do if v == cur then how = NS.LOOK_ORDER[i % #NS.LOOK_ORDER + 1] end end
+        how = (NS.FG and NS.FG.Look and NS.FG.Look() == "radar") and NS.Dress() or "radar"
     end
+    d.dress = how == "radar" and NS.Dress() or how
     d.look = how
+    if how == "radar" and NS.RD and NS.RD.SetHidden then NS.RD.SetHidden(false, true) end   -- picked = wanted on the screen
     if NS.FG and NS.FG.RedressAll then NS.FG.RedressAll() end
     -- the radar only when this turns it on or off (a re-apply re-lays the grid out)
     local RD = NS.RD
     if RD and RD.Apply and RD.On and RD.Active and RD.On() ~= RD.Active() then RD.Apply() end
-    Print("look: " .. how .. ((how == "radar" and InCombatLockdown and InCombatLockdown()) and "  (after this fight)" or ""))
+    Print("look: " .. NS.LookWord(how) .. ((how == "radar" and InCombatLockdown and InCombatLockdown()) and "  (after this fight)" or ""))
     return how
 end
 
@@ -2081,6 +2121,12 @@ end
 --- /bish scale 90 - a percentage, because nobody thinks of a frame as being 0.9 big.
 function NS.DO.scale(pct)
     local n = tonumber(pct)
+    local RD = NS.RD
+    if RD and RD.Picked and RD.Picked() then            -- the deck up: its size, like the options row
+        if n then RD.SetScale(n / 100) end
+        Print(("the deck is at %d%% - /bish scale 50 to 200, out of a fight"):format(math.floor(RD.Scale() * 100 + 0.5)))
+        return RD.Scale()
+    end
     if not n then
         local d = DB()
         Print(("the grid is at %d%% - /bish scale 60 to 160"):format(math.floor((d.scale or 1) * 100 + 0.5)))
@@ -2104,7 +2150,7 @@ end
 function NS.DO.help()
     local Print = function(line) return NS.Print(withShort(line)) end
     Print("the window is /bish, or the button on your minimap. Also:")
-    Print("  |cffb980ffshow|r |cffb980ffhide|r  the cells   |cffb980ffcenter|r  put them back")
+    Print("  |cffb980ffshow|r |cffb980ffhide|r  the frames   |cffb980ffcenter|r  put them back")
     Print("  |cffb980ffmouse|r  drag spells onto a mouse    |cffb980ffrescan|r  look at the group again")
     Print("  |cffb980ffscan|r   what this client will tell me")
     Print("  |cffb980ffbyid|r   what it will tell me about someone else's auras")

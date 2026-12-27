@@ -31,7 +31,8 @@
 --   BiSHealingAPI.Ready()
 --       -> true, or nil, "not ready".
 --   BiSHealingAPI.Shown()
---       -> true / false: the player's show/hide switch for the grid (/bish show, /bish hide),
+--       -> true / false: the player's show/hide switch for the frames of their look, the deck's or the
+--          classic cells' (/bish show, /bish hide),
 --          or nil, "not ready".
 --   BiSHealingAPI.CliqueOn()
 --       -> true when the player has handed every click on the cells to Clique (then the binds
@@ -71,7 +72,7 @@
 -- SINCE VERSION 2 (11 Nov 2026 - the radar look; Arn: "when i try and shift click the bis tools it trys to send the
 -- window and anchor it to the radar but only the left side is right")
 --   BiSHealingAPI.Look()
---       -> "classic", "cockpit" or "radar" - the look the player picked; or nil, "not ready".
+--       -> "classic", "cockpit" (classic in dark colours) or "radar" (the deck) - the look they picked; or nil, "not ready".
 --   BiSHealingAPI.RadarEdge()
 --       -> while the radar look is on screen: a FRAME to anchor to (never a texture: a box holding
 --          secure buttons may only be pinned to a frame) - the radar's whole outline,
@@ -184,7 +185,7 @@ end
 function API.Shown()
     local d, why = ready()
     if not d then return nil, why end
-    return d.shown ~= false
+    return NS.IsShown()
 end
 
 function API.CliqueOn()

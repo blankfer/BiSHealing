@@ -68,7 +68,10 @@ local NARROW = 120                      -- a bar one group wide (84) plus a litt
 function FG.Hidden(d)
     d = d or (NS.DB and NS.DB())
     if type(d) == "table" and d.shown == false then return true end
-    return (NS.RD and NS.RD.Active and NS.RD.Active()) and true or false
+    local RD = NS.RD
+    -- the deck is their look and they hid it: the cells do not come up in its place
+    if RD and RD.Picked and RD.Picked() and RD.Hidden() then return true end
+    return (RD and RD.Active and RD.Active()) and true or false
 end
 
 function FG.HeaderWord(width)
