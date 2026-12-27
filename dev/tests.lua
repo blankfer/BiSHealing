@@ -14710,6 +14710,20 @@ do
                 STATE.inCombat = false
                 fire(RD.events, "PLAYER_REGEN_ENABLED")
                 ok(not RD.Active() and not RD.frame:IsShown() and FG.Hidden(d), "the fight over: gone")
+                ok(not RD.pending, "and nothing left waiting: the next fight's end does not lay it all out again")
+                do  -- BiS> now stands beside the classic cells: switched on under the deck, it says so
+                    local heard, real, was = {}, _G.DEFAULT_CHAT_FRAME, d.now
+                    _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) heard[#heard + 1] = tostring(m) end }
+                    NS.DO.now("on")
+                    local all = table.concat(heard, "\n")
+                    heard = {}
+                    NS.DO.now("off")
+                    local off = table.concat(heard, "\n")
+                    _G.DEFAULT_CHAT_FRAME = real
+                    d.now = was
+                    ok(all:find("beside the classic cells", 1, true) and not off:find("beside the classic", 1, true),
+                       "BiS> now switched on under the deck says where it stands", all)
+                end
                 NS.DO.look("deck")
                 ok(RD.Active() and not RD.Hidden(), "picking the deck brings a hidden one back")
                 NS.DB().radar.pos = { "TOPLEFT", "TOPLEFT", 9000, 9000 }
