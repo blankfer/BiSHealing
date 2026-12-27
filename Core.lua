@@ -778,6 +778,26 @@ function NS.DO.tank()
     if NS.FN and NS.FN.TankWhy then NS.FN.TankWhy() end
 end
 
+--- /bish vip (your target, on or off) | list | clear: the people you want up with the tanks (RD.IsVip).
+function NS.DO.vip(word)
+    local RD = NS.RD
+    if not (RD and RD.MarkVip) then return end
+    if word == "list" then
+        local names = RD.VipNames()
+        Print("your VIPs: %s", #names > 0 and table.concat(names, ", ") or "nobody (target them, then /bish vip)")
+        return
+    elseif word == "clear" then
+        RD.ClearVips()
+        Print("no VIPs now")
+        return
+    end
+    local name, on = RD.MarkVip()
+    if not name then Print("target a friendly player first, then /bish vip puts them up with the tanks") return end
+    local later = InCombatLockdown and InCombatLockdown() and " when this fight ends" or ""
+    if on then Print("%s is a VIP: up with the tanks%s, until you leave the group", name, later)
+    else Print("%s is no VIP any more: back to their place%s", name, later) end
+end
+
 function NS.DO.holds()
     local FN = NS.FN
     if not FN then Print("the now block is not loaded") return false end
@@ -2464,6 +2484,8 @@ SlashCmdList.BISHEALING = function(input)
         NS.DO.holds()
     elseif msg == "tank" then
         NS.DO.tank()
+    elseif msg == "vip" or msg:match("^vip%s+%a+$") then
+        NS.DO.vip(msg:match("^vip%s+(%a+)$"))
     elseif msg == "now" then
         NS.DO.now()
     elseif msg:match("^now%s+%a+$") then
@@ -2567,7 +2589,7 @@ NS.loaded = { found = false }
 -- These are SEPARATE TABLES, never aliases: two globals pointing at one table is one file saved
 -- and one lost, which would look exactly like the bug we are working around.
 -- (specNow / specBinds, 26 Nov 2026: the binds per spec are this character's, like the binds - Mouse.lua FM.SpecSwap)
-local MIRROR = { "binds", "minimap", "shown", "bindsSeeded", "dbver", "savedAt", "saves", "holds", "tank", "tankSize", "tankLift", "tankLook",
+local MIRROR = { "binds", "minimap", "shown", "bindsSeeded", "dbver", "savedAt", "saves", "holds", "tank", "vips", "tankSize", "tankLift", "tankLook",
                  "specNow", "specBinds" }
 
 local function copy(v)

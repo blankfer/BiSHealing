@@ -460,7 +460,7 @@ end
   drawn dim, and the enemy's cast, your interrupt and the cure light up over it. A bar of its own on the pip: the box
   (e.box) clips whatever leaves it. The power, the colours and the events are the name header's; while this bar stands the
   header carries no fill (one of each). Switch `resbar`, on. ]]
-EN.FOOT_GAP = 4                                           -- px of dark between the health and the bar
+EN.FOOT_GAP = 5                                           -- px of dark between the health and the bar (the time line runs in it)
 EN.FOOT_BG = { 0.03, 0.02, 0.05, 0.95 }                   -- art
 EN.FOOT_A = { [0] = 0.50, [1] = 0.38, [3] = 0.42 }        -- dimmer than the header's: never a second health bar; rage dimmest (a cast is red)
 function EN.HasFoot(sp) return sp and sp.foot and sp.foot.placed and true or false end
@@ -530,6 +530,105 @@ function EN.FootDress(sp, ptype, cls)
     local c = EN.PowerColor(ptype, cls)
     b:SetStatusBarColor(c[1], c[2], c[3], EN.FOOT_A[ptype] or EN.FOOT_A[0])
     return true
+end
+
+--[[ THE TIME ON THE BOX (27 Dec 2026, Arn: "it's crucial for the shaman to know how much longer [their] Riptide has ... if we
+  could just present that information somehow on the frame ... now there's enough cooldown where I could Riptide 2 people").
+  A thin line in the gap under each person's health: YOUR mark on them (RD.LineFor: Riptide, Light's Vigil, Oath of Light,
+  Rejuvenation / Regrowth), running out from right to left on that person's own clock; grey once the heal it helps would
+  land too late. The heal cue's word carries the seconds under EN.LINE_SECS where the box has room. No row under the
+  health: the line lies on the health's foot, its left two thirds (the right side stays clear). Our own clock and plain
+  numbers: one GetTime a tick, ten ticks a second, and only while a line is up. Switch `timeline`, on. ]]
+EN.LINE_H, EN.LINE_EVERY, EN.LINE_SECS = 3, 0.1, 60
+EN.LINE_LATE = { 0.48, 0.43, 0.55, 1 }                    -- art
+EN.LINE_COL = { rip = { 0.24, 1.00, 0.75, 1 }, vigil = { 1.00, 0.85, 0.35, 1 }, oath = { 1.00, 0.94, 0.66, 1 },   -- art
+                swift = { 0.62, 1.00, 0.42, 1 } }                                                                   -- art
+EN.lines = {}                                             -- the boxes whose line is up
+--- Where a box's line runs: in the gap over `row`, nil = on the health's foot. Out of a fight.
+function EN.PlaceLine(sp, row)
+    local pip, f = sp and sp.heal, NS.RD and NS.RD.frame
+    if not (pip and f) then return false end
+    local t = sp.line
+    if not t then
+        if InCombatLockdown and InCombatLockdown() then return false end      -- a child of the secure pip
+        t = CreateFrame("Frame", nil, pip)
+        t.tex = t:CreateTexture(nil, "OVERLAY")
+        t.tex:SetPoint("TOPLEFT", t, "TOPLEFT", 0, 0)
+        t.tex:SetPoint("BOTTOMLEFT", t, "BOTTOMLEFT", 0, 0)
+        t:Hide()
+        sp.line = t
+    end
+    t:ClearAllPoints()
+    local w = pip:GetWidth()
+    if row then
+        t:SetPoint("TOPLEFT", f, "TOPLEFT", row[1], -row[2])
+        t.full = row[3] - row[1]
+    else
+        t:SetPoint("BOTTOMLEFT", pip, "BOTTOMLEFT", 1, 1)
+        t.full = math.floor((type(w) == "number" and w or 30) * 2 / 3)
+    end
+    t:SetSize(t.full, EN.LINE_H)
+    local lvl = pip.GetFrameLevel and pip:GetFrameLevel()
+    if type(lvl) == "number" then t:SetFrameLevel(lvl + 7) end
+    return true
+end
+--- One box's line now; answers false when its time is over.
+function EN.LinePaint(sp, now)
+    local t = sp.line
+    local left = t.untilAt - now
+    if left <= 0 then return false end
+    t.tex:SetWidth(math.max(1, t.full * math.min(1, left / t.len)))
+    local late = left <= t.lead
+    if t.late ~= late then
+        t.late = late
+        local c = late and EN.LINE_LATE or t.col
+        t.tex:SetColorTexture(c[1], c[2], c[3], c[4])
+    end
+    local q = sp.cue
+    if t.secs and q and q.text and not late and left < EN.LINE_SECS then
+        local s = math.ceil(left)
+        if t.said ~= s then t.said = s q.word:SetText(q.text .. " " .. s) end
+    end
+    return true
+end
+--- A box's line up, moved or (untilAt nil) away: RD.RipMarks says so on every change of a mark.
+function EN.LineSet(sp, untilAt, len, lead, kind)
+    local t = sp and sp.line
+    if not t then return false end
+    local now = GetTime()
+    if not untilAt or untilAt <= now then
+        if EN.lines[sp] then EN.lines[sp] = nil t:Hide() end
+        t.untilAt = nil
+        return false
+    end
+    local RD = NS.RD
+    t.untilAt, t.len, t.lead, t.col = untilAt, math.max(1, len or 15), lead or 0, EN.LINE_COL[kind] or EN.LINE_COL.rip
+    t.late, t.said = nil, nil
+    t.secs = not (RD and RD.BoxHas) or RD.BoxHas(sp, "tags")
+    EN.lines[sp] = true
+    EN.LinePaint(sp, now)
+    t:Show()
+    local d = EN.lineDrive
+    if not d then
+        d = CreateFrame("Frame")
+        d.acc = 0
+        d:SetScript("OnUpdate", function(self, dt)
+            self.acc = self.acc + (dt or 0)
+            if self.acc < EN.LINE_EVERY then return end
+            self.acc = 0
+            EN.LineTick()
+        end)
+        EN.lineDrive = d
+    end
+    d:Show()
+    return true
+end
+function EN.LineTick()
+    local now = GetTime()
+    for sp in pairs(EN.lines) do
+        if not EN.LinePaint(sp, now) then EN.lines[sp] = nil sp.line.untilAt = nil sp.line:Hide() end
+    end
+    if not next(EN.lines) and EN.lineDrive then EN.lineDrive:Hide() end     -- nobody marked: nothing runs
 end
 
 --- One box's fill and %. Answers true when it shows.

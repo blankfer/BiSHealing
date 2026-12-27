@@ -1810,6 +1810,8 @@ RD.SW = {
       tip = "The name header fills with that person's mana, with the % at its right end. A shaman's or mage's in violet so it stands apart from their blue health bar; a warrior's rage in red, a rogue's energy in orange, a druid's by form (bear rage red, cat energy yellow, else mana). Needs Name header on." },
     { key = "resbar", group = "LOOK",      name = "Resource bar",            layout = true,
       tip = "Under each health bar: that person's mana, rage or energy. Your interrupt and your cures live on it and light up when there is something to do. Off: the row stays dark." },
+    { key = "timeline", group = "LOOK",    name = "Time on the box",         layout = true,
+      tip = "A thin line under their health while they carry your Riptide, Light's Vigil, Oath of Light, Rejuvenation or Regrowth. It runs out with the spell and turns grey when the heal it helps would land too late." },
     { key = "bb",     group = "LOOK",      name = "Black box",               tip = "The red light and the keypad under the window." },
     -- RAID GROUPS (21 Nov 2026, BiS Cues sheet 6, Arn picked B + its own switch). OFF until switched on (`off`, see RD.Sw),
     -- and left alone by the presets and RESET's "everything on" - they change where boxes stand, not what a box shows.
@@ -2074,6 +2076,7 @@ end
 
 --- The band a unit flies in without the brains: tank, heal, melee or ranged.
 function RD.LogicBand(u)
+    if RD.IsVip(u) then return "tank" end                 -- a VIP flies with the tanks, whatever they are
     local role = RD.Role(u)
     if role == "tank" or role == "heal" then return role end
     local ok, _, class = pcall(UnitClass, u)
@@ -3026,6 +3029,7 @@ function RD.DeckClear()
     for _, sp in ipairs(RD.spokes or {}) do
         sp.room, sp.raidGroup = nil, nil
         if NS.EN and NS.EN.PlaceFoot then NS.EN.PlaceFoot(sp, nil) end
+        if NS.EN and NS.EN.LineSet then NS.EN.LineSet(sp, nil) end
         RD.KickFace(sp.bogey, nil)
         if sp.deckPlate then sp.deckPlate:Hide() if sp.deckPlate.mate then sp.deckPlate.mate:Hide() end end
         if sp.deckTag then sp.deckTag.text:SetText("") sp.deckTag:Hide() end
@@ -3081,6 +3085,7 @@ function RD.DeckOrder(units, n, sort, raid)
         end
         table.sort(rest, function(a, b) if key[a] ~= key[b] then return key[a] > key[b] end return a < b end)
     end
+    if #tanks > 1 then RD.MainFirst(tanks, units) end
     if sort == "tanks" and #tanks == 0 then
         -- NOBODY NAMED: THE MOST HEALTH (Arn, 15 Nov: "as a fallback can we do it so if there is no tank in the group the one
         -- with the most health goes up there") - the biggest max health, read plain out of a fight, never you; only when no
@@ -3135,6 +3140,26 @@ function RD.PaintDeckBox()
         end
     end
     return true
+end
+
+--- THE MAIN TANK FIRST (27 Dec 2026, Arn: nobody marked main tank = the tank with the most health): the raid's own Main
+--- Tank, then by max health, then by place.
+function RD.MainFirst(tanks, units)
+    local main, hp = {}, {}
+    for _, i in ipairs(tanks) do
+        local okT, mt = false, nil
+        if GetPartyAssignment then okT, mt = pcall(GetPartyAssignment, "MAINTANK", units[i]) end
+        main[i] = (okT and plain(mt) == true) and 1 or 0
+        local ok, mx = pcall(UnitHealthMax, units[i])
+        mx = ok and plain(mx) or nil
+        hp[i] = type(mx) == "number" and mx or -1
+    end
+    table.sort(tanks, function(a, b)
+        if main[a] ~= main[b] then return main[a] > main[b] end
+        if hp[a] ~= hp[b] then return hp[a] > hp[b] end
+        return a < b
+    end)
+    return tanks
 end
 
 --- Of these places, the one whose person has the most max health (plain; never you), or nil when none can be read.
@@ -3337,6 +3362,7 @@ function RD.DeckLayout(T, order)
         local row = ih > 0 and { left + 1, y0 + r.y + r.h - ih + 1, right - 1, y0 + r.y + r.h - 1 } or nil
         RD.PlaceCastStrip(sp, row)
         if NS.EN and NS.EN.PlaceFoot then NS.EN.PlaceFoot(sp, SW("resbar") and row or nil) end
+        if NS.EN and NS.EN.PlaceLine then NS.EN.PlaceLine(sp, row) end
         RD.KickFace(sp.bogey, nil)
         local x = right - 2
         local cyCol = footY - ((kick and is) and (is + 1) or 0)  -- a short box: the cures stack above the kick
@@ -5358,18 +5384,85 @@ end
 --- tank, heal or damage. Out of a fight (the only time a role is not a secret). THE GAME'S ROLE FIRST (8 Nov 2026, Arn:
 --- "tank shows up as a sword instead of a shield" - his Ellesmere frames showed Legaian's shield from it):
 --- UnitGroupRolesAssigned TANK / HEALER / DAMAGER; then BiS> now's tank or a raid main tank; then a healing class.
+---
+--- BiS> now's tank (right-click its button with them targeted) comes before the game's word: you said so yourself.
+--[[ A VIP (27 Dec 2026, Arn: "a lot of the times, Blizzard or someone's add-on changes somebody's role and it'll stop marking a
+  tank as tank" ... "sometimes they'll have, for example, an elemental shaman kite something or tank something off to the side
+  ... this person is going to need heals, even though they're not a tank ... it's just VIP or something"). A PLACE, not a
+  role: they stand with the tanks (RD.LogicBand, FG.ByRole) and keep their own sign. db.vips[name] = true, whole names, any
+  number, until you leave the group (GROUP_LEFT). Said nowhere outside this addon. `/bish vip` with them targeted (again:
+  off), a key in BiS>Keybinds, or the options' button. ]]
+function RD.Vips()
+    local d = NS.DB and NS.DB()
+    return type(d) == "table" and type(d.vips) == "table" and d.vips or nil
+end
+--- A unit's whole name without a realm, or nil (hidden in a fight).
+function RD.PlainName(unit)
+    local ok, name = pcall(GetUnitName, unit, false)
+    name = ok and plain(name) or nil
+    if type(name) ~= "string" or name == "" or name == (UNKNOWNOBJECT or "Unknown") then return nil end
+    return name:match("^([^%-]+)") or name
+end
+--- Is this unit one of your VIPs? (nobody marked: no question asked)
+function RD.IsVip(unit)
+    local vips = RD.Vips()
+    if not vips then return false end
+    local name = RD.PlainName(unit)
+    return name ~= nil and vips[name] == true
+end
+--- Your friendly target onto your list, or off it (`on` nil = the other way round). Answers the name and whether they are
+--- on it now; nil = nobody to mark.
+function RD.MarkVip(on, unit)
+    local d = NS.DB and NS.DB()
+    unit = unit or "target"
+    local function yes(fn, ...) local ok, v = pcall(fn, ...) return ok and plain(v) == true end
+    if type(d) ~= "table" or not (yes(UnitExists, unit) and yes(UnitIsPlayer, unit) and yes(UnitIsFriend, "player", unit)) then return nil end
+    local name = RD.PlainName(unit)
+    if not name then return nil end
+    local vips = RD.Vips() or {}
+    if on == nil then on = not vips[name] end
+    vips[name] = on and true or nil
+    d.vips = next(vips) and vips or nil
+    RD.VipsChanged()
+    return name, on
+end
+--- The frames follow: at once, or when the fight ends (nothing clickable moves in one).
+function RD.VipsChanged()
+    if RD.Active and RD.Active() then pcall(RD.Arm) end
+    if NS.FG and NS.FG.Layout then pcall(NS.FG.Layout) end      -- (in a fight it waits for the end by itself)
+end
+--- Their names, A to Z.
+function RD.VipNames()
+    local out = {}
+    for n in pairs(RD.Vips() or {}) do out[#out + 1] = n end
+    table.sort(out)
+    return out
+end
+--- Everybody off the list. Leaving the group does it: a new raid starts clean.
+function RD.ClearVips()
+    local d = NS.DB and NS.DB()
+    if type(d) ~= "table" or d.vips == nil then return false end
+    d.vips = nil
+    RD.VipsChanged()
+    return true
+end
+RD.vipEvents = CreateFrame("Frame")
+pcall(RD.vipEvents.RegisterEvent, RD.vipEvents, "GROUP_LEFT")
+RD.vipEvents:SetScript("OnEvent", function()
+    local ok, still = pcall(function() return IsInGroup and IsInGroup() end)   -- (a battleground left, the raid still on: kept)
+    if ok and plain(still) ~= true then RD.ClearVips() end
+end)
 RD.ROLE_WORD = { TANK = "tank", HEALER = "heal", DAMAGER = "damage" }
 function RD.Role(unit)
+    if NS.FN and NS.FN.Tank and NS.FN.Tank() then
+        local name = RD.PlainName(unit)
+        if name and NS.FN.IsTank(name) then return "tank" end
+    end
     if UnitGroupRolesAssigned then
         local okR, r = pcall(UnitGroupRolesAssigned, unit)
         r = okR and plain(r) or nil
         if type(r) == "string" and RD.ROLE_WORD[r] then return RD.ROLE_WORD[r] end
     end
-    -- BiS> now's tank (right-click its button with them targeted): matched as BiS> now matches it - the realm left off
-    -- either side (it keeps "Name Surname-Realm" for /target; the plain name has none)
-    local okN, name = pcall(GetUnitName, unit, false)
-    name = okN and plain(name) or nil
-    if type(name) == "string" and NS.FN and NS.FN.IsTank and NS.FN.IsTank(name) then return "tank" end
     if GetPartyAssignment then
         local ok, mt = pcall(GetPartyAssignment, "MAINTANK", unit)
         if ok and plain(mt) == true then return "tank" end
@@ -6682,6 +6775,7 @@ function RD.RipMarks()
     local cueNext = RD.CuePrune(now)
     local deck = RD.Deck()
     local on = deck and RD.Sw("rip")
+    local EN, line = NS.EN, deck and RD.Sw("timeline")
     local told, still = RD.cueTold, {}
     for _, sp in ipairs(RD.spokes or {}) do
         local shown = sp.unit and sp.deckPlate and sp.deckPlate:IsShown()
@@ -6704,6 +6798,7 @@ function RD.RipMarks()
             end
         end
         if sp.cue then RD.CueShow(sp, (tex or word) ~= nil) end
+        if sp.line then EN.LineSet(sp, RD.LineFor(line and key, now)) end
     end
     RD.cueTold = still
     RD.CueArm(cueNext)
@@ -6902,6 +6997,22 @@ function RD.CueLead(spell)
     if spell ~= "Chain Heal" and FM and FM.CAST_GUESS and ct == FM.CAST_GUESS then ct = 0 end   -- (an instant)
     local haste = (FM and FM.Haste and FM.Haste()) or 0
     return ct / (1 + haste / 100) + ((EN and EN.Lag and EN.Lag()) or 0)
+end
+--- The time a person's box shows: YOUR mark on them - its end, its length, how long before the end it is too late to start
+--- the heal it helps, and which mark. Riptide first, else the class cue with the highest prio. The marks themselves are
+--- kept whatever the cue switches say; nothing when nobody is marked.
+function RD.LineFor(key, now)
+    if not key then return nil end
+    local t = RD.rips[key]
+    if t and t > now then return t, RD.RipLength(), RD.CueLead(RD.CUE_WORD.rip), "rip" end
+    local best, at
+    for _, d in ipairs(RD.CUE_DEFS) do
+        local m = RD.cueMarks[d.key]
+        local e = m and m[key]
+        if e and e > now and (not best or d.prio > best.prio or (d.prio == best.prio and e > at)) then best, at = d, e end
+    end
+    if not best then return nil end
+    return at, RD.SpellSecs(best.cast, best.len), RD.CueLead(best.show), best.sw
 end
 --- The icon a person's box should show for a class cue (the highest prio standing), or nil.
 function RD.CueFor(key, now)

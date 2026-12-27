@@ -260,6 +260,7 @@ end
 -- UNVERIFIED (its "hold to keep casting" is an action-bar thing) - pressing again always works.
 RL.BINDING = "CLICK BiSHealingResNext:LeftButton"
 _G["BINDING_NAME_" .. RL.BINDING] = "Res the next one"
+_G.BINDING_NAME_BISHEALING_VIP = "Your target is a VIP (up with the tanks)"
 _G.BINDING_HEADER_BISHEALING = _G.BINDING_HEADER_BISHEALING or "BiS> Healing"
 
 --- Aim a res button at the best one now. Out of a fight only. Answers the unit, or nil (then the press does nothing).

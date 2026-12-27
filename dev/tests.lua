@@ -1330,7 +1330,7 @@ local ALLOWED_GLOBALS = {
     -- it here (the source check "no file writes a Blizzard global outright" guards the client side)
     SlashCmdList = true,
     -- the res key's line in the game's Key Bindings, under BiS>Keybinds (ResList.lua + Bindings.xml, 14 Dec 2026)
-    BINDING_HEADER_BISHEALING = true, ["BINDING_NAME_CLICK BiSHealingResNext:LeftButton"] = true,
+    BINDING_HEADER_BISHEALING = true, BINDING_NAME_BISHEALING_VIP = true, ["BINDING_NAME_CLICK BiSHealingResNext:LeftButton"] = true,
 }
 do
     local leaked = {}
@@ -13859,6 +13859,62 @@ do
     ok(sp2.role == "tank" and #sp2.glyph == 4, "a role set: their pip's sign becomes the tank's diamond", tostring(sp2.role))
     STATE.roles = { party1 = "HEALER" }
     ok(RD.Role("party1") == "heal", "HEALER: the cross")
+    do   -- A VIP: UP WITH THE TANKS, WHATEVER THEY ARE (27 Dec 2026)
+        local d, keepT, keepVips, keepTgt = NS.DB(), NS.DB().tank, NS.DB().vips, STATE.units.target
+        local keepName, keepFriend, keepPl, keepIn = _G.GetUnitName, _G.UnitIsFriend, _G.UnitIsPlayer, _G.IsInGroup
+        local names = { party1 = "Oda Brand", party2 = "Mira Vale", target = "Oda Brand" }
+        _G.GetUnitName = function(u) return names[u] or keepName(u) end
+        _G.UnitIsFriend = function() return true end
+        _G.UnitIsPlayer = function() return true end
+        d.tank, d.vips = nil, nil
+        STATE.units.target = STATE.units.target or true
+        STATE.roles = { party1 = "DAMAGER", party2 = "TANK" }
+        ok(RD.LogicBand("party1") ~= "tank", "the game calls them damage: not with the tanks")
+        SlashCmdList.BISHEALING("vip")
+        ok(d.vips and d.vips["Oda Brand"] and RD.LogicBand("party1") == "tank", "/bish vip: they stand with the tanks")
+        ok(RD.Role("party1") == "damage", "and keep their own sign: a VIP is a place, not a role", tostring(RD.Role("party1")))
+        local o1, n1 = RD.DeckOrder({ "player", "party3", "party1", "party2" }, 4, "tanks", false)
+        ok(n1 == 2 and ((o1[1] == 3 and o1[2] == 4) or (o1[1] == 4 and o1[2] == 3)), "the deck lifts the tank and the VIP", table.concat(o1, " "))
+        ok(NS.FG.ByRole({ "party3", "party1" })[1] == "party1", "classic's tanks-on-top lifts them too")
+        names.party1 = "Oda Brand-Haven"
+        ok(RD.IsVip("party1"), "their realm written behind the name: the same person")
+        names.party1 = "Oda"
+        ok(not RD.IsVip("party1"), "half the name: somebody else")
+        names.party1 = "Oda Brand"
+        SlashCmdList.BISHEALING("vip")
+        ok(d.vips == nil and RD.LogicBand("party1") ~= "tank", "/bish vip again: back to their place")
+        local row = NS.CFG.VipRow()
+        row.action()
+        ok(RD.IsVip("party1") and RD.VipNames()[1] == "Oda Brand", "the options' button marks your target")
+        _G.IsInGroup = function() return true end
+        fire(RD.vipEvents, "GROUP_LEFT")
+        ok(RD.IsVip("party1"), "a battleground left, still in your raid: kept")
+        _G.IsInGroup = function() return false end
+        fire(RD.vipEvents, "GROUP_LEFT")
+        ok(d.vips == nil, "the group left: a clean list")
+        d.tank = "Oda Brand"
+        ok(RD.Role("party1") == "tank", "BiS> now's tank: over the game's DAMAGER")
+        d.tank = nil
+        _G.UnitIsFriend = function(_, u) return u ~= "target" end
+        ok(RD.MarkVip() == nil and d.vips == nil, "an enemy targeted: nobody marked")
+        _G.IsInGroup = keepIn
+        -- the main tank: the raid's own mark, else the most health
+        local keepMax, keepMT = _G.UnitHealthMax, _G.GetPartyAssignment
+        local mx = { party1 = 5000, party2 = 7000, party3 = 7000 }
+        local units, mt = { "party1", "party2", "party3" }, nil
+        _G.UnitHealthMax = function(u) return mx[u] end
+        _G.GetPartyAssignment = function(_, u) return u == mt end
+        STATE.roles = { party1 = "TANK", party2 = "TANK", party3 = "TANK" }
+        local o = RD.DeckOrder(units, 3, "tanks", false)
+        ok(o[1] == 2 and o[2] == 3 and o[3] == 1, "nobody marked main tank: the tank with the most health first", table.concat(o, " "))
+        mt = "party1"
+        o = RD.DeckOrder(units, 3, "tanks", false)
+        ok(o[1] == 1 and o[2] == 2, "the raid's Main Tank before any health", table.concat(o, " "))
+        _G.UnitHealthMax, _G.GetPartyAssignment = keepMax, keepMT
+        _G.GetUnitName, _G.UnitIsFriend, _G.UnitIsPlayer = keepName, keepFriend, keepPl
+        d.tank, d.vips, STATE.units.target = keepT, keepVips, keepTgt
+        STATE.roles = { party1 = "HEALER" }
+    end
     STATE.roleSecret = true
     ok(pcall(RD.Role, "party1"), "a secret role (a fight) is never read - the old rules answer")
     STATE.roleSecret, STATE.roles = nil, keepRoles
@@ -17555,7 +17611,42 @@ do
                 for _, sp in ipairs(RD.spokes) do if sp.unit and sp.unit ~= "player" and sp.unit:find("^party") and sp.deckPlate:IsShown() then tsp = sp break end end
                 RD.lastClick, RD.lastClickAt = tsp, GetTime()
                 ok(RD.RipCast(GetTime()) == tsp.unit and tsp.ripMark and tsp.ripMark:IsShown(), "Riptide on a clicked box: the mark on that box")
-                ok(tsp.ripMark:GetText() == "Chain Heal" and tsp.cue.back:IsShown(), "the mark is the spell to cast - Chain Heal in white on a dark box (Arn: people would think a click there casts Riptide)", tsp.ripMark:GetText())
+                ok(tsp.ripMark:GetText():match("^Chain Heal %d+$") and tsp.cue.back:IsShown(), "the mark is the spell to cast - Chain Heal in white on a dark box (Arn: people would think a click there casts Riptide)", tsp.ripMark:GetText())
+                do   -- THE TIME ON THE BOX (27 Dec 2026)
+                    local EN, t, t0 = NS.EN, tsp.line, GetTime()
+                    local rk, len = RD.RipKey(tsp.unit), RD.RipLength()
+                    local lead = RD.CueLead("Chain Heal")
+                    ok(t and t:IsShown() and t.tex.__w == t.full, "your Riptide on them: a full line under their health", t and t.tex.__w)
+                    RD.rips[rk] = t0 + len / 2 RD.RipMarks()
+                    ok(math.abs(t.tex.__w - t.full / 2) < 0.01 and t.late == false, "half its time: half the line, still in time", t.tex.__w)
+                    RD.rips[rk] = t0 + lead - 0.05 RD.RipMarks()
+                    ok(t:IsShown() and t.late == true and not tsp.cue.word:IsShown(), "too late for a Chain Heal: the word goes, the line stays, grey")
+                    local other
+                    for _, sp in ipairs(RD.spokes) do if sp ~= tsp and sp.line and sp.unit and RD.RipKey(sp.unit) ~= rk and sp.deckPlate:IsShown() then other = sp break end end
+                    RD.rips[rk], RD.rips[RD.RipKey(other.unit)] = t0 + len, t0 + len / 4
+                    RD.RipMarks()
+                    ok(t:IsShown() and other.line:IsShown() and t.tex.__w == t.full and math.abs(other.line.tex.__w - other.line.full / 4) < 0.01,
+                       "two Riptides: two lines, each on its own clock")
+                    local n = _G.Cost and _G.Cost.Count and _G.Cost.Count(function() for _ = 1, 100 do EN.LineTick() end end) or 0
+                    ok(n <= 100, "a tick of the lines asks the clock once, however many are up", n)
+                    EN.lines[other], other.line.untilAt = true, t0 - 1
+                    EN.LineTick()
+                    ok(not other.line:IsShown() and not EN.lines[other] and t:IsShown(), "one ran out: its line gone, the other stays")
+                    RD.SetSw("timeline", false) RD.RipMarks()
+                    ok(not t:IsShown() and not next(EN.lines), "the switch off: no line")
+                    EN.LineTick()
+                    ok(not EN.lineDrive:IsShown(), "nobody marked: nothing ticks")
+                    RD.SetSw("timeline", true)
+                    RD.rips[RD.RipKey(other.unit)] = nil
+                    RD.cueMarks.oath = { [rk] = t0 + 100 }
+                    RD.rips[rk] = nil
+                    local e, l, _, k = RD.LineFor(rk, t0)
+                    ok(e == t0 + 100 and k == "oath" and l >= 100, "a paladin's Oath of Light: the same line", tostring(k))
+                    RD.cueMarks.oath = nil
+                    ok(RD.LineFor(rk, t0) == nil and RD.LineFor(nil, t0) == nil, "nothing of yours on them: no time")
+                    RD.rips[rk] = t0 + len
+                    RD.RipMarks()
+                end
                 do   -- THE MARK GOES WHEN A CHAIN HEAL COULD NOT LAND IN TIME (Arn: "if my spell takes two seconds, we remove it at" 2 s + lag)
                     local keepCT, keepNS = NS.FM.SeqCastTime, _G.GetNetStats
                     NS.FM.SeqCastTime = function(sp) if sp == "Chain Heal" then return 2.0 end return keepCT(sp) end
@@ -17668,7 +17759,7 @@ do
                        "Oath of Light on a box: Holy Light in its middle (heal them there)")
                     RD.lastClick, RD.lastClickAt = tsp, GetTime()
                     RD.CueCast("Light's Vigil", GetTime())
-                    ok(tsp.cue.word:GetText() == "Holy Shock", "Light's Vigil on the same person: Holy Shock wins the middle (it runs out first)")
+                    ok(tsp.cue.text == "Holy Shock", "Light's Vigil on the same person: Holy Shock wins the middle (it runs out first)")
                     RD.lastClick, RD.lastClickAt = tsp, GetTime()
                     RD.CueCast("Holy Shock", GetTime())
                     ok(tsp.cue.word:GetText() == "Holy Light", "the Holy Shock went out: the Vigil spent, back to Holy Light")
@@ -17683,7 +17774,7 @@ do
                     RD.lastClick, RD.lastClickAt = tsp, GetTime()
                     RD.sentTarget, RD.sentAt = "Hogger", GetTime()
                     RD.CueCast("Holy Shock", GetTime())
-                    ok(tsp.cue.word:GetText() == "Holy Shock", "a Holy Shock the game says went to someone else (an enemy): the Vigil stays")
+                    ok(tsp.cue.text == "Holy Shock", "a Holy Shock the game says went to someone else (an enemy): the Vigil stays")
                     RD.sentTarget, RD.sentAt = nil, nil
                     -- DEAD: no cue on their box, the clock waits
                     STATE.dead[tsp.unit] = true
@@ -17715,7 +17806,7 @@ do
                     RD.swiftAt = nil
                     RD.lastClick, RD.lastClickAt = tsp, GetTime()
                     RD.CueCast("Rejuvenation", GetTime())
-                    ok(tsp.cue.word:IsShown() and tsp.cue.word:GetText() == "Swiftmend", "your Rejuvenation on them, Swiftmend ready: Swiftmend in the middle")
+                    ok(tsp.cue.word:IsShown() and tsp.cue.text == "Swiftmend", "your Rejuvenation on them, Swiftmend ready: Swiftmend in the middle")
                     RD.CueCast("Swiftmend", GetTime())
                     ok(not tsp.cue.word:IsShown(), "Swiftmend cast: the cue off while it cools (the HoT stays on Forever)")
                     RD.swiftAt = GetTime() - 1

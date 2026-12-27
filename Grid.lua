@@ -510,6 +510,7 @@ function FG.ByRole(roster)
             local ok, r = pcall(UnitGroupRolesAssigned, u)
             role = ok and NS.Plain(r) or nil
         end
+        if NS.RD and NS.RD.IsVip and NS.RD.IsVip(u) then role = "TANK" end   -- a VIP stands with the tanks (27 Dec)
         local rank = ROLE_RANK[role or ""] or 4
         -- THE RAID'S OWN WORD FOR IT. Classic raids rarely set LFG roles - the leader right-clicks
         -- someone and makes them Main Tank instead - so with roles alone a real raid night sorts

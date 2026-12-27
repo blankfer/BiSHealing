@@ -577,6 +577,13 @@ function CFG.DressRow()
       set = function(_, on) if NS.DO.dress then NS.DO.dress(on) end end }
 end
 
+--- A VIP: somebody you want up with the tanks, whatever they are (27 Dec 2026; RD.IsVip).
+function CFG.VipRow()
+    return { key = "vip", kind = "button", label = "make my target a VIP", button = "VIP",
+      help = "Target somebody who will need you - a tank the game shows as damage, a shaman kiting something - and press this: they move up with the tanks in your frames. Press it again on them to undo. It ends when you leave the group, and only you see it.",
+      action = function() if NS.DO.vip then NS.DO.vip() end end }
+end
+
 local CELL_WORDS = {
     target = { "a cell for your target", "A cell for whoever you have targeted, beside the grid. /bish target left|right|top|under, or drag its header." },
     tot    = { "your target's target", "And one for your target's target, beside it." },
@@ -591,6 +598,7 @@ function CFG.Entries()
         for _, opt in ipairs(sec.options) do o[opt.key] = opt end
     end
     o.dress = CFG.DressRow()
+    o.vip = CFG.VipRow()
     local function pick(...)
         local out = {}
         for _, k in ipairs({ ... }) do if o[k] then out[#out + 1] = o[k] end end
@@ -632,8 +640,8 @@ function CFG.Entries()
           usage = "/bish look deck|classic  -  /bish number  -  /bish colour  -  /bish ring me|target  -  /bish hover  -  /bish dim 40  -  /bish markers 12" },
         { key = "layout", title = "layout",
           desc = "How the groups sit: a column each, a row each, or tanks on top. PvP mode adds, beside everyone, whoever they are targeting, to click - in whichever of those shapes you picked.",
-          options = pick("layout", "pvp", "kickfx"), db = db,
-          usage = "/bish layout columns|across|pyramid  -  /bish pvpmode off|bg|on" },
+          options = pick("layout", "vip", "pvp", "kickfx"), db = db,
+          usage = "/bish layout columns|across|pyramid  -  /bish pvpmode off|bg|on  -  /bish vip" },
         { key = "cells", title = "target & pets",
           desc = "Extra cells beside the grid - your target, its target, the other healers' mana - and where pets go.",
           options = extra, db = db,
