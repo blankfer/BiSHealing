@@ -13929,6 +13929,18 @@ do
         mt = "party1"
         o = RD.DeckOrder(units, 3, "tanks", false)
         ok(o[1] == 1 and o[2] == 2, "the raid's Main Tank before any health", table.concat(o, " "))
+        mt = nil
+        names.party1, names.party2, names.party3 = "Oda Brand", "Mira Vale", "Tor Hale"
+        NS.BE.hits = { ["Oda Brand"] = 60, ["Mira Vale"] = 30 }
+        o = RD.DeckOrder(units, 3, "tanks", false)
+        ok(o[1] == 1 and o[2] == 2 and o[3] == 3, "one tank takes twice the hits: they go on top, over more health", table.concat(o, " "))
+        NS.BE.hits["Mira Vale"] = 55
+        ok(RD.DeckOrder(units, 3, "tanks", false)[1] == 2, "nearly the same hits: health decides, nobody jumps about")
+        NS.BE.hits = { ["Oda Brand"] = 19 }
+        ok(RD.DeckOrder(units, 3, "tanks", false)[1] == 2, "a handful of hits is no proof")
+        NS.BE.hits, mt = { ["Oda Brand"] = 60 }, "party3"
+        ok(RD.DeckOrder(units, 3, "tanks", false)[1] == 3, "the raid's Main Tank mark still wins over the hits")
+        NS.BE.hits = {}
         _G.UnitHealthMax, _G.GetPartyAssignment = keepMax, keepMT
         _G.GetUnitName, _G.UnitIsFriend, _G.UnitIsPlayer = keepName, keepFriend, keepPl
         d.tank, d.vips, STATE.units.target = keepT, keepVips, keepTgt
@@ -21354,6 +21366,59 @@ do
     TR.last, TR.soon = nil, nil
 end
 
+do   -- THE BEATS (27 Dec 2026, Beats.lua)
+    local BE, d, t = NS.BE, NS.DB(), 1000
+    local kT, kG, kN, kE, kR, kZ, kB = _G.GetTime, _G.IsInGroup, _G.GetUnitName, _G.UnitExists, _G.IsInRaid, _G.GetRealZoneText, d.beats
+    _G.GetTime = function() return t end
+    _G.IsInGroup, _G.IsInRaid = function() return true end, function() return false end
+    _G.GetRealZoneText = function() return "Testdeep" end
+    local who = { player = "Me Myself", party1 = "Oda Brand", party2 = "Mira Vale" }
+    _G.GetUnitName = function(u) return who[u] end
+    _G.UnitExists = function(u) return who[u] ~= nil end
+    d.beats = nil
+    BE.Forget()
+    fire(BE.events, "GROUP_ROSTER_UPDATE")
+    local function hit(u, school, dt, action) t = t + dt fire(BE.events, "UNIT_COMBAT", u, action or "WOUND", "", 5, school) end
+    fire(BE.events, "PLAYER_REGEN_DISABLED")
+    ok(BE.listening and BE.events.__events.UNIT_COMBAT, "a fight in a group: it listens")
+    -- a warlock's Hellfire: fire, every second, a little early and late, one resisted
+    for _, dt in ipairs({ 1, 1.05, 0.96, 1, 2.02, 1, 0.98 }) do hit("party1", 4, dt) end
+    local l = BE.lanes.party1[4]
+    ok(l.n == 8 and math.abs(l.pace - 1) < 0.02, "fire every second is a beat, one missed tick forgiven", l.n .. " / " .. tostring(l.pace))
+    hit("party2", 8, 1) hit("party2", 8, 0.7) hit("party2", 8, 3.1) hit("party2", 8, 1.9) hit("party2", 8, 0.6)
+    ok(BE.lanes.party2[8].n < BE.NEED, "hits at any old time are no beat")
+    hit("party1", 1, 0.5) hit("party1", 1, 0.1)
+    ok(BE.lanes.party1[1].n == 1 and BE.Hits("Oda Brand") == 9, "one hit in two parts: one step, both counted", BE.Hits("Oda Brand"))
+    hit("party1", 4, 0.1, "HEAL") hit("nameplate3", 4, 0.1)
+    ok(BE.Hits("Oda Brand") == 9 and not BE.lanes.nameplate3, "a heal is no hit; an enemy's nameplate is nobody of yours")
+    local s1 = secret()
+    ok(pcall(fire, BE.events, "UNIT_COMBAT", s1, "WOUND", "", 5, 4) and pcall(fire, BE.events, "UNIT_COMBAT", "party1", s1, "", 5, 4)
+       and pcall(fire, BE.events, "UNIT_COMBAT", "party1", "WOUND", "", 5, s1), "a hidden who, kind or school: no error")
+    local c = _G.Cost and _G.Cost.Count and _G.Cost.Count(function() for _ = 1, 100 do fire(BE.events, "UNIT_COMBAT", "nameplate3", "WOUND", "", 5, 4) end end) or 0
+    ok(c <= 100, "100 hits on strangers cost one question each", c)
+    fire(BE.events, "PLAYER_REGEN_ENABLED")
+    local b = d.beats and d.beats.Testdeep and d.beats.Testdeep["4:1.0"]
+    ok(not BE.listening and b and b.people == 1 and b.fights == 1 and b.len == 7, "the fight over: the rhythm in this zone's book", b and b.len)
+    local saved = ""
+    for k, v in pairs(d.beats.Testdeep) do saved = saved .. k for a in pairs(v) do saved = saved .. a end end
+    ok(not saved:find("Oda") and not next(BE.lanes), "nobody's name goes in the book")
+    fire(BE.events, "PLAYER_REGEN_DISABLED")
+    for _ = 1, 5 do hit("party1", 4, 1) fire(BE.events, "UNIT_COMBAT", "party2", "WOUND", "", 5, 4) end
+    fire(BE.events, "PLAYER_REGEN_ENABLED")
+    ok(d.beats.Testdeep["4:1.0"].people == 2 and d.beats.Testdeep["4:1.0"].fights == 2 and d.beats.Testdeep["4:1.0"].len == 7,
+       "two people at once, a second fight: both noted, the longest kept")
+    BE.Bounce("party2") BE.Bounce("party2") BE.Bounce("raid9")
+    ok(BE.bounces["Mira Vale"] == 2, "your Chain Heals: who they find")
+    ok(BE.Say() == 1, "/bish beats reads the zone's rhythms")
+    _G.IsInGroup = function() return false end
+    fire(BE.events, "GROUP_LEFT")
+    ok(BE.Hits("Oda Brand") == 0 and next(BE.bounces) == nil, "the group left: hits and bounces start again")
+    fire(BE.events, "PLAYER_REGEN_DISABLED")
+    ok(not BE.listening, "alone: it does not listen")
+    _G.GetTime, _G.IsInGroup, _G.GetUnitName, _G.UnitExists, _G.IsInRaid, _G.GetRealZoneText, d.beats = kT, kG, kN, kE, kR, kZ, kB
+    fire(BE.events, "PLAYER_REGEN_ENABLED")
+    BE.Forget()
+end
 -- 12 Dec 2026: the studio's shot list (BiS Studio). BiSHealingAPI.StudioShots (version 6): each window staged with a
 -- PRETEND group on a level 1 character alone - shown, never saved - and put back by Clear.
 do

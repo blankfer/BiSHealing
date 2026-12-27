@@ -83,6 +83,8 @@ BossDebuffs.lua
 Mvp.lua
 # your watched buff gone (Water Shield): a red band across the deck's top, covered by the game while it is up; the REMINDERS switches
 ShieldAlarm.lua
+# what the hits still tell: who is hit, bounces, rhythms (27 Dec)
+Beats.lua
 # BiS Studio's shot list (BiSHealingAPI.StudioShots): the deck and the cells staged with a pretend group, shown never saved
 Studio.lua
 # last before the UI-only files: BiSHealingAPI, for other addons (playbook 5a)

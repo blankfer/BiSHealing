@@ -2494,6 +2494,8 @@ SlashCmdList.BISHEALING = function(input)
         NS.DO.buffs()
     elseif msg:match("^buffs%s+%a+") then
         NS.DO.buffs(msg:match("^buffs%s+(%a+)"), msg:match("^buffs%s+%a+%s+(%a+)$"))
+    elseif msg == "beats" then
+        if NS.BE then NS.BE.Say() end
     elseif msg == "hits" then
         NS.DO.hits()
     elseif msg == "hits reset" or msg == "hits rst" then

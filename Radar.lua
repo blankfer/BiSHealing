@@ -1810,6 +1810,8 @@ RD.SW = {
       tip = "The name header fills with that person's mana, with the % at its right end. A shaman's or mage's in violet so it stands apart from their blue health bar; a warrior's rage in red, a rogue's energy in orange, a druid's by form (bear rage red, cat energy yellow, else mana). Needs Name header on." },
     { key = "resbar", group = "LOOK",      name = "Resource bar",            layout = true,
       tip = "Under each health bar: that person's mana, rage or energy. Your interrupt and your cures live on it and light up when there is something to do. Off: the row stays dark." },
+    { key = "learn", group = "LOOK",       name = "Learn from fights",       layout = true,
+      tip = "Counts who gets hit and who your Chain Heals bounce to, and notices steady rhythms of damage. Before the next pull the tank taking the most hits goes on top. Nothing is sent to anybody." },
     { key = "shield", group = "LOOK",      name = "Shields",                 layout = true,
       tip = "A thin pale line along the top of the health: how much their shield still takes. The end of the health goes dark when a debuff will swallow that much healing." },
     { key = "timeline", group = "LOOK",    name = "Time on the box",         layout = true,
@@ -3161,6 +3163,13 @@ function RD.MainFirst(tanks, units)
         if hp[a] ~= hp[b] then return hp[a] > hp[b] end
         return a < b
     end)
+    -- WHO IS REALLY BEING HIT (Arn: "the tank that was taking the most damage would go up top"): learned in the fights so
+    -- far (Beats.lua), before health, after the raid's own mark
+    local hit = main[tanks[1]] == 0 and NS.BE and NS.BE.TankHit(tanks, units)
+    if hit then
+        for k, i in ipairs(tanks) do if i == hit then table.remove(tanks, k) break end end
+        table.insert(tanks, 1, hit)
+    end
     return tanks
 end
 
@@ -7238,6 +7247,7 @@ function RD.BounceJudge()
     local crits = 0
     for _, sp in ipairs(path) do if crit[sp] then crits = crits + 1 end end
     b.last = { n = #path, crits = crits, at = at }
+    if NS.BE then for _, sp in ipairs(path) do NS.BE.Bounce(sp.unit) end end      -- who your bounces find (Beats.lua)
     if RD.Sw("jmp") and (RD.inFight or combat()) then RD.JmpAdd(#path, crits) end   -- the fight's count (JMP)
     if #path > 0 and RD.Sw("bounce") then             -- a fight feature's first deploy: a slip never breaks your casts
         local okD, err = pcall(RD.BounceDraw, path, crit)
