@@ -445,7 +445,7 @@ function EN.PctFits(sp, w, corner)
 end
 --- The px the name gives up for the % on this box (0 = no % there).
 function EN.PctReserve(sp, w, corner)
-    if not (sp and EN.HeadManaOn() and EN.HeadOn(sp)) then return 0 end
+    if not (sp and EN.HeadManaOn() and EN.HeadOn(sp)) or EN.HasFoot(sp) then return 0 end
     local u = sp.unit
     if type(u) ~= "string" or u:find("pet", 1, true) then return 0 end
     local RD = NS.RD
@@ -453,6 +453,85 @@ function EN.PctReserve(sp, w, corner)
     if not EN.PctFits(sp, w, corner) then return 0 end
     return EN.PctW() + 2
 end
+--[[ THE RESOURCE BAR UNDER THE HEALTH (27 Dec 2026, Arn: "we're making a resource bar ... the druids with their three ... as
+  long as there's like a little gap between the health and the mana, people won't try and heal by clicking their mana bar").
+  The row under each box's bar holds the kick and the cures, armed from before the pull and unseen until needed ("40 earth
+  shock buttons ... it just looked ugly"). It used to rest black; now it rests as that person's mana, rage or energy,
+  drawn dim, and the enemy's cast, your interrupt and the cure light up over it. A bar of its own on the pip: the box
+  (e.box) clips whatever leaves it. The power, the colours and the events are the name header's; while this bar stands the
+  header carries no fill (one of each). Switch `resbar`, on. ]]
+EN.FOOT_GAP = 4                                           -- px of dark between the health and the bar
+EN.FOOT_BG = { 0.03, 0.02, 0.05, 0.95 }                   -- art
+EN.FOOT_A = { [0] = 0.50, [1] = 0.38, [3] = 0.42 }        -- dimmer than the header's: never a second health bar; rage dimmest (a cast is red)
+function EN.HasFoot(sp) return sp and sp.foot and sp.foot.placed and true or false end
+--- Lays the bar on the row { left, top, right, bottom } (the window's px from its top-left), nil = none. Out of a fight.
+function EN.PlaceFoot(sp, row)
+    local pip, f = sp and sp.heal, NS.RD and NS.RD.frame
+    local b = sp and sp.foot
+    if not (row and pip and f) then
+        if b then b.placed = nil b:Hide() end
+        return false
+    end
+    if not b then
+        if InCombatLockdown and InCombatLockdown() then return false end      -- a child of the secure pip
+        b = CreateFrame("StatusBar", nil, pip)
+        b:SetStatusBarTexture(EN.TEX)
+        b:SetMinMaxValues(0, 100)
+        b:SetValue(0)
+        b.bg = b:CreateTexture(nil, "BACKGROUND")
+        b.bg:SetAllPoints(b)
+        b.bg:SetColorTexture(EN.FOOT_BG[1], EN.FOOT_BG[2], EN.FOOT_BG[3], EN.FOOT_BG[4])
+        b.pct = b:CreateFontString(nil, "OVERLAY")
+        b.pct:SetFont(EN.HMANA_FONT, EN.HMANA_SIZE, "OUTLINE")
+        b.pct:SetPoint("CENTER", b, "CENTER", 0, 0)
+        b.pct:SetTextColor(EN.HMANA_TEXT[1], EN.HMANA_TEXT[2], EN.HMANA_TEXT[3], EN.HMANA_TEXT[4])
+        sp.foot = b
+    end
+    b:ClearAllPoints()
+    b:SetPoint("TOPLEFT", f, "TOPLEFT", row[1], -(row[2] + EN.FOOT_GAP))
+    b:SetPoint("BOTTOMRIGHT", f, "TOPLEFT", row[3], -row[4])
+    local lvl = pip.GetFrameLevel and pip:GetFrameLevel()
+    if type(lvl) == "number" then b:SetFrameLevel(lvl + 1) end    -- under the cast (pip + 2), the kick and the cures (+ 3)
+    b.placed = true
+    b:Show()
+    return true
+end
+--- How full, straight from the client into the bar (never read). The road of every power event: four calls.
+function EN.FootFill(sp)
+    local b = sp.foot
+    local scale = CurveConstants and CurveConstants.ScaleTo100
+    local okP, pct = false, nil
+    if scale and UnitPowerPercent then okP, pct = pcall(UnitPowerPercent, sp.unit, b.ptype, true, scale) end
+    if okP and pct ~= nil then
+        pcall(b.SetValue, b, pct)
+        if b.words then pcall(b.pct.SetFormattedText, b.pct, "%d%%", pct) end
+        return true
+    end
+    local okM, mx = pcall(UnitPowerMax, sp.unit, b.ptype)
+    local okV, v = pcall(UnitPower, sp.unit, b.ptype)
+    if okM and okV then pcall(b.SetMinMaxValues, b, 0, mx) pcall(b.SetValue, b, v) end
+    b.pct:SetText("")
+    return okM and okV
+end
+--- The colour of a power on a class (the header's and the bar's).
+function EN.PowerColor(ptype, cls)
+    return (ptype == 1 and EN.HRAGE_COL) or (ptype == 3 and (cls == "ROGUE" and EN.HENERGY_ALT or EN.HENERGY_COL))
+        or (EN.HMANA_TINT[cls] and EN.HMANA_ALT) or EN.HMANA_COL
+end
+--- Dresses the bar for a power (nil = nobody there, or a class without one: the dark track alone).
+function EN.FootDress(sp, ptype, cls)
+    local b = sp.foot
+    b.ptype = ptype
+    local RD = NS.RD
+    b.words = ptype and RD and RD.Sw and RD.Sw("headmana") and (not RD.BoxHas or RD.BoxHas(sp, "tags")) or false
+    if not b.words then b.pct:SetText("") end
+    b:SetMinMaxValues(0, 100)
+    if not ptype then b:SetValue(0) return false end
+    local c = EN.PowerColor(ptype, cls)
+    b:SetStatusBarColor(c[1], c[2], c[3], EN.FOOT_A[ptype] or EN.FOOT_A[0])
+    return true
+end
+
 --- One box's fill and %. Answers true when it shows.
 function EN.HeadMana(sp)
     local e = sp and sp.en
@@ -467,12 +546,15 @@ function EN.HeadMana(sp)
     local pet = type(unit) == "string" and unit:find("pet", 1, true)
     local ptype = (unit and not pet) and EN.HeadPower(unit, cls or "") or nil
     sp.hmPower = ptype and EN.HPOWER[ptype] or nil       -- the event's power word this box listens for
+    if EN.HasFoot(sp) then                               -- the resource bar stands under the health: the header stays clear
+        hm:Hide()
+        return EN.FootDress(sp, ptype, cls) and EN.FootFill(sp) or false
+    end
     if not (EN.HeadManaOn() and (e.headH or 0) > 0 and ptype) then
         hm:Hide()
         return false
     end
-    local c = (ptype == 1 and EN.HRAGE_COL) or (ptype == 3 and (cls == "ROGUE" and EN.HENERGY_ALT or EN.HENERGY_COL))
-        or (EN.HMANA_TINT[cls] and EN.HMANA_ALT) or EN.HMANA_COL
+    local c = EN.PowerColor(ptype, cls)
     hm:SetStatusBarColor(c[1], c[2], c[3], c[4])
     local scale = CurveConstants and CurveConstants.ScaleTo100
     local okP, pct = false, nil
@@ -504,7 +586,7 @@ end
 --- Out of a fight (the layouts): which box shows whom, and the power events only while a fill can show.
 function EN.ArmHeadMana(con)
     local by, n = {}, 0
-    local want = con and EN.HeadManaOn()
+    local want = con and (EN.HeadManaOn() or (NS.RD and NS.RD.Sw and NS.RD.Sw("resbar")))
     for _, sp in ipairs((NS.RD and NS.RD.spokes) or {}) do
         if sp.en then
             if want and EN.HeadMana(sp) and type(sp.unit) == "string" then
@@ -1900,7 +1982,10 @@ ev:SetScript("OnEvent", function(_, event, unit, ptype)
         local list = EN.hmBy and EN.hmBy[unit]
         if list then
             for _, sp in ipairs(list) do                  -- a shapeshift repaints; a power change only the box's own power
-                if event == "UNIT_DISPLAYPOWER" or ptype == nil or ptype == sp.hmPower then EN.HeadMana(sp) end
+                if event == "UNIT_DISPLAYPOWER" or ptype == nil then EN.HeadMana(sp)
+                elseif ptype == sp.hmPower then
+                    if EN.HasFoot(sp) and sp.foot.ptype then EN.FootFill(sp) else EN.HeadMana(sp) end
+                end
             end
         end
         return

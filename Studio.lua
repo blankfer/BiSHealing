@@ -147,12 +147,19 @@ function ST.HeadMana(sp, p)
     local cls = p.class or ""
     local ptype = EN.HPOWER_CLASS[cls] or (EN.MANA_CLASSES[cls] and 0) or nil
     sp.hmPower = ptype and EN.HPOWER[ptype] or nil
+    if EN.HasFoot(sp) then                                   -- the resource bar under the health
+        hm:Hide()
+        if p.foe or p.status == "DEAD" then ptype = nil end
+        if not EN.FootDress(sp, ptype, cls) then return false end
+        sp.foot:SetValue(p.power or 0)
+        if sp.foot.words then sp.foot.pct:SetText(("%d%%"):format(p.power or 0)) end
+        return true
+    end
     if not (EN.HeadManaOn() and (e.headH or 0) > 0 and ptype and not p.foe and p.status ~= "DEAD") then
         hm:Hide()
         return false
     end
-    local c = (ptype == 1 and EN.HRAGE_COL) or (ptype == 3 and (cls == "ROGUE" and EN.HENERGY_ALT or EN.HENERGY_COL))
-        or (EN.HMANA_TINT[cls] and EN.HMANA_ALT) or EN.HMANA_COL
+    local c = EN.PowerColor(ptype, cls)
     hm:SetStatusBarColor(c[1], c[2], c[3], c[4])
     hm:SetMinMaxValues(0, 100)
     hm:SetValue(p.power or 0)

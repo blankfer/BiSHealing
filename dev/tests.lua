@@ -16005,8 +16005,9 @@ do
     local under = tankSp and tankSp.bogey.points and tankSp.heal.points
         and tankSp.bogey.points[1][5] < tankSp.heal.points[1][5] - tankSp.heal.__h / 2 + 1
     ok(under, "the kick sits in the row under the bar (Arn: \"put the kick dispells under\")")
-    ok(tankSp and tankSp.bogey:GetAttribute("unit") == "party1target" and tankSp.bogey.__w <= M.kick,
-       "its kick square hangs inside its box: your interrupt at whatever it is fighting")
+    ok(tankSp and tankSp.bogey:GetAttribute("unit") == "party1target" and tankSp.bogey.beat.__w <= M.kick
+       and tankSp.bogey.__w <= tankSp.heal.__w and tankSp.bogey.__w > M.kick,
+       "its kick picture keeps its size, its button is as long as its part of the row: your interrupt at whatever it is fighting")
     local k = tankSp and tankSp.bogey
     local lines = k and k.lines or {}
     ok(k and k.deckIcon and k.deckIcon:IsShown() and k.deckIcon.__texture == NS.FG.KickIcon() and k.deckRim and #k.deckRim == 4
@@ -16919,7 +16920,7 @@ do
             local bareH = RD.frame.__h
             ok(RD.SwPreset("full") == "now" and RD.SwPresetNow() == "full", "FULL: everything back")
             ok(RD.slots[1].rb ~= nil and sp1.deckTag:IsShown(), "and the kicks and names with it")
-            ok(RD.frame.__h > bareH + 40, "bare is plainly smaller than full", bareH .. " < " .. RD.frame.__h)
+            ok(RD.frame.__h > bareH + 30, "bare is plainly smaller than full", bareH .. " < " .. RD.frame.__h)
             -- narrow: Ellesmere's width
             RD.SetDeckWidth(RD.FloorInner())
             RD.Arm()
@@ -18034,7 +18035,15 @@ do
                         for _, sp in ipairs(RD.spokes) do
                             if sp.rezBtn and sp.rezBtn:IsShown() and sp.deckPlate and sp.deckPlate:IsShown() then placed = sp break end
                         end
-                        ok(placed and placed.rezBtn.__w == placed.cures[1].box.__w, "laid out: every crew box gets one, the cures' size")
+                        ok(placed and placed.rezBtn.__w == RD.deckIcon, "laid out: every crew box gets one, the pictures' size")
+                        do                                       -- in the row: kick, Rebirth, cures side by side, nothing under it
+                            local function span(b) local q = b.points[1] return q[4] - b.__w / 2, q[4] + b.__w / 2 end
+                            local r1, r2 = span(placed.rezBtn)
+                            local _, k2 = span(placed.bogey)
+                            local c1 = span(placed.cures[#placed.cures].box)
+                            for _, c in ipairs(placed.cures) do if c.placed then c1 = math.min(c1, (span(c.box))) end end
+                            ok(k2 <= r1 + 0.01 and c1 >= r2 - 0.01, "neither the kick nor a cure reaches under Rebirth", k2 .. " " .. r1 .. " " .. r2 .. " " .. c1)
+                        end
                         RD.SetSw("rez", false)
                         RD.Arm()
                         ok(not (placed and placed.rezBtn:IsShown()), "switched off: the buttons go (out of a fight)")
@@ -18392,7 +18401,10 @@ do
                 local keepSw = d.radar.sw
                 d.radar.sw = { kicks = false, cures = false }
                 RD.Arm()
-                ok(csp.castRow == false, "no icon row (kicks and cures off): the thin line under the bar")
+                ok(csp.castRow == true and csp.foot.placed, "kicks and cures off: the resource bar keeps its row, the cast over it")
+                d.radar.sw = { kicks = false, cures = false, resbar = false }
+                RD.Arm()
+                ok(csp.castRow == false and not csp.foot.placed and not csp.foot:IsShown(), "no row at all: the thin line under the bar")
                 d.radar.sw = keepSw
                 RD.Arm()
             end
@@ -18489,23 +18501,92 @@ do
         return table.concat(out, "|")
     end
     local TODAY = table.concat({
-        "1 player PCENTER:54.5,-136.0,93x58,s HCENTER:54.5,-124.5,91x33,s KCENTER:21.0,-153.0,22x22,s C[CENTER:88.0,-153.0,22x22,s;CENTER:64.0,-153.0,22x22,s] T87",
-        "2 party1 PCENTER:70.5,-69.0,125x70,s HCENTER:70.5,-57.5,123x45,s KCENTER:21.0,-92.0,22x22,s C[CENTER:120.0,-92.0,22x22,s;CENTER:96.0,-92.0,22x22,s] T119",
-        "3 party2 PCENTER:150.5,-136.0,93x58,s HCENTER:150.5,-124.5,91x33,s KCENTER:117.0,-153.0,22x22,s C[CENTER:184.0,-153.0,22x22,s;CENTER:160.0,-153.0,22x22,s] T87",
-        "4 party3 PCENTER:246.5,-136.0,93x58,s HCENTER:246.5,-124.5,91x33,s KCENTER:213.0,-153.0,22x22,s C[CENTER:280.0,-153.0,22x22,s;CENTER:256.0,-153.0,22x22,s] T87",
-        "5 party4 PCENTER:343.0,-136.0,94x58,s HCENTER:343.0,-124.5,92x33,s KCENTER:309.0,-153.0,22x22,s C[CENTER:377.0,-153.0,22x22,s;CENTER:353.0,-153.0,22x22,s] T88",
-        "6 target PCENTER:198.5,-69.0,125x70,s HCENTER:198.5,-57.5,123x45,s KCENTER:21.0,-214.0,22x22,h C[CENTER:248.0,-92.0,22x22,s;CENTER:224.0,-92.0,22x22,s] T119",
-        "7 targettarget PCENTER:327.0,-69.0,126x70,s HCENTER:327.0,-57.5,124x45,s KCENTER:98.0,-214.0,22x22,h C[CENTER:377.0,-92.0,22x22,s;CENTER:353.0,-92.0,22x22,s] T120",
+        "1 player PCENTER:54.5,-136.0,93x58,s HCENTER:54.5,-124.5,91x33,s KCENTER:30.5,-153.0,43x22,s C[CENTER:88.0,-153.0,24x22,s;CENTER:64.0,-153.0,24x22,s] T87",
+        "2 party1 PCENTER:70.5,-69.0,125x70,s HCENTER:70.5,-57.5,123x45,s KCENTER:46.5,-92.0,75x22,s C[CENTER:120.0,-92.0,24x22,s;CENTER:96.0,-92.0,24x22,s] T119",
+        "3 party2 PCENTER:150.5,-136.0,93x58,s HCENTER:150.5,-124.5,91x33,s KCENTER:126.5,-153.0,43x22,s C[CENTER:184.0,-153.0,24x22,s;CENTER:160.0,-153.0,24x22,s] T87",
+        "4 party3 PCENTER:246.5,-136.0,93x58,s HCENTER:246.5,-124.5,91x33,s KCENTER:222.5,-153.0,43x22,s C[CENTER:280.0,-153.0,24x22,s;CENTER:256.0,-153.0,24x22,s] T87",
+        "5 party4 PCENTER:343.0,-136.0,94x58,s HCENTER:343.0,-124.5,92x33,s KCENTER:319.0,-153.0,44x22,s C[CENTER:377.0,-153.0,24x22,s;CENTER:353.0,-153.0,24x22,s] T88",
+        "6 target PCENTER:198.5,-69.0,125x70,s HCENTER:198.5,-57.5,123x45,s KCENTER:21.0,-214.0,24x22,h C[CENTER:229.3,-92.0,61.5x22,s;CENTER:167.8,-92.0,61.5x22,s] T119",
+        "7 targettarget PCENTER:327.0,-69.0,126x70,s HCENTER:327.0,-57.5,124x45,s KCENTER:98.0,-214.0,24x22,h C[CENTER:358.0,-92.0,62x22,s;CENTER:296.0,-92.0,62x22,s] T120",
         "frame 398x201" }, "|")
 
     -- THE COLD START: a login with nothing clicked is today's party deck, to the pixel
     fire(RD.events, "PLAYER_ENTERING_WORLD")
-    ok(RD.Deck() and dump() == TODAY, "a fake login with nothing clicked: the party deck exactly as before the raid-group work", dump())
+    ok(RD.Deck() and dump() == TODAY, "a fake login with nothing clicked: the health boxes exactly where they always were (the kick and the cures fill the row, 27 Dec)", dump())
     ok(RD.Sw("gtag") == false and RD.Sw("cols") == false and RD.DeckSort() == "tanks" and d.radar.sw == nil and d.radar.deckSort == nil,
        "and nothing new is on: no group tags, groups as rows, tanks then groups - none of it written")
     local anyG = false
     for _, sp in ipairs(RD.spokes) do if sp.deckTag and sp.deckTag.group and sp.deckTag.group:IsShown() then anyG = true end end
     ok(not anyG, "no G tag on any box")
+
+    --[[ THE RESOURCE BAR (27 Dec 2026, Arn: "we're making a resource bar ... as long as there's like a little gap between the
+      health and the mana, people won't try and heal by clicking their mana bar") ]]
+    do
+        local EN = NS.EN
+        local function on(u) for _, sp in ipairs(RD.spokes) do if sp.unit == u and sp.deckPlate and sp.deckPlate:IsShown() then return sp end end end
+        STATE.power.party1, STATE.power.party2, STATE.power.party3 = 30, 55, 80
+        RD.Arm()
+        local war, mage, priest = on("party1"), on("party2"), on("party3")
+        ok(war.foot and mage.foot and priest.foot and war.foot:IsShown() and war.foot.placed and mage.foot:IsShown(), "every person's box has the bar before any pull")
+        ok(war.foot.ptype == 1 and mage.foot.ptype == 0 and priest.foot.ptype == 0 and war.foot.__value == 30 and mage.foot.__value == 55,
+           "a warrior's rage, a mage's and a priest's mana", tostring(war.foot.__value) .. " " .. tostring(mage.foot.__value))
+        ok(war.foot.__color[1] == EN.HRAGE_COL[1] and mage.foot.__color[1] == EN.HMANA_ALT[1] and priest.foot.__color[3] == EN.HMANA_COL[3]
+           and war.foot.__color[4] <= 0.5 and mage.foot.__color[4] <= 0.5, "red, violet (his health is blue) and blue, all of them dim")
+        local hp = mage.heal.points[1]
+        local hb = -hp[5] + mage.heal.__h / 2                      -- (a CENTER point from the window's top-left)
+        local top = -mage.foot.points[1][5]
+        ok(top - hb >= 3 and top - hb <= 6, "a little gap between the health and the bar", top - hb)
+        local lvl = mage.heal:GetFrameLevel()
+        ok(mage.foot:GetFrameLevel() < mage.bogey:GetFrameLevel() and mage.foot:GetFrameLevel() > lvl and mage.cures[1].box:GetFrameLevel() > mage.foot:GetFrameLevel(),
+           "under the kick and the cures, which keep every click")
+        ok(not (mage.foot.IsMouseEnabled and mage.foot:IsMouseEnabled()), "a picture: it takes no click itself")
+        ok(mage.bogey.face:GetAlpha() == 0, "nobody casting: no Earth Shock to be seen, only the bar")
+        -- the events, and what one costs: this fires all fight long for forty people
+        STATE.power.party2 = 41
+        fire(EN.events, "UNIT_POWER_UPDATE", "party2", "MANA")
+        ok(mage.foot.__value == 41, "he spends mana: the bar follows", tostring(mage.foot.__value))
+        local Cost = dofile("../_bisdev/dev/cost.lua")
+        local n, by = Cost.Count(function() for _ = 1, 100 do fire(EN.events, "UNIT_POWER_UPDATE", "party2", "MANA") end end)
+        ok(n <= 300, "a hundred power changes: at most three questions each", n .. " " .. Cost.Top(by))
+        print("   cost: resource bar, 100 power changes = " .. n .. " calls")
+        -- a druid's three
+        local keepUPT = _G.UnitPowerType
+        local form = 0
+        _G.UnitPowerType = function() return form end
+        STATE.classes.party3 = "DRUID"
+        RD.Arm()
+        local dru = on("party3")
+        ok(dru.foot.ptype == 0, "a druid: mana")
+        for f, want in pairs({ [1] = EN.HRAGE_COL, [3] = EN.HENERGY_COL }) do
+            form = f
+            fire(EN.events, "UNIT_DISPLAYPOWER", "party3")
+            ok(dru.foot.ptype == f and dru.foot.__color[1] == want[1] and dru.foot.__color[2] == want[2], "into the form with power " .. f .. ": its own colour")
+        end
+        STATE.classes.party3, _G.UnitPowerType = "PRIEST", keepUPT
+        -- one of each: with this bar the name strip carries no fill, and its % moves down
+        RD.SetSw("headmana", true)
+        RD.Arm()
+        mage = on("party2")
+        ok(not mage.en.hm:IsShown() and mage.foot.words and tostring(mage.foot.pct:GetText()):find("^41") and EN.PctReserve(mage, mage.deckW, 0) == 0,
+           "Mana in name header with the bar: the name keeps its whole strip, the % stands on the bar", tostring(mage.foot.pct:GetText()))
+        RD.SetSw("resbar", false)
+        RD.Arm()
+        ok(not mage.foot:IsShown() and mage.castRow == true and mage.en.hm:IsShown(), "the switch off: the row rests dark, the header fills again")
+        d.radar.sw = nil
+        -- a fight: nothing is built or moved, and leaving the deck puts the kick's picture back over its whole button
+        RD.Arm()
+        STATE.inCombat = true
+        local bare = { heal = mage.heal }
+        ok(EN.PlaceFoot(bare, { 1, 2, 60, 20 }) == false and not bare.foot, "in a fight no bar is ever built")
+        STATE.inCombat = false
+        ok(mage.bogey.beat.__w == RD.deckIcon and mage.bogey.__w > RD.deckIcon, "the kick: a square picture in a long button")
+        RD.DeckClear()
+        ok(not mage.foot:IsShown() and not mage.foot.placed, "out of the deck: no bar")
+        ok(not (mage.bogey.beat.points[1] and mage.bogey.beat.points[1][1] == "LEFT"), "and the kick's face fills its whole button again, for the other look")
+        RD.Arm()
+        ok(mage.foot:IsShown() and mage.foot.placed, "and back")
+        STATE.power.party1, STATE.power.party2, STATE.power.party3 = nil, nil, nil
+    end
     -- from here on everybody has a long two-part name (Forever's), so the name's room is really tested
     _G.GetUnitName = function(u) return "Quandaledingle" .. tostring(u):gsub("%A", "") .. " Surname" end
 
@@ -18671,7 +18752,7 @@ do
         setup()
         RD.SetSw("cols", cols)
         RD.SetSw("gtag", true)
-        local bad = { inside = 0, overlap = 0, min = 0, inner = 0, group = 0, order = 0, bar = 0, click = 0, icon = 0 }
+        local bad = { inside = 0, overlap = 0, min = 0, inner = 0, group = 0, order = 0, bar = 0, click = 0, icon = 0, dead = 0 }
         local firstOrder, seen, layouts, tiers = nil, {}, 0, {}
         local w = RD.FloorInner()
         while w <= 1200 do
@@ -18726,13 +18807,20 @@ do
                 local clicks = {}
                 if sp.bogey and sp.bogey:IsShown() then clicks[#clicks + 1] = sp.bogey end
                 for _, c in ipairs(sp.cures or {}) do if c.box:IsShown() then clicks[#clicks + 1] = c.box end end
+                -- C: the row under the bar is all button, end to end (27 Dec: "you have to hunt exactly where the square is")
+                if sp.foot and sp.foot.placed and #clicks > 0 then
+                    local long = 0
+                    for _, c in ipairs(clicks) do long = long + c.__w end
+                    if math.abs(long - (R - L - 2)) > 0.01 then bad.dead = bad.dead + 1 end
+                end
                 for _, c in ipairs(clicks) do
                     local cl, ct, cr, cb = rect(c)
                     parts[#parts + 1] = { cl, ct, cr, cb, "icon" }
                     -- B: never on the bar
                     if cl < hr - 0.01 and hl < cr - 0.01 and ct < hb - 0.01 and ht < cb - 0.01 then bad.click = bad.click + 1 end
-                    iconW = iconW or c.__w
-                    if c.__w ~= iconW or c.__w < 16 or c.__w > 22 then bad.icon = bad.icon + 1 end   -- Arn's numbers, not ours
+                    local pic = c == sp.bogey and c.beat.__w or RD.deckIcon
+                    iconW = iconW or pic
+                    if pic ~= iconW or pic < 16 or pic > 22 or c.__w < pic then bad.icon = bad.icon + 1 end   -- Arn's numbers, not ours
                 end
                 for i1 = 1, #parts do
                     local q = parts[i1]
@@ -18788,6 +18876,7 @@ do
         ok(bad.bar == 0, what .. ": the health bar runs the box's whole inner width", bad.bar)
         ok(bad.click == 0, what .. ": no kick or cure on the bar", bad.click)
         ok(bad.icon == 0, what .. ": every icon one size, 16 to 22 px", bad.icon)
+        ok(bad.dead == 0, what .. ": no dead spot beside a kick or a cure", bad.dead)
         ok(seen.name and (not RD.raid or (seen.gtag and seen.tide)), what .. ": the names, group tags and MANA TIDE were really there to test")
         RD.SetDeckWidth(nil)
         return tiers, seen
@@ -21282,9 +21371,9 @@ do
         local w = ST.words and ST.words[oswin]
         ok(w and w:IsShown() and w.text:GetText() == "CURE", "CURE across the box with the poison (DebuffCues' own word)")
         ok(not (ST.words and ST.words[vexa] and ST.words[vexa]:IsShown()), "and on nobody else")
-        ok((tank.en.headH or 0) > 0 and tank.en.hm:IsShown() and tank.en.hm:GetValue() == 40 and tank.en.hm.__color[1] == EN.HRAGE_COL[1],
-           "the name header: the warrior's rage in red", tank.en.headH)
-        ok(oswin.en.hm:IsShown() and oswin.en.hm:GetValue() == 47 and oswin.en.hm.__color[3] == EN.HMANA_COL[3],
+        ok((tank.en.headH or 0) > 0 and not tank.en.hm:IsShown() and tank.foot:GetValue() == 40 and tank.foot.__color[1] == EN.HRAGE_COL[1],
+           "the resource bar: the warrior's rage in red, the name strip clear", tank.en.headH)
+        ok(oswin.foot:IsShown() and oswin.foot:GetValue() == 47 and oswin.foot.__color[3] == EN.HMANA_COL[3],
            "and a paladin's mana in blue")
     end
     ok(RD.Sw("headmana") == true and RD.Sw("names") == true, "the switches the picture wants read on (read, never written)")

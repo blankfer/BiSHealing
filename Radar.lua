@@ -799,7 +799,7 @@ local function buildSpoke(f, i)
     k.beat:SetAllPoints(k)
     k.pulse = RD.Pulse(k.beat, RD.PULSE_HARD)
     k.face = CreateFrame("Frame", nil, k.beat)
-    k.face:SetAllPoints(k)
+    k.face:SetAllPoints(k.beat)                                -- (the beat, not the button: RD.KickFace)
     k.face:SetAlpha(0)
     -- YOUR INTERRUPT'S COOLDOWN (Arn, 8 Nov: "cooldown sweep on interrupt icon"): the grid's own sweep (FG.PvPCooldown's
     -- road) - the client runs it from the duration object it hands us for our own spell, no number read. On the face, so
@@ -1808,6 +1808,8 @@ RD.SW = {
     -- 5 Dec 2026 (Arn: "lets make it a toggle, do you want to use the header as a mana bar on or off"): Engineer.lua EN.HeadMana
     { key = "headmana", group = "LOOK",    name = "Mana in name header",      off = true,
       tip = "The name header fills with that person's mana, with the % at its right end. A shaman's or mage's in violet so it stands apart from their blue health bar; a warrior's rage in red, a rogue's energy in orange, a druid's by form (bear rage red, cat energy yellow, else mana). Needs Name header on." },
+    { key = "resbar", group = "LOOK",      name = "Resource bar",            layout = true,
+      tip = "Under each health bar: that person's mana, rage or energy. Your interrupt and your cures live on it and light up when there is something to do. Off: the row stays dark." },
     { key = "bb",     group = "LOOK",      name = "Black box",               tip = "The red light and the keypad under the window." },
     -- RAID GROUPS (21 Nov 2026, BiS Cues sheet 6, Arn picked B + its own switch). OFF until switched on (`off`, see RD.Sw),
     -- and left alone by the presets and RESET's "everything on" - they change where boxes stand, not what a box shows.
@@ -1864,8 +1866,8 @@ function RD.Sw(key)
     if type(t) ~= "table" or t[key] == nil then return not RD.SW_OFF[key] end
     return t[key] == true
 end
---- The icon row under each box's bar: while kicks or cures are on.
-function RD.SwIcons() return RD.Sw("kicks") or RD.Sw("cures") end
+--- The row under each box's bar: while the kicks, the cures or the resource bar are on.
+function RD.SwIcons() return RD.Sw("kicks") or RD.Sw("cures") or RD.Sw("resbar") end
 --- Which preset the switches match now; nil = your own mix.
 function RD.SwPresetNow()
     for _, name in ipairs(RD.SW_ORDER) do
@@ -2945,8 +2947,8 @@ function RD.DeckKick(sp)
     if not (k and k.face) then return false end
     if not k.deckIcon then
         k.deckIcon = k.face:CreateTexture(nil, "OVERLAY", nil, 5)
-        k.deckIcon:SetPoint("TOPLEFT", k, "TOPLEFT", 1, -1)
-        k.deckIcon:SetPoint("BOTTOMRIGHT", k, "BOTTOMRIGHT", -1, 1)
+        k.deckIcon:SetPoint("TOPLEFT", k.face, "TOPLEFT", 1, -1)
+        k.deckIcon:SetPoint("BOTTOMRIGHT", k.face, "BOTTOMRIGHT", -1, 1)
         if k.deckIcon.SetTexCoord then k.deckIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
         k.deckRim = edge(k.face, RD.COL.bogey, 1.5)
     end
@@ -2955,6 +2957,58 @@ function RD.DeckKick(sp)
     for _, t in ipairs(k.deckRim) do t:Show() end
     for _, l in ipairs(k.lines or {}) do l:Hide() end    -- the drawn triangle steps aside
     return true
+end
+
+--- The kick's picture inside its button: a square of `px` at the button's left end (the deck, whose button is as long as
+--- its half of the row), nil = the whole button, as everywhere else.
+function RD.KickFace(k, px)
+    if not (k and k.beat) then return end
+    k.beat:ClearAllPoints()
+    if px then
+        k.beat:SetSize(px, px)
+        k.beat:SetPoint("LEFT", k, "LEFT", 1, 0)
+    else
+        k.beat:SetAllPoints(k)
+    end
+end
+
+--[[ THE WHOLE ROW IS THE BUTTON (27 Dec 2026, Arn: "sometimes it looks like you're clicking a box and you're not clicking the
+  box, so you have to like hunt exactly where the little square is at"). Measured on today's boxes: 11-31% of a box did
+  nothing, all of it beside the kick and the cures. Now the kick takes the row's left, the cures its right end, no gap
+  between them; the pictures keep their one size. A druid's Rebirth keeps its square in the middle. `row` = left, top,
+  right, bottom from the window's top-left; `ks` / `cs` the pictures' sizes. Out of a fight. ]]
+RD.FOOT_CURE = 0.36                                -- the cures' share of the row, never narrower than their pictures
+function RD.DeckRow(sp, row, kick, ks, cs, rb)
+    local f, L, T, R, B = RD.frame, row[1], row[2], row[3], row[4]
+    local h, my = B - T, (T + B) / 2
+    local shown = {}
+    for _, c in ipairs(sp.cures or {}) do
+        if c.placed then shown[#shown + 1] = c end        -- (a target box hides its own by the client: still its place)
+    end
+    local function put(b, l, r)
+        b:SetSize(r - l, h)
+        b:ClearAllPoints()
+        b:SetPoint("CENTER", f, "TOPLEFT", (l + r) / 2, -my)
+    end
+    local cut = R
+    if #shown > 0 then
+        local need = math.max(#shown * (cs + 2), (R - L) * RD.FOOT_CURE)
+        cut = (kick and sp.bogey) and math.max(R - need, L + ks + 2) or L
+    end
+    local kr, cl = cut, cut
+    if rb then                                         -- Rebirth's square stands between the two
+        local w = rb:GetWidth()
+        local mid = math.max(L + ((kick and ks + 2) or 0) + w / 2, math.min(R - #shown * (cs + 2) - w / 2, cut))
+        rb:ClearAllPoints()
+        rb:SetPoint("CENTER", f, "TOPLEFT", mid, -my)
+        kr, cl = mid - w / 2, mid + w / 2
+    end
+    if kick and sp.bogey then
+        put(sp.bogey, L, kr)
+        RD.KickFace(sp.bogey, ks)
+    end
+    local w = #shown > 0 and (R - cl) / #shown or 0
+    for n, c in ipairs(shown) do put(c.box, R - n * w, R - (n - 1) * w) end
 end
 
 --- Out of the deck: every box's plate and callsign away (the radar and the engineer's view draw neither); the kick back
@@ -2966,6 +3020,8 @@ function RD.DeckClear()
     RD.deckMates = nil                                    -- (the deck lays them out again; nobody's group mates lit)
     for _, sp in ipairs(RD.spokes or {}) do
         sp.room, sp.raidGroup = nil, nil
+        if NS.EN and NS.EN.PlaceFoot then NS.EN.PlaceFoot(sp, nil) end
+        RD.KickFace(sp.bogey, nil)
         if sp.deckPlate then sp.deckPlate:Hide() if sp.deckPlate.mate then sp.deckPlate.mate:Hide() end end
         if sp.deckTag then sp.deckTag.text:SetText("") sp.deckTag:Hide() end
         local k = sp.bogey
@@ -3273,12 +3329,16 @@ function RD.DeckLayout(T, order)
             RD.DeckKick(sp)                                   -- your interrupt's own icon, red-rimmed
         end
         RD.MakeCastStrip(sp)                                  -- the mini cast bar, made here, out of a fight
-        RD.PlaceCastStrip(sp, ih > 0 and { left + 1, y0 + r.y + r.h - ih, right - 1, y0 + r.y + r.h - 1 } or nil)
+        local row = ih > 0 and { left + 1, y0 + r.y + r.h - ih + 1, right - 1, y0 + r.y + r.h - 1 } or nil
+        RD.PlaceCastStrip(sp, row)
+        if NS.EN and NS.EN.PlaceFoot then NS.EN.PlaceFoot(sp, SW("resbar") and row or nil) end
+        RD.KickFace(sp.bogey, nil)
         local x = right - 2
         local cyCol = footY - ((kick and is) and (is + 1) or 0)  -- a short box: the cures stack above the kick
         for n, c in ipairs(sp.cures or {}) do
             -- off by the switch, or no room in this box's icon row (the second cure goes first, then the first: RD.BoxRoom)
-            if not SW("cures") or (room and n > room.cures) then
+            c.placed = SW("cures") and not (room and n > room.cures) or false
+            if not c.placed then
                 if c.box:IsShown() then c.swHidden = true c.box:Hide() end
                 if c.container and c.container.Hide then c.container:Hide() end
             elseif c.swHidden then
@@ -3300,11 +3360,13 @@ function RD.DeckLayout(T, order)
         end
         -- THE DRUID'S REBIRTH (DeadMark.lua, 6 Dec 2026, Arn: "on the bottom clicking row where earthshock on cure pips
         -- live hidden until its someone is dead"): between the kick and the cures, the cures' size, only where it fits
+        local rb
         if NS.DM then
             local x0 = (kick and sp.bogey) and (left + 2 + ks + 2) or (left + 2)
-            local rb = NS.DM.RowButton(sp, (not is and x - x0 >= cs) and cs or nil, lvl)
+            rb = NS.DM.RowButton(sp, (not is and x - x0 >= cs) and cs or nil, lvl)
             if rb then at(rb, (x0 + x) / 2, icy) end
         end
+        if row then RD.DeckRow(sp, row, kick, ks, cs, rb) end
         -- the name across the whole box; the corner (the group tag, or a pet's paw) only where the tier keeps it
         local gtag = room and room.tags and sp.raidGroup and SW("gtag") and not pet
         RD.DeckTag(sp, r.w, room, gtag and sp.raidGroup or nil, pet and (not room or room.tags))
@@ -8519,7 +8581,7 @@ function RD.MakeCastStrip(sp)
         if type(lvl) == "number" then b:SetFrameLevel(lvl + 4) end
         b.bg = b:CreateTexture(nil, "BACKGROUND")
         b.bg:SetAllPoints(b)
-        b.bg:SetColorTexture(0, 0, 0, 0.7)
+        b.bg:SetColorTexture(0, 0, 0, 0.92)               -- the resource bar under it goes dark while they cast
         b:SetAlpha(0)
         sp.castStrip = b
     end
