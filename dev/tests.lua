@@ -21387,6 +21387,8 @@ do   -- THE BEATS (27 Dec 2026, Beats.lua)
     ok(l.n == 8 and math.abs(l.pace - 1) < 0.02, "fire every second is a beat, one missed tick forgiven", l.n .. " / " .. tostring(l.pace))
     hit("party2", 8, 1) hit("party2", 8, 0.7) hit("party2", 8, 3.1) hit("party2", 8, 1.9) hit("party2", 8, 0.6)
     ok(BE.lanes.party2[8].n < BE.NEED, "hits at any old time are no beat")
+    for _, dt in ipairs({ 1, 2, 2.8, 1.9, 2.8 }) do hit("party2", 32, dt) end
+    ok(BE.lanes.party2[32].n == 2, "about the same is not the same: 2, 2.8, 1.9 seconds apart is no beat", BE.lanes.party2[32].n)
     hit("party1", 1, 0.5) hit("party1", 1, 0.1)
     ok(BE.lanes.party1[1].n == 1 and BE.Hits("Oda Brand") == 9, "one hit in two parts: one step, both counted", BE.Hits("Oda Brand"))
     hit("party1", 4, 0.1, "HEAL") hit("nameplate3", 4, 0.1)
@@ -21398,7 +21400,7 @@ do   -- THE BEATS (27 Dec 2026, Beats.lua)
     ok(c <= 100, "100 hits on strangers cost one question each", c)
     fire(BE.events, "PLAYER_REGEN_ENABLED")
     local b = d.beats and d.beats.Testdeep and d.beats.Testdeep["4:1.0"]
-    ok(not BE.listening and b and b.people == 1 and b.fights == 1 and b.len == 7, "the fight over: the rhythm in this zone's book", b and b.len)
+    ok(not BE.listening and not BE.events.__events.UNIT_COMBAT and b and b.people == 1 and b.fights == 1 and b.len == 7, "the fight over: the rhythm in this zone's book", b and b.len)
     local saved = ""
     for k, v in pairs(d.beats.Testdeep) do saved = saved .. k for a in pairs(v) do saved = saved .. a end end
     ok(not saved:find("Oda") and not next(BE.lanes), "nobody's name goes in the book")
@@ -21407,9 +21409,13 @@ do   -- THE BEATS (27 Dec 2026, Beats.lua)
     fire(BE.events, "PLAYER_REGEN_ENABLED")
     ok(d.beats.Testdeep["4:1.0"].people == 2 and d.beats.Testdeep["4:1.0"].fights == 2 and d.beats.Testdeep["4:1.0"].len == 7,
        "two people at once, a second fight: both noted, the longest kept")
+    fire(BE.events, "PLAYER_REGEN_DISABLED")
+    for round = 1, 2 do for k = 1, 5 do hit("party1", 16, (k == 1 and round == 2) and 7 or 2) end end
+    fire(BE.events, "PLAYER_REGEN_ENABLED")
+    ok(d.beats.Testdeep["16:2.0"].people == 1, "the same person twice in a fight is one person", d.beats.Testdeep["16:2.0"].people)
     BE.Bounce("party2") BE.Bounce("party2") BE.Bounce("raid9")
     ok(BE.bounces["Mira Vale"] == 2, "your Chain Heals: who they find")
-    ok(BE.Say() == 1, "/bish beats reads the zone's rhythms")
+    ok(BE.Say() == 2, "/bish beats reads the zone's rhythms")
     _G.IsInGroup = function() return false end
     fire(BE.events, "GROUP_LEFT")
     ok(BE.Hits("Oda Brand") == 0 and next(BE.bounces) == nil, "the group left: hits and bounces start again")
