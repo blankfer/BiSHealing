@@ -211,6 +211,19 @@ local function shaman()
     RD.SetSw("bb", false)
 end
 SC[#SC + 1] = { "bars", function() shaman() RD.Arm() end, 3 }
+-- what is new rolls in: half way, and a moment later with its number; an interrupt half way in its row
+SC[#SC + 1] = { "rollbars", function()
+    shaman()
+    RD.Arm()
+    RD.frame:Show()
+    local RO = NSX.RO
+    RO.Pic(RD.potion, "pic:lesser", "pic:item6149", 1, false)
+    RO.PicDraw(RD.potion.roll, 0.5)
+    RO.Pic(RD.fuel, "pic:item1205", "pic:item1205", 40, false)
+    RO.PicDraw(RD.fuel.roll, 1)
+    RO.Pic(RD.trink1, "pic:old", "pic:trinket13", nil, false)
+    RO.PicDraw(RD.trink1.roll, 0.5)
+end, 6 }
 SC[#SC + 1] = { "barsfight", function()
     shaman()
     RD.Arm()

@@ -7921,6 +7921,7 @@ function RD.PaintTrinkets()
             end
             if b.word then if cooling then b.word:Hide() else b.word:Show() end end
             RD.TrinketReadyLook(b, cooling)
+            if b.cooling and not cooling and type(s) == "number" and NS.RO then NS.RO.Ready(b) end    -- (hidden = not known)
             b.cooling = cooling
             -- the icon at full, always (Arn, 26 Nov: "on all looks always show trinket icon lit")
             if b.food then
@@ -8515,8 +8516,13 @@ end
 --- turns ready (or spent). Two plain comparisons a tick.
 function RD.WatchReady()
     local readyNow = (RD.ToolReady("tide") and 1 or 0) + (RD.ToolReady("potion") and 2 or 0)
-    if readyNow == RD.toolsReadyWas then return false end
+    local was = RD.toolsReadyWas
+    if readyNow == was then return false end
     RD.toolsReadyWas = readyNow
+    if was and NS.RO then                                             -- ready again: its picture rolls in
+        if readyNow % 2 > was % 2 then NS.RO.Ready(RD.tide) end
+        if readyNow >= 2 and was < 2 then NS.RO.Ready(RD.potion) end
+    end
     RD.PaintQuiet()
     return true
 end
@@ -9074,8 +9080,10 @@ local function paintContact(sp, lit)
         -- the kick is lit FIRST; nothing the mini cast bar does can put it out (a failure is kept for /bish alpha)
         local okS, err = pcall(RD.CastStrip, sp, true)
         if not okS then RD.stripErr = err end
+        if not sp.rowLit then sp.rowLit = true if NS.RO then NS.RO.Row(sp) end end
         return true
     end
+    sp.rowLit = nil
     if sp.castStrip then pcall(RD.CastStrip, sp, false) end
     bogeyAlpha(k, 0, col)
     -- ONLY WHEN IT CASTS (Arn, 8 Nov, four green triangles over a party on one mob: "why is it showing interrupt buttons

@@ -319,7 +319,10 @@ function CR.Box(spec)
         if cd.SetDrawBling then cd:SetDrawBling(false) end
         if cd.SetHideCountdownNumbers then cd:SetHideCountdownNumbers(false) end
         if cd.SetCountdownAbbrevThreshold then pcall(cd.SetCountdownAbbrevThreshold, cd, CR.TIMER_FULL) end
-        if cd.HookScript then cd:HookScript("OnCooldownDone", function() CR.PaintTimers() end) end
+        if cd.HookScript then cd:HookScript("OnCooldownDone", function()
+            CR.PaintTimers()
+            if NS.RO then NS.RO.Ready(t, tex(spec.name)) end
+        end) end
         t.cd = cd
     end
     t.spec = spec

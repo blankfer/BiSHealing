@@ -284,6 +284,8 @@ function RU.Row(sp, M, c, kick, lvl)
         kick:SetFrameLevel(lvl + RD.ROW_UP + 1)
         RD.DeckKick(sp)
         RD.KickFace(kick, s * M.u, 0)
+        sp.kickPx = s * M.u
+        if kick.SetClipsChildren then kick:SetClipsChildren(true) end
     end
     local edge = R
     for n, q in ipairs(shown) do
@@ -323,6 +325,17 @@ function RU.Lay(sp, M, r, ox, oy, kick, group, pet)
     local row = c.row and { c.row[1] * u, c.row[2] * u, c.row[3] * u, c.row[4] * u } or nil
     if EN and EN.PlaceFoot then EN.PlaceFoot(sp, RD.Sw("resbar") and row or nil, 0, M) end
     RD.PlaceCastStrip(sp, row)
+    if row and sp.castStrip then                          -- (a window as big as the row: what rolls in is cut at its edges)
+        local w = sp.rowClip
+        if not w then
+            w = CreateFrame("Frame", nil, sp.heal)
+            w:SetClipsChildren(true)
+            sp.rowClip = w
+        end
+        RU.Put(w, M, c.row[1], c.row[2], c.row[3], c.row[4])
+        if sp.castStrip:GetParent() ~= w then sp.castStrip:SetParent(w) end
+    end
+    sp.rowAt, sp.kickPx = row, nil
     if EN and EN.PlaceLine then EN.PlaceLine(sp, nil, M, c) end
     RU.Row(sp, M, c, kick, lvl)
     sp.deckW = c.w * u
@@ -338,6 +351,8 @@ end
 function RU.Drop(sp)
     if not sp.ru then return false end
     sp.ru = nil
+    if sp.bogey and sp.bogey.SetClipsChildren then sp.bogey:SetClipsChildren(false) end
+    if sp.rowClip and sp.castStrip then sp.castStrip:SetParent(sp.heal) sp.rowAt = nil end
     if sp.heal.SetHitRectInsets then sp.heal:SetHitRectInsets(0, 0, 0, 0) end
     if sp.en then
         local b = sp.en.box

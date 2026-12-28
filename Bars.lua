@@ -413,6 +413,7 @@ function RU.Bars(M, l, top, w)
     RD.LearnTimers()
     RD.PaintTimers()
     RU.BarFight(combat())
+    if NS.RO then NS.RO.Bars(set) end
     return high
 end
 
@@ -455,6 +456,7 @@ function RU.BarsCheck()
     end
     RU.HideOthers(set)
     for _, g in ipairs(set) do for _, it in ipairs(g.items) do RU.Dress(it.b, it.kind, RU.sizes) end end
+    if NS.RO then NS.RO.Bars(set) end
     return "same"
 end
 

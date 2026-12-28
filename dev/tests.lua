@@ -19494,6 +19494,164 @@ do
         fire(RU.events, "PLAYER_REGEN_DISABLED")
         ok(not bar:IsMouseEnabled(), "in a fight it takes no mouse")
         fire(RU.events, "PLAYER_REGEN_ENABLED")
+        -- WHAT IS NEW ROLLS IN (28 Dec 2026; Roll.lua): a better potion, more water, another trinket, ready again
+        ;(function()
+            local RO, CLOCK = NS.RO, GetTime()
+            local keep = { bag = _G.C_Container, gis = C_Item.GetItemSpell, info = C_Item.GetItemInfo, icon = C_Item.GetItemIconByID,
+                           n = C_Item.GetItemCount, time = _G.GetTime, st = C_Spell.GetSpellTexture }
+            local BAG, HAVE = {}, {}
+            local ITEM = { [3385] = { "Restore Mana", 437, 14 }, [6149] = { "Restore Mana", 2023, 31 }, [1205] = { "Drink", 1135, 15 } }
+            _G.C_Container = { GetContainerNumSlots = function(b) return b == 0 and #BAG or 0 end, GetContainerItemID = function(b, s) return b == 0 and BAG[s] or nil end,
+                               GetItemCooldown = function() return 0, 0, 1 end }
+            C_Item.GetItemSpell = function(id) local i = ITEM[id] if i then return i[1], i[2] end end
+            C_Item.GetItemInfo = function(id) local i = ITEM[id] if i then return "item" .. id, "link", 1, 1, i[3] end end
+            C_Item.GetItemIconByID = function(id) return "pic:" .. id end
+            C_Item.GetItemCount = function(id) return HAVE[id] or 0 end
+            C_Spell.GetSpellTexture = function(s) return "pic:" .. tostring(s) end
+            _G.GetTime = function() return CLOCK end
+            local function bags(b, h) BAG, HAVE = b, h or {} RD.Arm() end
+            local function over() RO.SmallTick(10) end
+            RD.Arm() RO.looked = nil RO.seen = setmetatable({}, { __mode = "k" }) over()
+            -- a loading screen: the bags come in by pieces, nothing is news
+            fire(RO.events, "PLAYER_ENTERING_WORLD")
+            bags({ 3385 }, { [3385] = 5 })
+            ok(next(RO.live) == nil and not RO.small:IsShown(), "just in: what you carry is no news")
+            bags({ 3385 }, { [3385] = 4 })
+            bags({ 3385 }, { [3385] = 5 })
+            ok(next(RO.live) == nil, "the rest of the bags a moment later: no news either")
+            CLOCK = CLOCK + RO.QUIET + 1
+            bags({ 3385 }, { [3385] = 5 })
+            ok(next(RO.live) == nil, "the same bags again: nothing rolls")
+            -- a better potion
+            bags({ 3385, 6149 }, { [3385] = 5, [6149] = 1 })
+            local cv = RD.potion.roll
+            ok(cv and cv:IsShown() and RO.live[cv] and RO.small:IsShown(), "a better potion: its button rolls")
+            ok(cv.old.__texture == "pic:3385" and cv.new.__texture == "pic:6149", "the lesser one out, the new one in", tostring(cv.old.__texture))
+            ok(cv.say:IsShown() and cv.text.__text == "+1", "and it says +1", cv.text.__text)
+            ok(cv.__mouse ~= true and cv.clip.__clips and cv.__level > RD.potion:GetFrameLevel() + 6, "a plain cover: the button under it takes the click")
+            ok(cv.old.points[1][5] == 0 and cv.new.points[1][5] > 0, "the new one starts above", cv.new.points[1][5])
+            local calls = dofile("../_bisdev/dev/cost.lua").Count(function() RO.SmallTick(0.01) end)
+            ok(calls <= 8, "one picture of it: cheap", calls)
+            RO.SmallTick(RO.SMALL)
+            ok(cv.new.points[1][5] == 0 and cv.old.points[1][5] < 0 and cv:IsShown(), "in its place after a blink, the number still there")
+            -- one more while it still says so: it adds up and does not roll again
+            bags({ 3385, 6149 }, { [3385] = 5, [6149] = 3 })
+            ok(cv.text.__text == "+3" and cv.new.points[1][5] == 0, "two more meanwhile: +3, no second roll", cv.text.__text)
+            RO.SmallTick(RO.SAY + 0.1)
+            ok(not cv:IsShown() and not RO.small:IsShown() and next(RO.live) == nil, "two seconds later it is gone, nothing runs")
+            -- fewer is never said; a better one used up falls back without a number
+            bags({ 3385, 6149 }, { [3385] = 5, [6149] = 2 })
+            ok(not cv:IsShown(), "one drunk: nothing to say")
+            bags({ 3385 }, { [3385] = 5 })
+            ok(cv:IsShown() and not cv.say:IsShown() and cv.new.__texture == "pic:3385", "the last good one gone: the lesser one rolls in, no number")
+            over()
+            -- a mage's water: the button was not even there
+            bags({ 3385, 1205 }, { [3385] = 5, [1205] = 40 })
+            local w = RD.fuel.roll
+            ok(w and w:IsShown() and w.text.__text == "+40" and w.old.__texture == nil, "water from a mage: rolls in with +40", w and w.text.__text)
+            over()
+            bags({ 3385 }, { [3385] = 5 })
+            over()
+            bags({ 3385, 1205 }, { [3385] = 5, [1205] = 20 })
+            ok(w:IsShown() and w.text.__text == "+20", "all drunk, twenty new ones: +20", w.text.__text)
+            over()
+            -- ready again, in a fight too (its cover was made before); a number the game hides is no answer
+            RD.tide.roll = nil
+            RD.Arm()
+            STATE.inCombat = true
+            RD.toolsReadyWas = 0
+            RD.readyAt.tide, RD.readyAt.potion = CLOCK - 1, CLOCK + 60
+            RD.WatchReady()
+            ok(RD.tide.roll and RD.tide.roll:IsShown() and RD.tide.roll.old.__alpha == RU.REST and RD.tide.roll.new.__alpha ~= RU.REST
+               and not RD.potion.roll:IsShown(), "Mana Tide ready again: the dark picture drops out, the bright one in; the potion stands still")
+            RO.SmallTick(RO.SMALL + RO.REST + 0.01)
+            ok(not RD.tide.roll:IsShown(), "and it is the button again")
+            STATE.inCombat = false
+            RD.readyAt.tide, RD.readyAt.potion = nil, nil
+            -- a trinket
+            local b = RD.trink1
+            local kSeen, kTex, kItem = RO.seen[b], b.iconTex, b.item
+            RO.seen[b] = { tex = "pic:old", id = 111 }
+            b.iconTex, b.item, b.ruKind = "pic:new", 222, "tool"
+            b:Show()
+            ok(RO.Bars({ { items = { { b = b, kind = "tool" } } } }) == 1 and b.roll.new.__texture == "pic:new" and b.roll.old.__texture == "pic:old"
+               and not b.roll.say:IsShown(), "another trinket on: it rolls, no number")
+            over()
+            local kCd = _G.GetInventoryItemCooldown
+            b.absent, b.cooling = nil, true
+            _G.GetInventoryItemCooldown = function() return secretNumber(0), secretNumber(0) end
+            pcall(RD.PaintTrinkets)
+            ok(not b.roll:IsShown(), "its cooldown hidden by the game: not called ready")
+            b.cooling = true
+            _G.GetInventoryItemCooldown = function() return 0, 0 end
+            RD.PaintTrinkets()
+            ok(b.roll:IsShown(), "ready again: it rolls in")
+            over()
+            _G.GetInventoryItemCooldown = kCd
+            RO.seen[b], b.iconTex, b.item = kSeen, kTex, kItem
+            -- switched off
+            RD.SetSw("roll", false)
+            bags({ 3385, 6149 }, { [3385] = 5, [6149] = 9 })
+            ok(next(RO.live) == nil, "switched off: it just changes")
+            RD.SetSw("roll", true)
+            _G.C_Container, C_Item.GetItemSpell, C_Item.GetItemInfo, C_Item.GetItemIconByID = keep.bag, keep.gis, keep.info, keep.icon
+            C_Item.GetItemCount, _G.GetTime, C_Spell.GetSpellTexture = keep.n, keep.time, keep.st
+            RD.Arm()
+            over()
+
+            -- THE INTERRUPT ROLLS IN: the drawing moves, the button never does
+            local sp = spOf("party1")
+            local k, strip = sp.bogey, sp.castStrip
+            ok(sp.rowAt and sp.kickPx and strip:GetParent() == sp.rowClip and sp.rowClip.__clips and k.__clips, "the row cuts what rolls in it")
+            local kickAt, home = k.points[1][5], strip.points[1][5]
+            ok(home == -sp.rowAt[2], "(the cast bar lies on its row)")
+            STATE.inCombat = true
+            ok(RO.Row(sp), "a cast starts")
+            ok(strip.points[1][5] > home and k.beat.points[1][5] > 0 and k.points[1][5] == kickAt, "cast bar and picture come from above, the button stands", strip.points[1][5] - home)
+            RO.SmallTick(RO.SMALL + 0.01)
+            ok(strip.points[1][5] == home and k.beat.points[1][5] == 0 and not RO.small:IsShown(), "a blink later both are home, nothing runs")
+            STATE.inCombat = false
+            RO.Row(sp)
+            RD.Arm()
+            ok(next(RO.live) == nil and sp.castStrip.points[1][5] == -sp.rowAt[2], "laid out again half way: it ends at home")
+
+            -- THE PALE TRAIL: the health tells the truth at once, a second bar glides after it
+            local kEnum = _G.Enum
+            _G.Enum = setmetatable({ StatusBarInterpolation = { Immediate = 0, ExponentialEaseOut = 1 } }, { __index = kEnum })
+            sp.en.trailFor = nil
+            RD.PaintHeal(sp)
+            local t = sp.en.trail
+            ok(t and t:IsShown() and t.__value == sp.en.bar.__value, "a pale bar with the same number")
+            ok(t.__level < sp.en.bar:GetFrameLevel(), "under the health", t.__level .. " / " .. sp.en.bar:GetFrameLevel())
+            local ease
+            local kSet, kBar = t.SetValue, sp.en.bar.SetValue
+            t.SetValue = function(self, v, how) ease = how or 0 return kSet(self, v) end
+            local direct
+            sp.en.bar.SetValue = function(self, v, how) direct = how or 0 return kBar(self, v) end
+            RD.PaintHeal(sp)
+            ok(ease == 1 and direct == 0, "a hit: only the pale one glides, the health never", tostring(ease) .. " / " .. tostring(direct))
+            sp.en.trailFor = "party3"
+            RD.PaintHeal(sp)
+            ok(ease == 0, "another person in the box: level at once")
+            t.SetValue, sp.en.bar.SetValue = kSet, kBar
+            RD.SetSw("trail", false)
+            RD.PaintHeal(sp)
+            ok(not t:IsShown(), "switched off: gone")
+            RD.SetSw("trail", true)
+            raid(40, even)
+            RD.Arm()
+            local paint = dofile("../_bisdev/dev/cost.lua").Count(function() RD.Paint() end)
+            print(("   cost: the new deck, a 40-man repaint with the pale trail = %d calls"):format(paint))
+            local with = paint
+            RD.SetSw("trail", false)
+            paint = dofile("../_bisdev/dev/cost.lua").Count(function() RD.Paint() end)
+            ok(with - paint <= 40 * 5, "the trail: five calls a person at most", (with - paint) / 40)
+            RD.SetSw("trail", true)
+            _G.Enum = kEnum
+            party()
+            RD.Arm()
+            RO.Stop()
+        end)()
         -- NO EDGE ON THE DEAD, a word on solid ground, inside the clear part
         local p1 = spOf("party1")
         STATE.dead = { party1 = true }

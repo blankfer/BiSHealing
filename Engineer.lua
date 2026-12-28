@@ -1748,6 +1748,7 @@ function EN.Paint(sp)
     if okM and okV then
         pcall(e.bar.SetMinMaxValues, e.bar, 0, mx)
         pcall(e.bar.SetValue, e.bar, v)
+        if NS.RO then NS.RO.Trail(e, sp, mx, v) end                 -- (what they just lost drains away behind it)
     end
     EN.Incoming(sp, okM and mx or nil)
     local FG = NS.FG

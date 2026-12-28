@@ -17,8 +17,10 @@ RO.pool, RO.n = {}, 0
 
 local at
 for i, s in ipairs(RD.SW) do if s.key == "smartlit" then at = i end end
-table.insert(RD.SW, (at or #RD.SW) + 1, { key = "roll", group = "LOOK", name = "Boxes roll to a new order", layout = true,
-    tip = "When the order changes, the boxes that change roll over like a number, a quarter of a second. Never in a fight." })
+table.insert(RD.SW, (at or #RD.SW) + 1, { key = "roll", group = "LOOK", name = "New things roll in", layout = true,
+    tip = "What changes rolls over like a number: boxes in a new order, a better potion, more water (+40), another trinket, the interrupt. Quick and small. Boxes never roll in a fight." })
+table.insert(RD.SW, (at or #RD.SW) + 2, { key = "trail", group = "LOOK", name = "Pale trail after a hit", layout = true,
+    tip = "The health jumps to the truth at once. The piece they just lost stays pale and drains away, so you see how big the hit was." })
 
 function RO.On() return NS.RU and NS.RU.On() and RD.Sw("roll") and true or false end
 
@@ -54,6 +56,7 @@ end
 --- Before the deck is laid out: who stands where. nil = nothing to roll from.
 function RO.Before()
     RO.Stop()
+    RO.SmallStop()
     if not RO.On() or not (RD.frame and RD.frame:IsShown()) then return nil end
     local was, any = {}, nil
     for _, sp in ipairs(RD.spokes) do
@@ -183,9 +186,249 @@ function RO.Stop()
     RO.driver:Hide()
 end
 
+-- ------------------------------------------------------------------ the mini action bars
+--[[ WHAT IS NEW ROLLS IN (28 Dec 2026, Arn: "instead of just appearing there now it rolls in and it has that little plus one thing
+  ... when I switch trinkets ... the waters if I get water from a mage, usually they give me 40"). After the bars are dressed
+  RO.Bars compares each button with what it was: another picture rolls in; more of the item it uses rolls in too and says how
+  many came, green, RO.SAY seconds. A second stack while it still says so adds up. Fewer is never said. Nothing for the first look
+  and for RO.QUIET seconds after a loading screen (the bags are still coming in). Mana Tide, the potion and a trinket ready again:
+  the dark picture drops out, the bright one drops in, in a fight too - a plain cover, the button under it takes the click. ]]
+RO.SMALL, RO.REST, RO.SAY, RO.QUIET = 0.13, 0.35, 2, 5
+RO.GAIN = { 0.180, 0.902, 0.659 }                     -- art (the green of a gain)
+RO.live, RO.seen, RO.quiet = {}, setmetatable({}, { __mode = "k" }), 0
+
+local function now() return GetTime and GetTime() or 0 end
+local function count(id)
+    local f = C_Item and C_Item.GetItemCount or GetItemCount
+    if not (id and f) then return nil end
+    local ok, n = pcall(f, id)
+    n = ok and NS.Plain(n) or nil
+    return type(n) == "number" and n or nil
+end
+
+--- What a button shows now: the picture, what it stands for, and how many (a thing you use up).
+function RO.Shows(b, kind)
+    if kind == "totem" then return b.base and b.base.GetTexture and b.base:GetTexture() or nil, b.totem end
+    if kind == "buff" then return b.picTex, b.picTex end
+    if kind ~= "tool" then return nil end
+    local uses = b == RD.potion or b == RD.fuel or b == RD.rations
+    return b.shieldTex or b.iconTex, b.item or (not uses and (b.shieldTex or b.iconTex)) or nil, uses and count(b.item) or nil, uses
+end
+
+--- How many came: more of the same, or a better one while the last is still there. nil = none, or it only took its place.
+function RO.Came(was, id, n)
+    if not (n and n > 0) then return nil end
+    if was.id == id then return was.n and n > was.n and n - was.n or nil end
+    if was.id == nil or (count(was.id) or 0) > 0 then return n end
+    return nil
+end
+
+--- After the bars were dressed: what is new since the last look rolls in. Answers how many.
+function RO.Bars(set)
+    local rolled, quiet = 0, now() < RO.quiet or not RO.On()
+    for _, g in ipairs(set) do
+        for _, it in ipairs(g.items) do
+            local b = it.b
+            local tex, id, n, uses = RO.Shows(b, it.kind)
+            local was = RO.seen[b] or (RO.looked and it.kind == "tool" and {}) or nil      -- (a button that was not there before)
+            if it.kind == "tool" or it.kind == "timer" then RO.Cover(b) end       -- (made now: ready again may come in a fight)
+            if tex and was and not quiet and id then
+                local gain = RO.Came(was, id, n)
+                if (gain or was.id ~= id) and RO.Pic(b, was.tex, tex, gain, false) then rolled = rolled + 1 end
+            end
+            if id or not (was and uses) then RO.seen[b] = { tex = tex, id = id, n = n }
+            else was.id, was.n = nil, nil end                        -- (none left: the next one is news)
+        end
+    end
+    if not quiet then RO.looked = true end
+    return rolled
+end
+
+local function arrow(host, u, px)                     -- a small arrow up, whole pixels: its head, then its stem
+    for i = 0, 4 do
+        local t = host:CreateTexture(nil, "OVERLAY")
+        t:SetColorTexture(RO.GAIN[1], RO.GAIN[2], RO.GAIN[3], 1)
+        t:SetSize((i < 3 and 1 + 2 * i or 1) * px * u, px * u)
+        t:SetPoint("TOP", host, "TOP", 0, -(1 + i) * px * u)
+    end
+end
+local function picture(host)
+    local t = host:CreateTexture(nil, "ARTWORK")
+    if t.SetTexCoord then t:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+    return t
+end
+
+--- The cover of one button, made once, out of a fight.
+function RO.Cover(b)
+    if b.roll or (InCombatLockdown and InCombatLockdown()) then return b.roll end
+    local RU = NS.RU
+    local M = RU.sizes
+    if not M then return nil end
+    local cv = CreateFrame("Frame", nil, b)
+    cv:SetAllPoints(b)
+    cv.clip = CreateFrame("Frame", nil, cv)
+    cv.clip:SetAllPoints(cv)
+    cv.clip:SetClipsChildren(true)
+    cv.ground = cv.clip:CreateTexture(nil, "BACKGROUND")
+    cv.ground:SetAllPoints(cv.clip)
+    RU.Fill(cv.ground, RU.GROUND)
+    cv.old, cv.new = picture(cv.clip), picture(cv.clip)
+    cv.say = CreateFrame("Frame", nil, cv)
+    cv.say:SetAllPoints(cv)
+    cv.back, cv.up = cv.say:CreateTexture(nil, "BACKGROUND"), CreateFrame("Frame", nil, cv.say)
+    cv.text = cv.say:CreateFontString(nil, "OVERLAY")
+    cv.text:SetTextColor(RO.GAIN[1], RO.GAIN[2], RO.GAIN[3], 1)
+    RU.Fill(cv.back, RU.GROUND)
+    local px = math.max(1, math.floor(M.k + 0.5))
+    cv.up:SetSize(7 * px * M.u, 7 * px * M.u)
+    cv.up:SetPoint("TOPRIGHT", cv.say, "TOPRIGHT", 0, 0)
+    cv.up.back = cv.up:CreateTexture(nil, "BACKGROUND")
+    cv.up.back:SetAllPoints(cv.up)
+    RU.Fill(cv.up.back, RU.GROUND)
+    arrow(cv.up, M.u, px)
+    cv:Hide()
+    b.roll = cv
+    return cv
+end
+
+--- `new` rolls in over `old` on button `b`; `gain` = how many came; `dark` = the old one was dark (it was cooling).
+function RO.Pic(b, old, new, gain, dark)
+    local M = NS.RU.sizes
+    local cv = M and RO.On() and b:IsShown() and RO.Cover(b)
+    if not (cv and new) then return false end
+    local more = gain and cv.t and cv.gain and cv.id == new
+    if more then gain = gain + cv.gain end
+    cv.gain, cv.id = gain, new
+    cv.say:SetShown(gain ~= nil)
+    if gain then
+        NS.RU.Letters(cv.text, M, NS.RU.LEAST)
+        cv.text:SetText("+" .. gain)
+        cv.text:ClearAllPoints()
+        cv.text:SetPoint("BOTTOM", cv.say, "BOTTOM", 0, 0)
+        cv.back:ClearAllPoints()
+        cv.back:SetPoint("BOTTOMLEFT", cv.say, "BOTTOMLEFT", 0, 0)
+        cv.back:SetPoint("BOTTOMRIGHT", cv.say, "BOTTOMRIGHT", 0, 0)
+        cv.back:SetHeight((NS.RU.LEAST + 1) * M.u)
+    end
+    cv.stay = RO.SMALL + (gain and RO.SAY or RO.REST)
+    if more then cv.t = RO.SMALL return true end
+    if b.GetFrameLevel then cv:SetFrameLevel(b:GetFrameLevel() + 20) cv.clip:SetFrameLevel(b:GetFrameLevel() + 21) cv.say:SetFrameLevel(b:GetFrameLevel() + 22) end
+    cv.wide, cv.tall, cv.u = b:GetWidth(), math.floor(b:GetHeight() / M.u + 0.5), M.u
+    cv.old:SetTexture(old)
+    cv.new:SetTexture(new)
+    cv.old:SetAlpha(dark and NS.RU.REST or 1)
+    cv.old:SetSize(cv.wide, cv.tall * M.u)
+    cv.new:SetSize(cv.wide, cv.tall * M.u)
+    cv.t = 0
+    RO.PicDraw(cv, 0)
+    cv:Show()
+    RO.live[cv] = true
+    RO.small:Show()
+    return true
+end
+--- Ready again: Mana Tide, the potion, a trinket, a class cooldown (`tex` = its picture).
+function RO.Ready(b, tex)
+    tex = tex or (b and b.iconTex)
+    if not (tex and b.ruKind and not b.absent) then return false end
+    return RO.Pic(b, tex, tex, nil, true)
+end
+
+function RO.PicDraw(cv, p)
+    local down = math.floor(cv.tall * p + 0.5)
+    cv.old:ClearAllPoints()
+    cv.old:SetPoint("TOPLEFT", cv.clip, "TOPLEFT", 0, -down * cv.u)
+    cv.new:ClearAllPoints()
+    cv.new:SetPoint("TOPLEFT", cv.clip, "TOPLEFT", 0, (cv.tall - down) * cv.u)
+end
+
+-- ------------------------------------------------------------------ the interrupt
+--- THE INTERRUPT ROLLS IN (his pick): their target starts a cast, the cast bar and the kick's picture drop into the row under the
+--- health from its top. The button is the whole row and takes the click from the first moment; only the drawing moves.
+function RO.Row(sp)
+    local c, M, row = sp.ru, NS.RU.sizes, sp.rowAt
+    if not (c and M and row and sp.castRow and RO.On()) then return false end
+    sp.rowT = 0
+    RO.RowDraw(sp, 0)
+    RO.live[sp] = true
+    RO.small:Show()
+    return true
+end
+function RO.RowDraw(sp, p)
+    local M, row, b = NS.RU.sizes, sp.rowAt, sp.castStrip
+    local up = math.floor(M.foot * (1 - p) + 0.5) * M.u
+    b:ClearAllPoints()
+    b:SetPoint("TOPLEFT", RD.frame, "TOPLEFT", row[1], up - row[2])
+    b:SetPoint("BOTTOMRIGHT", RD.frame, "TOPLEFT", row[3], up - row[4])
+    if sp.kickPx then RD.KickFace(sp.bogey, sp.kickPx, up) end
+end
+
+--- One picture of everything small that rolls or still says its number.
+function RO.SmallTick(dt)
+    local any
+    for x in pairs(RO.live) do
+        if x.rowT then
+            x.rowT = x.rowT + dt
+            local p = math.min(1, x.rowT / RO.SMALL)
+            RO.RowDraw(x, 1 - (1 - p) ^ 3)
+            if p >= 1 then x.rowT = nil RO.live[x] = nil else any = true end
+        else
+            local was = x.t
+            x.t = was + dt
+            if x.t >= x.stay then
+                x.t, x.gain = nil, nil
+                x:Hide()
+                RO.live[x] = nil
+            else
+                any = true
+                if was < RO.SMALL then RO.PicDraw(x, 1 - (1 - math.min(1, x.t / RO.SMALL)) ^ 3) end
+            end
+        end
+    end
+    if not any then RO.small:Hide() end
+end
+--- Everything small at its end, now (the deck is laid out again).
+function RO.SmallStop()
+    for x in pairs(RO.live) do if x.rowT then x.rowT = RO.SMALL end end
+    RO.SmallTick(0)
+end
+
+-- ------------------------------------------------------------------ the pale trail
+RO.PALE = { 0.949, 0.906, 0.784 }                     -- art
+--- THE PALE TRAIL (his pick): a second bar behind the health, the same numbers, but the client lets it glide after them. The
+--- health itself never glides: it says the truth at once. A box that took another person starts level.
+function RO.Trail(e, sp, mx, v)
+    local ease = Enum and Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.ExponentialEaseOut
+    local t = e.trail
+    if not (ease and NS.RU and NS.RU.On() and RD.Sw("trail")) then
+        if t then t:Hide() e.trailFor = nil end
+        return false
+    end
+    if not t then
+        if InCombatLockdown and InCombatLockdown() then return false end
+        t = CreateFrame("StatusBar", nil, e.box)
+        t:SetAllPoints(e.box)
+        t:SetStatusBarTexture(NS.EN.TEX)
+        t:SetStatusBarColor(RO.PALE[1], RO.PALE[2], RO.PALE[3], 1)
+        t:SetFrameLevel(e.box:GetFrameLevel())          -- over the box's ground, under the health
+        e.trail = t
+    end
+    local same = e.trailFor == sp.unit and not sp.pair
+    e.trailFor = sp.unit
+    t:Show()
+    pcall(t.SetMinMaxValues, t, 0, mx)
+    if same then pcall(t.SetValue, t, v, ease) else pcall(t.SetValue, t, v) end
+    return same and "glides" or "level"
+end
+
 RO.driver = CreateFrame("Frame")
 RO.driver:Hide()
 RO.driver:SetScript("OnUpdate", function(_, dt) RO.Tick(dt) end)
+RO.small = CreateFrame("Frame")
+RO.small:Hide()
+RO.small:SetScript("OnUpdate", function(_, dt) RO.SmallTick(dt) end)
 RO.events = CreateFrame("Frame")
 RO.events:RegisterEvent("PLAYER_REGEN_DISABLED")
-RO.events:SetScript("OnEvent", RO.Stop)
+RO.events:RegisterEvent("PLAYER_ENTERING_WORLD")
+RO.events:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_ENTERING_WORLD" then RO.quiet = now() + RO.QUIET else RO.Stop() end
+end)
