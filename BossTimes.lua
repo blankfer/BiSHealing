@@ -25,7 +25,7 @@ NS.BT = BT
 BT.SHOW, BT.NOW = 6, 1.5             -- seconds ahead it is said; how long "now" stands
 BT.NEAR, BT.MISS, BT.HALF, BT.BURST = 3, 4, 0.5, 1      -- as in dev/bosslearn.py
 BT.NOTE, BT.EVERY, BT.MAX = 10, 0.1, 2
-BT.H, BT.GAP, BT.MIN_W, BT.MAX_W = 20, 2, 200, 300
+BT.H, BT.GAP, BT.MIN_W, BT.MAX_W = 20, 2, 200, 420
 BT.FONT = "Fonts\\ARIALN.TTF"
 BT.PLATE = { 0.05, 0.06, 0.07, 0.92 }
 BT.COL = { next = { 1.00, 0.76, 0.30, 1 }, now = { 1.00, 0.35, 0.31, 1 }, note = { 0.37, 0.69, 1.00, 1 } }      -- art
@@ -191,8 +191,11 @@ function BT.Place()
     w:ClearAllPoints()
     BT.under = false
     if h then
+        -- the mana strip hangs over the deck's frame, the black box under it (Arn, 27 Dec, a picture: the line lay on his mana)
+        local function shown(x) return x and x.IsShown and x:IsShown() and x or h end
+        local head, foot = shown(NS.EN and NS.EN.rail), shown(RD.bbRail)
         local need = BT.MAX * (BT.H + BT.GAP)
-        local ok, top, wide = pcall(function() return h:GetTop() * h:GetEffectiveScale(), h:GetWidth() end)
+        local ok, top, wide = pcall(function() return head:GetTop() * head:GetEffectiveScale(), h:GetWidth() end)
         local okS, screen = pcall(function() return UIParent:GetHeight() * UIParent:GetEffectiveScale() end)
         top = ok and plain(top) or nil
         wide = ok and plain(wide) or nil
@@ -201,8 +204,8 @@ function BT.Place()
         if okC and plain(scale) and scale > 0 then w:SetScale(scale) end
         BT.under = (top and screen and top + need * (plain(scale) or 1) > screen) and true or false
         w:SetWidth(math.max(BT.MIN_W, math.min(BT.MAX_W, wide or BT.MIN_W)))
-        if BT.under then w:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -BT.GAP - 1)
-        else w:SetPoint("BOTTOMLEFT", h, "TOPLEFT", 0, BT.GAP + 1) end
+        if BT.under then w:SetPoint("TOPLEFT", foot, "BOTTOMLEFT", 0, -BT.GAP - 1)
+        else w:SetPoint("BOTTOMLEFT", head, "TOPLEFT", 0, BT.GAP + 1) end
     else
         w:SetScale(1)
         w:SetWidth(BT.MIN_W + 40)

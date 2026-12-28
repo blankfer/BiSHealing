@@ -22532,12 +22532,22 @@ end)()
     local h = CreateFrame("Frame") h:SetSize(260, 100) h:Show()
     local keepF = RD.frame
     RD.frame, RD.Active = h, function() return true end
+    local keepRail, keepBB, rail, bb = NS.EN.rail, RD.bbRail, CreateFrame("Frame"), CreateFrame("Frame")
+    rail:SetSize(260, 20) rail:Hide() bb:Hide()
+    rail.GetEffectiveScale = function() return 1 end rail.GetTop = function() return 722 end
+    NS.EN.rail, RD.bbRail = rail, bb
     h.GetTop = function() return 700 end h.GetEffectiveScale = function() return 1 end
     local keepU, keepE = UIParent.GetHeight, UIParent.GetEffectiveScale
     UIParent.GetHeight, UIParent.GetEffectiveScale = function() return 768 end, function() return 1 end
     BT.Place() ok(not BT.under and BT.win.points[1][1] == "BOTTOMLEFT" and BT.win.points[1][2] == h and BT.win:GetWidth() == 260, "over the deck, as wide as it")
     h.GetTop = function() return 760 end
     BT.Place() ok(BT.under and BT.win.points[1][3] == "BOTTOMLEFT", "no room over it: under it")
+    bb:Show() BT.Place() ok(BT.win.points[1][2] == bb, "under the black box, when the deck has one")
+    h.GetTop = function() return 700 end rail:Show()
+    BT.Place() ok(not BT.under and BT.win.points[1][2] == rail, "over the mana strip, never on it (his picture, 27 Dec)")
+    rail.GetTop = function() return 740 end BT.Place() ok(BT.under, "the strip's top counts for the room")
+    h:SetSize(900, 100) BT.Place() ok(BT.win:GetWidth() == BT.MAX_W, "a raid's wide deck: not so wide that the seconds stand far from the name")
+    NS.EN.rail, RD.bbRail = keepRail, keepBB
     RD.frame, RD.Active, UIParent.GetHeight, UIParent.GetEffectiveScale = keepF, keep.active, keepU, keepE
 
     -- THE FOUR SIGNS: a spell the game locks is not asked for, and a cue with nothing left is not offered
