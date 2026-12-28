@@ -379,6 +379,8 @@ do
             if NS.RD then NS.RD.resDirty = true end
         elseif e == "INCOMING_RESURRECT_CHANGED" then
             FN.HeardIncoming(u)
+            local RD, EN = NS.RD, NS.EN                          -- the res picture beside DEAD (EN.PaintRes), a fight too
+            for _, sp in ipairs(RD and EN and RD.spokes or {}) do if sp.unit == u and sp.en then EN.PaintStatus(sp) end end
         end
         FN.ResSoon()
     end)

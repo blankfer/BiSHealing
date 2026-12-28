@@ -1362,8 +1362,8 @@ function RD.TextBoost()
 end
 --- The group tag's (or the paw's) corner, grown with the letters (27 Dec 2026, Arn's raid at a small size: the tag's
 --- letters had grown and its room had not - every "G1" was cut to "...").
-function RD.CornerW()
-    return math.floor(RD.CORNER_W * RD.TextBoost() + 0.5)
+function RD.CornerW(group)
+    return math.floor((group and RD.CORNER_G or RD.CORNER_W) * RD.TextBoost() + 0.5)
 end
 function RD.SetScale(v)
     local f = RD.frame
@@ -1448,7 +1448,7 @@ function RD.SwReset()
     RD.SetDeckWidth(nil)
     RD.SetBoxHeight(nil)
     RD.ScaleHome()
-    -- the raid layout back to its own too (21 Nov 2026): no group tags, groups as rows, tanks then groups
+    -- the raid layout back to its own too (21 Nov 2026): the group numbers, groups as rows, tanks then groups
     local d = db()
     if type(d.sw) == "table" then d.sw.gtag, d.sw.cols, d.sw.smartlit = nil, nil, nil end
     d.deckSort = nil
@@ -1817,7 +1817,7 @@ RD.SW = {
     { key = "headmana", group = "LOOK",    name = "Mana in name header",      off = true,
       tip = "The name header fills with that person's mana, with the % at its right end. A shaman's or mage's in violet so it stands apart from their blue health bar; a warrior's rage in red, a rogue's energy in orange, a druid's by form (bear rage red, cat energy yellow, else mana). Needs Name header on." },
     { key = "resbar", group = "LOOK",      name = "Resource bar",            layout = true,
-      tip = "Under each health bar: that person's mana, rage or energy. Your interrupt and your cures live on it and light up when there is something to do. Off: the row stays dark." },
+      tip = "Under each health bar: that person's mana, rage or energy. It is also where news about that person shows (a debuff, Hellfire, Life Tap, the boss's next hit), so the health bar stays clean. Your interrupt and your cures live on it and light up when there is something to do. Off: the row stays dark." },
     { key = "learn", group = "LOOK",       name = "Learn from fights",       layout = true,
       tip = "Counts who gets hit and who your Chain Heals bounce to, and notices steady rhythms of damage. Before the next pull the tank taking the most hits goes on top. Nothing is sent to anybody." },
     { key = "shield", group = "LOOK",      name = "Shields",                 layout = true,
@@ -1828,8 +1828,8 @@ RD.SW = {
     -- RAID GROUPS (21 Nov 2026, BiS Cues sheet 6, Arn picked B + its own switch). OFF until switched on (`off`, see RD.Sw),
     -- and left alone by the presets and RESET's "everything on" - they change where boxes stand, not what a box shows.
     -- The sort switch (one setting that cycles) has its own row under these (RD.SORTS).
-    { key = "gtag",   group = "LAYOUT",    name = "Group tags",               off = true, layout = true,
-      tip = "In a raid: a small G2 in the corner of each box - that person's raid group. The first thing to go when the boxes get small." },
+    { key = "gtag",   group = "LAYOUT",    name = "Group numbers",            layout = true,
+      tip = "In a raid: a small green number before each name - that person's raid group. Gone when the boxes get tiny." },
     { key = "cols",   group = "LAYOUT",    name = "Groups as columns",        off = true, layout = true,
       tip = "In a raid: each group stands top to bottom, the groups side by side. Off: each group is a row. The window's width decides how many groups fit side by side." },
     { key = "target", group = "THE FIGHT", name = "Target + its target",      tip = "Your target and who it is hitting, in the top row." },
@@ -1858,7 +1858,7 @@ RD.SW = {
     -- 20 Nov 2026 (Arn: "remember all these are toggles"): the warlock's Hellfire and Life Tap (Burn.lua), Revelation (Reveal.lua)
     { key = "hell",   group = "YOUR GROUP", name = "Hellfire box",            tip = "A warlock's box catches fire while he channels Hellfire (it burns him every second). The game draws it, even in a fight." },
     { key = "hellvoice", group = "YOUR GROUP", name = "Hellfire voice",       tip = "Your PC's voice says \"Hellfire\" when a warlock's box catches fire. At most once every 12 s a warlock." },
-    { key = "tap",    group = "YOUR GROUP", name = "Life Tap tag",            tip = "TAP in amber under a warlock's name for 3 s after he trades health for mana. Only when the game shows his cast (often not in a fight)." },
+    { key = "tap",    group = "YOUR GROUP", name = "Life Tap tag",            tip = "A warlock's mana bar goes bright and says LIFE TAP for 3 s after he trades health for mana. Only when the game shows his cast (often not in a fight)." },
     { key = "crit",   group = "EXTRAS",    name = "Revelation CRIT",          tip = "The Revelation weapon enchant's proc: a gold CRIT at the top of the deck while your next spell will crit. The game draws it, even in a fight." },
 }
 RD.SW_PRESETS = {
@@ -2831,10 +2831,13 @@ RD.NAME_CUT = 4
 RD.NAME_LINE = 13                                   -- the name's line: RD.DECK_TAG.y down, 9 pt
 RD.EXTRA_NEED = 27                                  -- a bar this tall holds the line under the name (TAP, MANA TIDE)
 RD.ICON_MIN, RD.ICON_MAX = 16, 22
-RD.CORNER_W = 20                                    -- the group tag's (or the paw's) corner, taken off the name's width
+RD.CORNER_W, RD.CORNER_G = 20, 10                   -- the paw's corner, the group number's: taken off the name's width
 -- (22 Nov 2026, Arn in a battleground: "group tags are so small" - 8 pt grey read as a dash: now 12 pt in gold)
-RD.GTAG = { size = 12, col = { 1.00, 0.83, 0.30, 1 } }
+RD.GTAG = { size = 12, col = { 0.56, 0.84, 0.69, 1 } }   -- art
 RD.MATE_WASH = { 1, 1, 1, 0.10 }
+--- THE ROW UNDER THE HEALTH, bottom to top: the resource bar (pip + 1), the signs (Signs.lua), then from here the enemy's
+--- cast, the kick and the cures. A sign never hides what you must press (27 Dec 2026, the notification row).
+RD.ROW_UP = 40
 --- One icon size for the whole deck: scaled with the smallest box (`minW`), never under 16 or over 22 px.
 function RD.IconPx(minW)
     if type(minW) ~= "number" then return RD.ICON_MAX end
@@ -2935,7 +2938,7 @@ function RD.DeckTag(sp, w, room, group, paw)
         t.nameX = nil
         if t.group then t.group:SetFont(RD.DECK_TAG.font, math.floor(RD.GTAG.size * boost + 0.5), "OUTLINE") end
     end
-    local corner = (group or paw) and RD.CornerW() or 0
+    local corner = (group or paw) and RD.CornerW(group and not paw) or 0
     if t.nameX ~= RD.DECK_TAG.x + corner then                -- after the G2 / the paw
         t.nameX = RD.DECK_TAG.x + corner
         t.text:ClearAllPoints()
@@ -2946,7 +2949,8 @@ function RD.DeckTag(sp, w, room, group, paw)
     local pr = (w and EN and EN.PctReserve and EN.PctReserve(sp, w, corner)) or 0   -- the name stops short of the % (9 Dec)
     if w then t.text:SetWidth(math.max(8, w - 6 - corner - pr)) end
     t.text:SetText(RD.DeckName(sp))
-    -- THE GROUP TAG (21 Nov 2026, sheet 6 B): "G2" before the name, its own switch (RD.Sw("gtag")), a raid only. On the LEFT
+    -- THE GROUP NUMBER (21 Nov 2026, sheet 6 B; Arn's pick 27 Dec: "a number before every name", on from the start): its own
+    -- switch (RD.Sw("gtag")), a raid only. On the LEFT
     -- since 27 Dec 2026 (Arn: "we can't have a lot of boxes on the right-hand side", that is where the missing health shows)
     if group and not t.group then
         t.group = t:CreateFontString(nil, "OVERLAY")
@@ -2958,7 +2962,7 @@ function RD.DeckTag(sp, w, room, group, paw)
         t.group:SetTextColor(c[1], c[2], c[3], c[4])
     end
     if t.group then
-        t.group:SetText(group and ("G" .. group) or "")
+        t.group:SetText(group and tostring(group) or "")
         t.group:SetShown(group ~= nil)
     end
     local names = RD.Sw("names")
@@ -3439,7 +3443,6 @@ function RD.DeckLayout(T, order)
         if plate.mateHold then plate.mateHold:SetFrameLevel(sp.heal:GetFrameLevel() + 6) end
         if room and not room.extras and sp.tideTag then sp.tideTag:Hide() end   -- no room for MANA TIDE: it goes first
         RD.TideTagWidth(sp)
-        RD.CueSpot(sp)                                            -- (a new size: the cue's room again)
         local icy = y0 + r.y + r.h - ih / 2                       -- the icon row's middle, at the box's foot
         sp.heal:SetSize(pw, ph)
         at(sp.heal, left + 1 + pw / 2, y0 + r.y + 1 + ph / 2)
@@ -3453,7 +3456,7 @@ function RD.DeckLayout(T, order)
         if kick and sp.bogey then
             sp.bogey:SetSize(ks, ks)
             if is then at(sp.bogey, colX, footY) else at(sp.bogey, left + 2 + ks / 2, icy) end
-            sp.bogey:SetFrameLevel(lvl + 3)
+            sp.bogey:SetFrameLevel(lvl + RD.ROW_UP + 1)
             RD.DeckKick(sp)                                   -- your interrupt's own icon, red-rimmed
         end
         RD.MakeCastStrip(sp)                                  -- the mini cast bar, made here, out of a fight
@@ -3483,8 +3486,8 @@ function RD.DeckLayout(T, order)
                 at(c.box, x - cs / 2, icy)
                 x = x - cs - 2
             end
-            c.box:SetFrameLevel(lvl + 3)
-            if c.holder then c.holder:SetFrameLevel(lvl + 4) end
+            c.box:SetFrameLevel(lvl + RD.ROW_UP + 1)
+            if c.holder then c.holder:SetFrameLevel(lvl + RD.ROW_UP + 2) end
             if c.container then c.container:ClearAllPoints() c.container:SetPoint("CENTER", c.box, "CENTER") end
         end
         -- THE DRUID'S REBIRTH (DeadMark.lua, 6 Dec 2026, Arn: "on the bottom clicking row where earthshock on cure pips
@@ -3497,8 +3500,10 @@ function RD.DeckLayout(T, order)
         end
         if row then RD.DeckRow(sp, row, kick, ks, cs, rb) end
         -- the name across the whole box; the corner (the group tag, or a pet's paw) only where the tier keeps it
-        local gtag = room and room.tags and sp.raidGroup and SW("gtag") and not pet
+        local gtag = room and (room.tags or room.tier == "one") and sp.raidGroup and SW("gtag") and not pet
         RD.DeckTag(sp, r.w, room, gtag and sp.raidGroup or nil, pet and (not room or room.tags))
+        if NS.SG then NS.SG.Forget(sp) end                    -- the row, the cures and the name stand: the signs find their place,
+        RD.CueSpot(sp)                                        -- and the heal cue its room
     end
     local function groupOf(i) return (RD.raid and i and i <= T.n) and math.ceil(i / 5) or nil end
     for k = 1, nT do put(order[k], place.tanks[k], true, groupOf(order[k])) end
@@ -6811,10 +6816,9 @@ function RD.CueSpot(sp)
     if not q then return end
     local bar = sp.heal or sp.deckPlate
     local t = sp.tideTag
-    -- BESIDE THE DEBUFF'S PICTURE (27 Dec 2026): the picture stands at the health's left (Signs.lua) and nobody may ask
-    -- whether one is up, so the word starts right of its place always, and the debuff's own word covers it
+    -- AT THE HEALTH'S LEFT (27 Dec 2026): the signs are on the row under it. No row: beside their picture's place (SG.CueSpot)
     local SG = NS.SG
-    local g = SG and SG.On() and SG.Bar(sp) and SG.Geo(sp) or nil
+    local g = SG and SG.Bar(sp) and SG.CueSpot(sp) or nil
     q.room = g and g.room - 2 or nil
     q.word:ClearAllPoints()
     q.icon:ClearAllPoints()
@@ -6824,15 +6828,15 @@ function RD.CueSpot(sp)
         local h = bar.GetHeight and bar:GetHeight()
         local below = -(RD.DECK_TAG.y - RD.DECK_TAG.size - 3) + 11 + 2    -- the tag line's foot, down from the box's top
         if type(h) == "number" and h >= below + RD.CUE_WORD.size + 4 then
-            q.word:SetPoint(g and "TOPLEFT" or "TOP", bar, g and "TOPLEFT" or "TOP", g and g.tx + 2 or 0, -below)
-            q.icon:SetPoint(g and "TOPLEFT" or "TOP", bar, g and "TOPLEFT" or "TOP", g and g.tx or 0, -below)
+            q.word:SetPoint(g and "TOPLEFT" or "TOP", bar, g and "TOPLEFT" or "TOP", g and g.x + 2 or 0, -below)
+            q.icon:SetPoint(g and "TOPLEFT" or "TOP", bar, g and "TOPLEFT" or "TOP", g and g.x or 0, -below)
             q.spot = "under"
         elseif q.on then t.text:SetAlpha(0) end
     end
     if not q.spot then
-        local on = g and SG.Bar(sp) or bar
-        q.word:SetPoint(g and "LEFT" or "CENTER", on, g and "LEFT" or "CENTER", g and g.tx + 2 or 0, g and g.y or 0)
-        q.icon:SetPoint(g and "LEFT" or "CENTER", on, g and "LEFT" or "CENTER", g and g.tx or 0, g and g.y or 0)
+        local on = g and g.on or bar
+        q.word:SetPoint(g and "LEFT" or "CENTER", on, g and "LEFT" or "CENTER", g and g.x + 2 or 0, g and g.y or 0)
+        q.icon:SetPoint(g and "LEFT" or "CENTER", on, g and "LEFT" or "CENTER", g and g.x or 0, g and g.y or 0)
         q.spot = "middle"
     end
 end
@@ -8887,9 +8891,9 @@ function RD.CastStrip(sp, lit)
     if not b then return false end
     if not lit or not RD.Deck() then b:SetAlpha(0) return false end
     -- the thin line: over the box's health bar, whatever was built over the pip since; the icon row: UNDER the kick and the
-    -- cures (pip + 3), so they stay on top and take the click (a plain frame: allowed in a fight)
+    -- cures (RD.ROW_UP), so they stay on top and take the click (a plain frame: allowed in a fight)
     local pl = sp.heal and sp.heal.GetFrameLevel and sp.heal:GetFrameLevel()
-    if type(pl) == "number" then b:SetFrameLevel(pl + (sp.castRow and 2 or 8)) end
+    if type(pl) == "number" then b:SetFrameLevel(pl + (sp.castRow and RD.ROW_UP or 8)) end
     if not b.SetTimerDuration or not Enum or not Enum.StatusBarTimerDirection then return false end
     local tok = sp.tok
     local dir, dur = Enum.StatusBarTimerDirection.RemainingTime, nil
@@ -8990,7 +8994,8 @@ function RD.StandUpWatch()
                 local okD, dead = pcall(UnitIsDeadOrGhost, sp.unit)
                 up = okD and plain(dead) == false
             end
-            if up then sp.deadSeen = nil RD.PaintHeal(sp) end
+            if up then sp.deadSeen = nil RD.PaintHeal(sp)
+            elseif sp.en and sp.en.res and sp.en.res:IsShown() then NS.EN.PaintStatus(sp) end      -- (a res that never landed)
         end
     end
 end

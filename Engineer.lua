@@ -491,7 +491,11 @@ function EN.PlaceFoot(sp, row)
     local pip, f = sp and sp.heal, NS.RD and NS.RD.frame
     local b = sp and sp.foot
     if not (row and pip and f) then
-        if b then b.placed = nil b:Hide() end
+        if b then
+            if b.placed and NS.SG then NS.SG.Forget(sp) end
+            b.placed = nil
+            b:Hide()
+        end
         return false
     end
     if not b then
@@ -513,8 +517,12 @@ function EN.PlaceFoot(sp, row)
     b:SetPoint("TOPLEFT", f, "TOPLEFT", row[1], -(row[2] + EN.FOOT_GAP))
     b:SetPoint("BOTTOMRIGHT", f, "TOPLEFT", row[3], -row[4])
     local lvl = pip.GetFrameLevel and pip:GetFrameLevel()
-    if type(lvl) == "number" then b:SetFrameLevel(lvl + 1) end    -- under the cast (pip + 2), the kick and the cures (+ 3)
-    b.placed = true
+    if type(lvl) == "number" then b:SetFrameLevel(lvl + 1) end    -- under the signs, the cast, the kick and the cures (RD.ROW_UP)
+    local w, h = row[3] - row[1], row[4] - row[2] - EN.FOOT_GAP
+    if not b.placed or b.rowW ~= w or b.rowH ~= h then
+        b.isRow, b.rowW, b.rowH = true, w, h                      -- the notification row (Signs.lua, SG.Row)
+        b.placed = true
+    end
     b:Show()
     return true
 end
@@ -540,15 +548,26 @@ function EN.PowerColor(ptype, cls)
     return (ptype == 1 and EN.HRAGE_COL) or (ptype == 3 and (cls == "ROGUE" and EN.HENERGY_ALT or EN.HENERGY_COL))
         or (EN.HMANA_TINT[cls] and EN.HMANA_ALT) or EN.HMANA_COL
 end
+--- LIFE TAP (27 Dec 2026, Arn's pick): their mana bar bright for a moment, its word on it (Burn.lua). Answers true on a change.
+EN.FOOT_LIT = { 0.35, 0.45, 1.00 }                        -- art
+function EN.FootLight(sp, on)
+    local b = EN.HasFoot(sp) and sp.foot
+    on = on and true or nil
+    if not b or b.lit == on then return false end
+    b.lit = on
+    EN.HeadMana(sp)
+    return true
+end
 --- Dresses the bar for a power (nil = nobody there, or a class without one: the dark track alone).
 function EN.FootDress(sp, ptype, cls)
     local b = sp.foot
     b.ptype = ptype
     local RD = NS.RD
-    b.words = ptype and RD and RD.Sw and RD.Sw("headmana") and (not RD.BoxHas or RD.BoxHas(sp, "tags")) or false
+    b.words = ptype and not b.lit and RD and RD.Sw and RD.Sw("headmana") and (not RD.BoxHas or RD.BoxHas(sp, "tags")) or false
     if not b.words then b.pct:SetText("") end
     b:SetMinMaxValues(0, 100)
     if not ptype then b:SetValue(0) return false end
+    if b.lit then b:SetStatusBarColor(EN.FOOT_LIT[1], EN.FOOT_LIT[2], EN.FOOT_LIT[3], 1) return true end
     local c = EN.PowerColor(ptype, cls)
     b:SetStatusBarColor(c[1], c[2], c[3], EN.FOOT_A[ptype] or EN.FOOT_A[0])
     return true
@@ -695,7 +714,7 @@ function EN.HeadMana(sp)
     local RD = NS.RD
     local room = not (RD and RD.BoxHas) or RD.BoxHas(sp, "tags")
     local t = sp.deckTag
-    local corner = (t and t.group and t.group.IsShown and t.group:IsShown() and RD and RD.CornerW()) or 0
+    local corner = (t and t.group and t.group.IsShown and t.group:IsShown() and RD and RD.CornerW(true)) or 0
     if room and not EN.PctFits(sp, sp.deckW, corner) then room = false end   -- tight: the name wins (9 Dec)
     hm.pct:ClearAllPoints()
     hm.pct:SetPoint("RIGHT", hm, "RIGHT", -2, 0)
@@ -1736,7 +1755,7 @@ EN.STATUS = {
     AFK = { 1, 1, 1 },
     size = 0.72, min = 9, max = 22, floor = 6, pad = 4,
 }
---- The word for a box: DEAD, OFFLINE, AFK or nil (a res on its way still reads DEAD).
+--- The word for a box: DEAD, OFFLINE, AFK or nil; and whether a res is on its way (it still reads DEAD, with the res beside it).
 function EN.StatusOf(unit)
     -- NOBODY THERE IS NOT "OFFLINE" (17 Nov, Arn's shot: the empty TARGET / ITS TARGET boxes read OFFLINE - the game
     -- answers "not connected" for a unit that does not exist): a word only for someone who plainly IS there
@@ -1746,13 +1765,56 @@ function EN.StatusOf(unit)
     local FG = NS.FG
     local w = FG and FG.StatusWord and FG.StatusWord(unit)
     if type(w) ~= "string" then return nil end
-    if w:find("^rez") then return "DEAD" end
+    if w:find("^rez") then return "DEAD", true end
     return EN.STATUS[w] and w or nil
+end
+--- A RES IS ON ITS WAY (27 Dec 2026, Arn's pick): the res picture left of the word DEAD, so nobody else starts one. No room
+--- for both: the picture alone. Out of the middle of the health only as far as the word needs.
+EN.RES_ATLAS, EN.RES_TEX = "RaidFrame-Icon-Rez", "Interface\\RaidFrame\\Raid-Icon-Rez"     -- (Blizzard's own raid frames, this client's; an older one's)
+function EN.PaintRes(sp, on, bw, bh)
+    local e = sp.en
+    local r, fs = e.res, e.status
+    if not on then
+        if r and r:IsShown() then
+            r:Hide()
+            fs:ClearAllPoints()
+            fs:SetPoint("CENTER", e.bar, "CENTER", 0, 0)
+            fs:Show()
+        end
+        return false
+    end
+    if not r then
+        r = e.statusTop:CreateTexture(nil, "OVERLAY", nil, 7)
+        local has = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(EN.RES_ATLAS)
+        if has and r.SetAtlas then r:SetAtlas(EN.RES_ATLAS, false) else r:SetTexture(EN.RES_TEX) end
+        e.res = r
+    end
+    if r:IsShown() and r.forW == bw and r.forH == bh then return true end
+    r.forW, r.forH = bw, bh
+    local h = type(bh) == "number" and bh > 0 and bh or 20
+    local px = math.floor(math.max(10, math.min(24, h - 2)))
+    r:SetSize(px, px)
+    r:ClearAllPoints()
+    fs:ClearAllPoints()
+    local okW, tw = pcall(fs.GetStringWidth, fs)
+    local both = okW and type(tw) == "number" and type(bw) == "number" and tw + px + 3 <= bw - EN.STATUS.pad
+    if both then
+        fs:SetPoint("CENTER", e.bar, "CENTER", (px + 3) / 2, 0)
+        r:SetPoint("RIGHT", fs, "LEFT", -3, 0)
+    else
+        fs:SetPoint("CENTER", e.bar, "CENTER", 0, 0)
+        r:SetPoint("CENTER", e.bar, "CENTER", 0, 0)
+    end
+    fs:SetShown(both)
+    r:Show()
+    return true
 end
 function EN.PaintStatus(sp)
     local e = sp and sp.en
     if not e then return nil end
-    local word = sp.unit and EN.StatusOf(sp.unit) or nil
+    local word, res
+    if sp.pretend then word, res = sp.pretend[1], sp.pretend[2]           -- (`/bish signs`: a made-up one for a moment)
+    elseif sp.unit then word, res = EN.StatusOf(sp.unit) end
     if not e.status and not word then return nil end
     if not e.status then
         local S = EN.STATUS
@@ -1792,7 +1854,11 @@ function EN.PaintStatus(sp)
         local c = word and EN.STATUS[word]
         if c then fs:SetTextColor(c[1], c[2], c[3], 1) end
         if word then fs:Show() else fs:Hide() end
+        if e.res then e.res:Hide() end                                    -- (placed again beside the new word)
+        fs:ClearAllPoints()
+        fs:SetPoint("CENTER", e.bar, "CENTER", 0, 0)
     end
+    if res or e.res then EN.PaintRes(sp, res and word == "DEAD", bw, bh) end
     return word
 end
 --- Everyone's word again (someone logged out or in, went AFK or came back).

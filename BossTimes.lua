@@ -14,6 +14,8 @@
   after a wipe. "Don't cure" stays up all fight when your own cures would take it off.
 
   The steps (BT.New, BT.Hit, BT.Pass) are the same as `play` in dev/bosslearn.py: change both, or the proof is worth nothing.
+  ON THE TANK (27 Dec, Arn's pick): the last BT.BOX seconds of a hit on the tank also stand on the main tank's box, on the
+  notification row under the health: its picture, its word, the seconds.
   Nothing takes a click, nothing is said in chat, no secret is read. COST: between pulls nothing runs. In a known fight one
   look each 0.1 s; UNIT_COMBAT only for a boss with a heard row. Switch "What the boss does next", on. ]]
 local _, NS = ...
@@ -25,6 +27,7 @@ NS.BT = BT
 BT.SHOW, BT.NOW = 6, 1.5             -- seconds ahead it is said; how long "now" stands
 BT.NEAR, BT.MISS, BT.HALF, BT.BURST = 3, 4, 0.5, 1      -- as in dev/bosslearn.py
 BT.NOTE, BT.EVERY, BT.MAX = 10, 0.1, 2
+BT.BOX = 3                           -- the last seconds of a hit on the tank, on the tank's own box
 BT.H, BT.GAP, BT.MIN_W, BT.MAX_W = 20, 2, 200, 420
 BT.FONT = "Fonts\\ARIALN.TTF"
 BT.PLATE = { 0.05, 0.06, 0.07, 0.92 }
@@ -36,7 +39,7 @@ table.insert(RD.SW, (function()
     for i, s in ipairs(RD.SW) do if s.key == "bossdebuff" then at = i end end
     return (at or #RD.SW) + 1
 end)(), { key = "bosstimes", group = "BOSS", name = "What the boss does next",
-    tip = "A line over the deck a few seconds before a boss does something big: what, on whom, and the seconds. Learned from raid logs, and only what kept its time. Also says at the pull what not to cure and where heals land weaker." })
+    tip = "A line over the deck a few seconds before a boss does something big: what, on whom, and the seconds. The last 3 seconds of a hit on the tank also show on the tank's box. Learned from raid logs, and only what kept its time. Also says at the pull what not to cure and where heals land weaker." })
 if RD.SW_PRESETS and RD.SW_PRESETS.full then RD.SW_PRESETS.full.bosstimes = true end
 
 local function secret(v) return NS.Secret and NS.Secret(v) or false end
@@ -131,7 +134,8 @@ function BT.Lines(t)
         -- a heard hit moves `due` on at once: "now" still stands for its moment
         if st.last and t - st.last <= BT.NOW and t >= st.last then left = 0 end
         if left and left <= BT.SHOW and left >= -BT.NOW then
-            out[#out + 1] = { id = st.row.id, text = spellName(st.row.id, st.row.name), who = BT.WHO[st.row.who], left = math.max(0, left) }
+            out[#out + 1] = { id = st.row.id, text = spellName(st.row.id, st.row.name), who = BT.WHO[st.row.who], left = math.max(0, left),
+                             tank = st.row.who == "tank" or nil }
         end
     end
     table.sort(out, function(a, b) if a.left ~= b.left then return a.left < b.left end return a.id < b.id end)
@@ -245,6 +249,39 @@ function BT.Paint(lines)
     return #lines
 end
 
+--- The main tank's box: the first the deck lifts to the top (nobody lifted: none).
+function BT.TankBox()
+    local i = host() and RD.Deck and RD.Deck() and (RD.deckTanks or 0) > 0 and RD.conOrder and RD.conOrder[1]
+    local sp = i and RD.spokes and RD.spokes[i]
+    return sp and sp.unit and sp.en and sp or nil
+end
+BT.words = {}                        -- spell -> what SG.Note writes
+function BT.NoteOf(d)
+    local n = BT.words[d.id]
+    if not n then
+        local name = d.text:upper()
+        -- its last word alone, big ("Wild Slash" = SLASH 2): the line over the deck says it in full
+        n = { icon = icon(d.id), words = { (name:match("(%S+)$") or name) .. " #", "#" }, col = BT.COL.now, count = true }
+        BT.words[d.id] = n
+    end
+    return n
+end
+--- The hit that lands on the tank next, on the tank's box. One text a second, nothing the rest of the time.
+function BT.Box(lines)
+    local hit
+    for _, d in ipairs(lines) do if d.tank and d.left <= BT.BOX then hit = d break end end
+    local sp = hit and BT.TankBox() or nil
+    local on = BT.onBox
+    if on and on.sp ~= sp then NS.SG.Note(on.sp, "boss", nil) BT.onBox, on = nil, nil end
+    if not sp then return false end
+    local n = math.ceil(hit.left)
+    n = n > 0 and n or "!"
+    if on and on.id == hit.id and on.n == n and on.g == sp.sgGeo then return true end
+    NS.SG.Note(sp, "boss", BT.NoteOf(hit), n)
+    BT.onBox = { sp = sp, id = hit.id, n = n, g = sp.sgGeo }
+    return true
+end
+
 -- ------------------------------------------------------------------ a pull
 
 function BT.Now() return GetTime() - (BT.from or GetTime()) end
@@ -252,6 +289,7 @@ function BT.Tick()
     local t = BT.Now()
     local lines = BT.Lines(t)
     BT.Paint(lines)
+    BT.Box(lines)
     if BT.untilAt and t >= BT.untilAt then BT.Stop() return 0 end
     if #lines == 0 and not BT.ears and t >= BT.NOTE then           -- every row had its say: nothing runs for the rest of the fight
         for _, st in ipairs(BT.rows or {}) do if st.due then return 0 end end
@@ -296,6 +334,7 @@ function BT.Stop()
     if BT.ears then BT.ev:UnregisterEvent("UNIT_COMBAT") BT.ears = nil end
     BT.rows, BT.care, BT.running, BT.untilAt = nil, nil, nil, nil
     if BT.win then BT.win:Hide() end
+    BT.Box({})
 end
 
 --- A ready check after a wipe: what this boss does first, and what to know, before the pull.

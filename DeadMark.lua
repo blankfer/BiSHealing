@@ -205,6 +205,7 @@ function DM.Paint(sp)
     m:Show()
     -- the DEAD word steps aside for the icon (the word comes back when the mark goes: its cache is cleared)
     if e.status and e.status.word == "DEAD" then e.status:Hide() e.status.word = nil end
+    if e.res then e.res:Hide() end                                       -- (this mark says who is ressing)
     -- the Rebirth button's face, the same way
     local r = sp.rezBtn
     if r and r.face then
@@ -266,7 +267,7 @@ function DM.RowButton(sp, size, lvl)
         sp.rezBtn = r
     end
     r:SetSize(size, size)
-    if type(lvl) == "number" then r:SetFrameLevel(lvl + 3) end      -- the kick's and the cures' own level
+    if type(lvl) == "number" then r:SetFrameLevel(lvl + RD.ROW_UP + 1) end      -- the kick's and the cures' own level
     local macro = "/cast [@" .. sp.unit .. ",help,dead] " .. DM.REBIRTH
     if r.macro ~= macro then
         r:SetAttribute("*type1", "macro")

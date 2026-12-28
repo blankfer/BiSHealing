@@ -17576,14 +17576,18 @@ do
                     ok(q.spot == "under", "a tall bar: under the tag's line")
                     ok(mine.tideTag.text:GetAlpha() == 1, "there is room for both: the tag stays")
                     bar.GetHeight = function() return 24 end RD.CueShow(mine, true)
-                    ok(q.spot == "middle" and q.word.points[1][1] == "LEFT" and q.word.points[1][4] == NS.SG.Geo(mine).tx + 2 and mine.tideTag.text:GetAlpha() == 0,
-                       "a short bar: the cue beside the debuff picture's place, never at the right end; the tag's words wait")
-                    do  -- every debuff sign off: the middle of the bar, as before
-                        local kOn = NS.SG.On
+                    ok(q.spot == "middle" and q.word.points[1][1] == "LEFT" and q.word.points[1][4] == NS.SG.HealthGeo(mine).x + 2 and mine.tideTag.text:GetAlpha() == 0,
+                       "a short bar: the cue at the health's left end (the signs are on the row under it); the tag's words wait")
+                    do  -- no row under the health: beside the picture's place; every debuff sign off too: the middle of the bar
+                        local kOn, kRow = NS.SG.On, NS.SG.Row
+                        NS.SG.Row = function() return nil end
+                        mine.sgGeo = nil
+                        RD.CueSpot(mine)
+                        ok(q.word.points[1][1] == "LEFT" and q.word.points[1][4] == NS.SG.Geo(mine).tx + 2, "no row: beside the debuff picture's place")
                         NS.SG.On = function() return false end
                         RD.CueSpot(mine)
                         ok(q.word.points[1][1] == "CENTER" and q.word.points[1][4] == 0, "no sign can stand there: the middle")
-                        NS.SG.On = kOn
+                        NS.SG.On, NS.SG.Row, mine.sgGeo = kOn, kRow, nil
                         RD.CueSpot(mine)
                     end
                     RD.CueShow(mine, false)
@@ -18739,11 +18743,11 @@ do
     -- THE COLD START: a login with nothing clicked is today's party deck, to the pixel
     fire(RD.events, "PLAYER_ENTERING_WORLD")
     ok(RD.Deck() and dump() == TODAY, "a fake login with nothing clicked: the health boxes exactly where they always were (the kick and the cures fill the row, 27 Dec)", dump())
-    ok(RD.Sw("gtag") == false and RD.Sw("cols") == false and RD.DeckSort() == "tanks" and d.radar.sw == nil and d.radar.deckSort == nil,
-       "and nothing new is on: no group tags, groups as rows, tanks then groups - none of it written")
+    ok(RD.Sw("gtag") == true and RD.Sw("cols") == false and RD.DeckSort() == "tanks" and d.radar.sw == nil and d.radar.deckSort == nil,
+       "the raid layout's start: group numbers on (Arn's pick, 27 Dec), groups as rows, tanks then groups - none of it written")
     local anyG = false
-    for _, sp in ipairs(RD.spokes) do if sp.deckTag and sp.deckTag.group and sp.deckTag.group:IsShown() then anyG = true end end
-    ok(not anyG, "no G tag on any box")
+    for _, sp in ipairs(RD.spokes) do if sp.deckPlate and sp.deckPlate:IsShown() and sp.deckTag and sp.deckTag.group and sp.deckTag.group:IsShown() then anyG = true end end
+    ok(not anyG, "a party has no groups: no number on any box")
 
     --[[ THE RESOURCE BAR (27 Dec 2026, Arn: "we're making a resource bar ... as long as there's like a little gap between the
       health and the mana, people won't try and heal by clicking their mana bar") ]]
@@ -18854,7 +18858,7 @@ do
     RD.SwPreset("full")
     ok(RD.SwPresetNow() == "full", "and FULL still reads as FULL with the layout switches on")
     RD.SwReset()
-    ok(not RD.Sw("gtag") and not RD.Sw("cols") and RD.DeckSort() == "tanks", "RESET: the raid layout back to its own")
+    ok(RD.Sw("gtag") and not RD.Sw("cols") and RD.DeckSort() == "tanks", "RESET: the raid layout back to its own")
     -- the panel: a row each for the two switches, and the sort row that cycles
     RD.ToggleSwitches()
     local p = RD.swPanel
@@ -18864,9 +18868,9 @@ do
     ok(RD.DeckSort() == "smart" and p.sortRow.text.__text == "Sort: Smart: tanks on top", "a click: the next sort, and the row says so")
     local gRow
     for _, row in ipairs(p.rows) do if row.key == "gtag" then gRow = row end end
-    ok(gRow and not gRow.box.fill:IsShown(), "the group tag row, unticked")
+    ok(gRow and gRow.box.fill:IsShown(), "the group number row, ticked")
     gRow:GetScript("OnClick")(gRow)
-    ok(RD.Sw("gtag") and gRow.box.fill:IsShown(), "clicked: group tags on")
+    ok(not RD.Sw("gtag") and not gRow.box.fill:IsShown(), "clicked: group numbers off")
     RD.SwReset()
     if p:IsShown() then RD.ToggleSwitches() end
 
@@ -18946,10 +18950,10 @@ do
     -- the G tag
     RD.SetSw("gtag", true)
     local g11 = spOf("raid11").deckTag
-    ok(g11.group and g11.group:IsShown() and g11.group.__text == "G3" and g11.group.__size >= 12, "group tags on: G3 in the corner, 12 pt (Arn: \"group tags are so small\")",
+    ok(g11.group and g11.group:IsShown() and g11.group.__text == "3" and g11.group.__size >= 12, "group numbers on: a 3 before the name, 12 pt (Arn: \"group tags are so small\")",
        g11.group and g11.group.__text)
-    ok(spOf("raid7").deckTag.group.__text == "G2", "the lifted tank too says their group")
-    ok(g11.group.points[1][1] == "TOPLEFT" and g11.text.points[1][4] == g11.group.points[1][4] + RD.CORNER_W, "the tag before the name, at the left")
+    ok(spOf("raid7").deckTag.group.__text == "2", "the lifted tank too says their group")
+    ok(g11.group.points[1][1] == "TOPLEFT" and g11.text.points[1][4] == g11.group.points[1][4] + RD.CORNER_G, "the number before the name, at the left")
     RD.SetSw("gtag", false)
     -- OUR MVP ON THEIR BOX (Mvp.lua, 22 Nov 2026 - Arn: "in the healing frame we can show our mvp ... like how we mark who is hellfire")
     do
@@ -19039,7 +19043,7 @@ do
                         parts[#parts + 1] = { nx, T - RD.DECK_TAG.y, nx + tag.text.__w, T - RD.DECK_TAG.y + 9, "name" }
                     end
                     if tag.group and tag.group:IsShown() then
-                        parts[#parts + 1] = { L + tag.group.points[1][4], T - RD.DECK_TAG.y, L + tag.group.points[1][4] + (tag.group.__w or RD.CornerW() - 1), T - RD.DECK_TAG.y + RD.GTAG.size, "gtag" }
+                        parts[#parts + 1] = { L + tag.group.points[1][4], T - RD.DECK_TAG.y, L + tag.group.points[1][4] + (tag.group.__w or RD.CornerW(true) - 1), T - RD.DECK_TAG.y + RD.GTAG.size, "gtag" }
                         seen.gtag = true
                     end
                     if tag.text:IsShown() and tag.text.__text and tag.text.__text ~= "" then seen.name = true end
@@ -19428,13 +19432,14 @@ do
         end
         do  -- THE DEBUFF SIGNS, one by one, from the smallest box to a tank's (Signs.lua, his pick "picture first")
             local SG, sp = NS.SG, RD.spokes[1]
-            local keepW, bar, bad2, words = sp.deckW, SG.Bar(sp), {}, {}
+            local keepW, bar, bad2, words, kRow = sp.deckW, SG.Health(sp), {}, {}, SG.Row
             local kh = bar.GetHeight
             NS.CU.SetOn("cure", true)                         -- (a sign may stand there: the cue goes beside it)
             local kHead, kRoom = NS.EN.HeadOn, sp.room
             -- (with the name strip over the health; then without it, the name standing on the health itself)
             for _, box in ipairs({ { 22, 20, 1 }, { 40, 20, 1 }, { 57, 28, 1 }, { 74, 28, 1 }, { 98, 33, 1 }, { 150, 40, 1 }, { 57, 20 }, { 74, 28 }, { 150, 30 } }) do
                 sp.deckW, sp.sgGeo = box[1], nil
+                NS.SG.Row = function() return nil end             -- (a box without the notification row)
                 NS.EN.HeadOn = function() return box[3] ~= nil end
                 sp.room = { name = "full" }
                 bar.GetHeight = function() return box[2] end
@@ -19473,13 +19478,237 @@ do
                "the heal cue: Chain Heal, Chain, then its icon", tostring(words["cue on 150"]) .. "/" .. tostring(words["cue on 74"]) .. "/" .. tostring(words["cue on 40"]))
             ok(words["secs on 150"] and not words["secs on 74"], "a tank's box has room for the seconds behind it, a raid box has not (the line under the health says it)")
             ok(words["cure on 150"] == nil and words["boss on 150"] == nil, "cure it and a boss's debuff: no word, the picture and its edge")
-            NS.EN.HeadOn, sp.room = kHead, kRoom
+            NS.EN.HeadOn, sp.room, SG.Row = kHead, kRoom, kRow
             NS.CU.SetOn("cure", false)
             SG.Sample(sp, nil)
             RD.CueShow(sp, false)
             ok(sp.sgSample == nil, "the pretend sign is taken away again")
             bar.GetHeight, sp.deckW, sp.sgGeo = kh, keepW, nil
         end
+        ;(function()  -- THE NOTIFICATION ROW (27 Dec 2026, Arn: "save the health bar for other stuff")
+            local SG, EN, BN, BT, CU, FA = NS.SG, NS.EN, NS.BN, NS.BT, NS.CU, NS.FA
+            for i = 1, 20 do STATE.dead["raid" .. i] = nil end
+            _G.UnitCanAttack = function() return false end
+            _G.UnitIsConnected, _G.UnitIsAFK = function() return true end, function() return false end
+            RD.SetScale(1) RD.SetDeckWidth(460) RD.ConsoleLayout()
+            local sp = spOf("raid3")
+            local row = SG.Row(sp)
+            ok(row and SG.Bar(sp) == row and SG.Health(sp) == sp.en.bar and row.rowH == 17 and row.rowW == sp.deckPlate.__w - 2,
+               "every person's box has the row", row and row.rowH)
+            local lv = function(f) return f:GetFrameLevel() end
+            RD.CastStrip(sp, true)
+            local top = math.min(lv(sp.castStrip), lv(sp.bogey), lv(sp.cures[1].box))
+            ok(lv(sp.castStrip) < lv(sp.bogey) and lv(sp.castStrip) < lv(sp.cures[1].box) and SG.Level(row, SG.TOP) + 2 < top and SG.Level(row, 0) > lv(row),
+               "over the mana, under the enemy's cast, the kick and the cures", SG.Level(row, SG.TOP) .. " " .. top)
+            -- every sign on every width of row
+            local bad2, words = {}, {}
+            local kw = row.rowW
+            for _, w in ipairs({ 26, 35, 44, 56, 72, 90, 125, 170, 230 }) do
+                row.rowW, sp.sgGeo = w, nil
+                local g = SG.Geo(sp)
+                for _, key in ipairs({ "cure", "noheal", "nocure", "reduce50", "past90%", "boss", "mc", "hell" }) do
+                    local b = SG.Sample(sp, key)
+                    local at, t = key .. " on " .. w, b.word
+                    if g.px > row.rowH or g.px < 8 or g.x + g.px > g.clear then bad2[#bad2 + 1] = at .. ": the picture" end
+                    if b.points[1][2] ~= row then bad2[#bad2 + 1] = at .. ": not on the row" end
+                    if t then
+                        words[at] = t.text:GetText()
+                        if t.x + real(t.text) > g.clear + 1 or t.h > row.rowH + 1 or real(t.text) > t.w then bad2[#bad2 + 1] = at .. ": the word" end
+                        if key ~= "mc" and t.x < g.x + g.px then bad2[#bad2 + 1] = at .. ": over the picture" end
+                    end
+                    local s = b.sg and b.sg.secs
+                    if s and s.points[1][1] == "LEFT" and (t or g.tx + s.__size * 1.3 > g.clear + 1) then bad2[#bad2 + 1] = at .. ": the seconds" end
+                end
+                SG.Sample(sp, nil)
+                for name, d in pairs({ tap = BN.TAP_NOTE, hit = SG.HIT }) do
+                    local m = SG.Note(sp, name, d, 3)
+                    words[name .. " on " .. w] = m.text:GetText()
+                    local x = m.text.points[1][1] == "LEFT" and m.text.points[1][4] or g.x + g.px / 2 - real(m.text) / 2
+                    if x + real(m.text) > g.clear + 1 or x < 0 or m.text.__size > row.rowH then bad2[#bad2 + 1] = name .. " on " .. w end
+                    SG.Note(sp, name, nil)
+                    if m:IsShown() then bad2[#bad2 + 1] = name .. " stays" end
+                end
+            end
+            row.rowW, sp.sgGeo = kw, nil
+            ok(#bad2 == 0, "every sign fits the row, left of the cures", table.concat(bad2, "; "):sub(1, 300))
+            ok(words["hell on 72"] == "FIRE" and words["hell on 26"] == nil and words["tap on 125"] == "LIFE TAP" and words["tap on 44"] == "TAP"
+               and words["hit on 125"] == "SLASH 3" and words["hit on 230"] == "SLASH 3" and words["hit on 35"] == "3",
+               "FIRE, LIFE TAP / TAP, SLASH 3 / 3", table.concat({ tostring(words["hell on 72"]), tostring(words["tap on 125"]), tostring(words["tap on 44"]),
+               tostring(words["hit on 125"]), tostring(words["hit on 230"]), tostring(words["hit on 35"]) }, "/"))
+            -- CURE IT: the row blue with the seconds, one picture, on the button (his screenshot, 27 Dec: the same skull twice)
+            do
+                CU.SetOn("cure", true)
+                local c1, kCures = sp.cures[1], FA.Cures
+                FA.Cures = function() return { { name = "Cure Poison", types = { Poison = true } } } end
+                c1.box:SetAttribute("spell", "Cure Poison")
+                SG.Reset()
+                EN.Paint(sp)
+                local function cureOf(box) for k, v in pairs((box.sg and box.sg.row.slots) or {}) do if k:find("^BiSSGcure%d") then return v end end end
+                local b = cureOf(sp)
+                ok(SG.CureShown(sp) and b and b.sg.wash and not b.sg.icon and b.sg.secs.points[1][1] == "LEFT" and b.sg.secs.__size == 12 and b.countText == b.sg.stacks,
+                   "beside your cure button: the row blue, the seconds big, no second picture")
+                c1.placed = false
+                SG.Forget(sp)
+                EN.Paint(sp)
+                b = cureOf(sp)
+                ok(not SG.CureShown(sp) and b and b.sg.icon, "no room for that button: the picture says what it is")
+                c1.placed = true
+                SG.Forget(sp)
+                EN.Paint(sp)
+                ok(not cureOf(sp).sg.icon, "the button back: one picture again")
+                local w = SG.Sample(sp, "cure")
+                ok(w.lit and w.lit.points[1][2] == c1.box and w.lit:GetFrameLevel() > lv(c1.box), "the pretend one lights the button")
+                SG.Sample(sp, nil)
+                CU.SetOn("cure", false)
+                FA.Cures = kCures
+                c1.box:SetAttribute("spell", nil)
+                SG.Reset()
+            end
+            -- LIFE TAP: the mana bar bright, its word; nothing on the health
+            STATE.classes.raid3 = "WARLOCK"
+            CU.SetOn("tap", true) CU.SetOn("hell", true)
+            RD.Arm()
+            sp = spOf("raid3")
+            row = SG.Row(sp)
+            EN.Paint(sp)
+            local dim, hue = row.__color[4], sp.en.bar.__color[1]
+            BN.tap.raid3 = GetTime() + 3
+            EN.Paint(sp)
+            local m = sp.sgNotes and sp.sgNotes.tap
+            ok(m and m:IsShown() and m.text:GetText():find("TAP") and row.lit and row.__color[4] == 1 and dim < 0.6 and row.pct:GetText() == "", "Life Tap: the mana bar bright, TAP on it")
+            ok(not (sp.en.burn and sp.en.burn.tag:IsShown()) and sp.en.bar.__color[1] == hue, "nothing on the health")
+            BN.tap.raid3 = GetTime() - 1
+            EN.Paint(sp)
+            ok(not m:IsShown() and not row.lit and row.__color[4] == dim, "three seconds on: the mana bar as before")
+            BN.tap.raid3 = GetTime() + 3
+            EN.Paint(sp) BN.tap = {} EN.Paint(sp)
+            ok(not m:IsShown() and not row.lit, "the group changed: it does not stay behind")
+            -- HELLFIRE: the game's own button on the row, the whole row orange; the health is left alone
+            BN.on.raid3 = { id = 1949, t0 = GetTime() }
+            BN.armed = true
+            EN.Paint(sp)
+            local c = sp.burnC
+            local hb = c and c.slots.BiSHealHellfireBuff
+            ok(hb and hb.sg and hb.points[1][2] == row and hb.sg.wash and hb.sg.word and hb.sg.word.text:GetText() == "FIRE",
+               "Hellfire: its picture and FIRE on the row", hb and hb.sg and hb.sg.word and hb.sg.word.text:GetText())
+            ok(c and c.__parent ~= sp.en.box and c.slots.BiSHealHellfireFlash.points[1][2] == row, "outside the box that cuts off what leaves it; its flash is round the row")
+            ok(not (sp.en.burn and sp.en.burn.band:IsShown()) and sp.en.bar.__color[1] == hue, "no band, no orange on the health")
+            local before = c
+            EN.Paint(sp)
+            ok(sp.burnC == before, "painted again: the same one")
+            RD.SetDeckWidth(700) RD.ConsoleLayout()
+            sp = spOf("raid3")
+            EN.Paint(sp)
+            ok(sp.burnC and sp.burnC ~= before and before.enabled == false, "a new size: made again for it, the old one off")
+            BN.on = {}
+            -- THE BOSS'S HIT, on the main tank's box: the last three seconds
+            local tank, kT, now = BT.TankBox(), _G.GetTime, 9000
+            ok(tank and tank == spOf("raid7"), "the main tank's box is known", tank and tank.unit)
+            _G.GetTime = function() return now end
+            BT.Test()
+            now = 9005.5 BT.Tick()
+            ok(not (tank.sgNotes and tank.sgNotes.boss and tank.sgNotes.boss:IsShown()), "3.5 s ahead: the line only")
+            now = 9006.5 BT.Tick()
+            local h = tank.sgNotes and tank.sgNotes.boss
+            ok(h and h:IsShown() and h.text:GetText():find("3$") and h.icon:IsShown(), "2.5 s ahead: the tank's box says 3", h and h.text:GetText())
+            now = 9007.5 BT.Tick()
+            ok(h.text:GetText():find("2$"), "then 2", h.text:GetText())
+            now = 9009.2 BT.Tick()
+            ok(h.text:GetText():find("!$"), "it lands", h.text:GetText())
+            local others = 0
+            for _, s in ipairs(RD.spokes) do if s ~= tank and s.sgNotes and s.sgNotes.boss and s.sgNotes.boss:IsShown() then others = others + 1 end end
+            ok(others == 0, "on nobody else's box")
+            now = 9012 BT.Tick()
+            ok(not h:IsShown() and not BT.onBox, "and gone")
+            now = 9000 BT.Test() now = 9007 BT.Tick()
+            ok(h:IsShown(), "up again")
+            local Cost = dofile("../_bisdev/dev/cost.lua")
+            local n, by = Cost.Count(function() for _ = 1, 10 do BT.Tick() end end)
+            ok(n <= 60, "a second of it: <= 60 client calls", n, Cost.Top(by, 4))
+            print("   cost: a boss's hit on the tank's box, one second = " .. n .. " calls")
+            BT.Stop()
+            ok(not h:IsShown(), "the fight over: gone")
+            _G.GetTime = kT
+            local kTanks = RD.deckTanks
+            RD.deckTanks = 0
+            ok(BT.TankBox() == nil, "nobody lifted to the top: the line alone")
+            RD.deckTanks = kTanks
+            -- A RES ON ITS WAY: its picture beside DEAD
+            local kInc = _G.UnitHasIncomingResurrection
+            local coming = true
+            STATE.dead.raid3 = true
+            _G.UnitHasIncomingResurrection = function(u) return coming and u == "raid3" end
+            fire(NS.FN.resWatcher, "INCOMING_RESURRECT_CHANGED", "raid3")
+            local r, fs = sp.en.res, sp.en.status
+            local bw = sp.deckW
+            local mid = fs.points[1][4]
+            ok(r and r:IsShown() and fs:IsShown() and fs:GetText() == "DEAD" and r.points[1][2] == fs and r.points[1][1] == "RIGHT", "the res picture left of DEAD")
+            ok(bw / 2 + mid - real(fs) / 2 - 3 - r.__w >= 0 and bw / 2 + mid + real(fs) / 2 <= bw and mid == (r.__w + 3) / 2, "both inside the box, the pair in its middle")
+            coming, NS.FN.resPending = false, {}
+            EN.PaintStatus(sp)
+            ok(not r:IsShown() and fs:IsShown() and fs.points[1][4] == 0, "the same box, no res any more: the word alone, in the middle")
+            coming = true
+            EN.PaintStatus(sp)
+            ok(not (spOf("raid4").en.res and spOf("raid4").en.res:IsShown()), "and on nobody else")
+            sp.deckW = 30
+            EN.PaintStatus(sp)
+            ok(r:IsShown() and not fs:IsShown() and r.points[1][2] == sp.en.bar and r.__w <= 30, "a tiny box: the picture alone")
+            sp.deckW = bw
+            coming = false
+            NS.FN.resPending = {}
+            EN.PaintStatus(sp)
+            ok(not r:IsShown() and fs:IsShown() and fs.points[1][1] == "CENTER" and fs.points[1][4] == 0, "no res any more: DEAD in the middle again")
+            STATE.dead.raid3 = nil
+            EN.PaintStatus(sp)
+            ok(not r:IsShown() and not fs:IsShown(), "alive: neither")
+            _G.UnitHasIncomingResurrection = kInc
+            -- /bish signs: all of them once round, then as before
+            local kTimer, beat, stopped = _G.C_Timer, nil, 0
+            _G.C_Timer = setmetatable({ NewTicker = function(_, fn) beat = fn return { Cancel = function() stopped = stopped + 1 end } end }, { __index = kTimer })
+            SlashCmdList.BISHEALING("signs")
+            local boxes = SG.showing and #SG.showing.boxes
+            local saw = {}
+            for _ = 1, #SG.SHOW do
+                for _, s in ipairs(RD.spokes) do
+                    if s.sgSample then saw.sign = true end
+                    if s.sgNotes and s.sgNotes.tap and s.sgNotes.tap:IsShown() then saw.tap = true end
+                    if s.sgNotes and s.sgNotes.boss and s.sgNotes.boss:IsShown() then saw.hit = true end
+                    if s.en and s.en.res and s.en.res:IsShown() then saw.res = true end
+                end
+                beat()
+            end
+            ok(boxes == 20 and saw.sign and saw.tap and saw.hit and saw.res, "/bish signs: twenty boxes, every kind seen", boxes)
+            local left = 0
+            for _, s in ipairs(RD.spokes) do
+                if s.sgSample or s.pretend or (s.foot and s.foot.lit) or (s.en and s.en.res and s.en.res:IsShown()) then left = left + 1 end
+                for _, x in pairs(s.sgNotes or {}) do if x:IsShown() then left = left + 1 end end
+            end
+            ok(not SG.showing and stopped == 1 and left == 0, "once round: all gone, nothing left behind", left)
+            SG.Show()
+            ok(SG.Show() == 0 and not SG.showing, "typed again: gone at once")
+            STATE.inCombat = true
+            ok(SG.Show() == nil and not SG.showing, "never in a fight")
+            STATE.inCombat = false
+            SG.Show() STATE.inCombat = true beat()
+            ok(not SG.showing, "a pull ends it")
+            STATE.inCombat = false
+            _G.C_Timer = kTimer
+            -- the row switched off: the signs go back to the health
+            CU.SetOn("cure", true)
+            RD.CueMark(sp) RD.CueShow(sp, true)
+            local atEnd = sp.cue.word.points[1][4]
+            RD.SetSw("resbar", false)
+            sp = spOf("raid3")
+            ok(sp.cue.word.points[1][4] == SG.Geo(sp).tx + 2 and sp.cue.word.points[1][4] > atEnd, "no row: the heal cue makes room for a sign beside it")
+            ok(SG.Row(sp) == nil and SG.Bar(sp) == sp.en.bar and SG.Geo(sp).row == nil, "no resource bar: the signs stand on the health")
+            RD.SetSw("resbar", true)
+            sp = spOf("raid3")
+            ok(SG.Row(sp) and SG.Geo(sp).row == SG.Row(sp) and sp.cue.word.points[1][4] == atEnd, "back on: on the row again, the cue at the health's left end")
+            RD.CueShow(sp, false) CU.SetOn("cure", false)
+            CU.SetOn("tap", false) CU.SetOn("hell", false)
+            BN.on, BN.tap, BN.armed = {}, {}, nil
+            _G.UnitCanAttack = function() return true end
+        end)()
         ok(seen > 500, "the check really read the boxes' words", seen)
         ok(next(wrap) == nil, "no word wraps onto a second line", list(wrap))
         ok(next(bad) == nil, "no word is wider than its box", list(bad))
@@ -20702,17 +20931,17 @@ do
                     ok(EN.PctReserve(fake, 70, RD.CORNER_W) == 0 and EN.PctReserve(fake, 120, RD.CORNER_W) == EN.PctW() + 2,
                        "the name gives up room for the % only where the % shows")
                     local t = RD.DeckTag(fake, 120, nil, 3, nil)
-                    ok(t.text.__w == 120 - 6 - RD.CORNER_W - (EN.PctW() + 2),
+                    ok(t.text.__w == 120 - 6 - RD.CORNER_G - (EN.PctW() + 2),
                        "a wide box: the name stops short of the % (cut, never printed through)", tostring(t.text.__w))
                     t = RD.DeckTag(fake, 70, nil, 3, nil)
-                    ok(t.text.__w == 70 - 6 - RD.CORNER_W, "a raid-size box: the name keeps its whole width", tostring(t.text.__w))
+                    ok(t.text.__w == 70 - 6 - RD.CORNER_G, "a raid-size box: the name keeps its whole width", tostring(t.text.__w))
                     fake.unit = "partypet1"
                     ok(EN.PctReserve(fake, 120, RD.CORNER_W) == 0, "a pet (no fill): the name gives nothing up")
                     fake.unit = "party1"
                     RD.SetSw("headmana", false)
                     ok(EN.PctReserve(fake, 120, RD.CORNER_W) == 0, "Mana in name header off: the name gives nothing up")
                     t = RD.DeckTag(fake, 120, nil, 3, nil)
-                    ok(t.text.__w == 120 - 6 - RD.CORNER_W, "off: the name's width as before", tostring(t.text.__w))
+                    ok(t.text.__w == 120 - 6 - RD.CORNER_G, "off: the name's width as before", tostring(t.text.__w))
                     RD.SetSw("headmana", true)
                     fake.deckW = nil
                 end
@@ -22306,7 +22535,7 @@ do
         end
     end
     ok(n == 20, "deck-raid: twenty boxes", n)
-    ok(tags.G1 and tags.G4, "deck-raid: the group tags, G1 to G4")
+    ok(tags["1"] and tags["4"], "deck-raid: the group numbers, 1 to 4")
     ok(dead and dead.en.status and dead.en.status:IsShown() and dead.en.status:GetText() == "DEAD", "deck-raid: DEAD across the fallen one")
     ids["deck-raid"].Clear()
     sameScene("deck-raid")

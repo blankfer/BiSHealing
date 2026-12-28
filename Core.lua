@@ -1967,6 +1967,14 @@ function NS.DO.trinkets(word)
     return nil
 end
 
+--- /bish signs - every sign a box can show, made up, once round (27 Dec 2026; Signs.lua, SG.Show).
+function NS.DO.signs()
+    local n = NS.SG and NS.SG.Show()
+    Print(n == nil and "the signs show on the deck, out of a fight" or n == 0 and "the made-up signs are gone"
+        or "made-up signs on your boxes, one after the other. Type it again to stop.")
+    return n
+end
+
 --- /bish bosstimes [on|off|test] - WHAT THE BOSS DOES NEXT (27 Dec 2026; BossTimes.lua). No word = what it has learned.
 function NS.DO.bosstimes(word)
     local BT, RD = NS.BT, NS.RD
@@ -2224,6 +2232,7 @@ function NS.DO.help()
     Print("  |cffb980ffefficiency|r which heal, mana for mana   |cffb980ffheals|r the probe behind it")
     Print("  |cffb980ffbuffs|r BiS> now's buff buttons   |cffb980fftrinkets|r your trinkets' priority list")
     Print("  |cffb980ffbosswarn|r on / off / test / log  a box lights up when the boss's warning names that person")
+    Print("  |cffb980ffsigns|r shows every sign a box can carry, made up")
     Print("  |cffb980ffbosstimes|r what each boss does and when; test shows the lines, on / off")
     Print("  |cffb980ffbossdebuff|r on / off  a boss's debuff as one big icon on the bar (dungeons and raids)")
     Print("  |cffb980ffcures|r |cffb980ffhover|r |cffb980ffflash|r |cffb980ffoverword|r |cffb980ffbetween|r  on or off")
@@ -2548,6 +2557,8 @@ SlashCmdList.BISHEALING = function(input)
         NS.DO.ring(msg:match("^ring%s+(%S+)"))
     elseif msg == "bosswarn" or msg:match("^bosswarn%s") then
         NS.DO.bosswarn(msg:match("^bosswarn%s+(%a+)"))
+    elseif msg == "signs" then
+        NS.DO.signs()
     elseif msg == "bosstimes" or msg:match("^bosstimes%s") then
         NS.DO.bosstimes(msg:match("^bosstimes%s+(%a+)"))
     elseif msg == "bossdebuff" or msg:match("^bossdebuff%s") then

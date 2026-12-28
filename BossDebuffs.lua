@@ -41,7 +41,7 @@ table.insert(RD.SW, (function()
     for i, s in ipairs(RD.SW) do if s.key == "bosswarn" or s.group == "DEAD" or s.group == "CLASS ROW" then at = i end end
     return (at or #RD.SW) + 1
 end)(), { key = "bossdebuff", group = "BOSS", name = "Boss debuffs",
-    tip = "In a dungeon or a raid, a debuff a boss or a mob put on someone shows as a big picture at the left of their health (the newest one), with its stacks and the game's own countdown. No list to keep up: the game picks it." })
+    tip = "In a dungeon or a raid, a debuff a boss or a mob put on someone shows as a picture on the row under their health (the newest one), with its stacks and the game's own countdown. No list to keep up: the game picks it." })
 
 local function db()
     local d = NS.DB and NS.DB()
@@ -97,7 +97,7 @@ function BD.Arm(sp)
     local SG = NS.SG
     local road, g = BD.Road(), SG.Geo(sp)
     local px = g.px
-    local sig = table.concat({ road, px, g.x, g.y }, "|")
+    local sig = table.concat({ road, px, g.x, g.y, g.row and "row" or "" }, "|")
     if b and b.row and (b.sig == sig or fight() or SG.Dragging()) then
         if b.unit ~= sp.unit then pcall(b.row.SetUnit, b.row, sp.unit) b.unit = sp.unit end
         if b.row.SetEnabled then pcall(b.row.SetEnabled, b.row, true) end
@@ -105,7 +105,7 @@ function BD.Arm(sp)
         return true
     end
     off(b)
-    local bar, host = sp.en.bar, sp.deckPlate or sp.heal       -- (never the box: it dims out of range, the sign does not)
+    local bar, host = SG.Bar(sp), sp.deckPlate or sp.heal       -- (never the box: it dims out of range, the sign does not)
     local okR, row = pcall(CreateFrame, "AuraContainer", nil, host, "CustomAuraContainerTemplate")
     if not (okR and row) then sp.bd = nil return false end
     row:SetSize(px, px)
