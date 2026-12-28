@@ -2724,7 +2724,7 @@ function RD.ConsoleLayoutWide(T, order)
                 at(c.box, cell.x + side * (sq / 2 - T.chip / 2), cell.y - (sq / 2 - T.chip / 2))
                 c.box:SetFrameLevel(lvl + 3)
                 if c.holder then c.holder:SetFrameLevel(lvl + 4) end
-                if c.container then c.container:ClearAllPoints() c.container:SetPoint("CENTER", c.box, "CENTER") end
+                RD.CurePic(c)
             end
             if k <= 5 then
                 if sp.bogey then sp.bogey:SetSize(T.kick, T.kick) at(sp.bogey, topX(k), yk) end
@@ -2997,12 +2997,12 @@ end
 
 --- The kick's picture inside its button: a square of `px` at the button's left end (the deck, whose button is as long as
 --- its half of the row), nil = the whole button, as everywhere else.
-function RD.KickFace(k, px)
+function RD.KickFace(k, px, y)
     if not (k and k.beat) then return end
     k.beat:ClearAllPoints()
     if px then
         k.beat:SetSize(px, px)
-        k.beat:SetPoint("LEFT", k, "LEFT", 1, 0)
+        k.beat:SetPoint("LEFT", k, "LEFT", 1, y or 0)
     else
         k.beat:SetAllPoints(k)
     end
@@ -3013,10 +3013,27 @@ end
   nothing, all of it beside the kick and the cures. Now the kick takes the row's left, the cures its right end, no gap
   between them; the pictures keep their one size. A druid's Rebirth keeps its square in the middle. `row` = left, top,
   right, bottom from the window's top-left; `ks` / `cs` the pictures' sizes. Out of a fight. ]]
+--- A cure's picture on its button: `px` = how big (nil: as it was built), `y` = how far from the button's middle. The marker
+--- is the client's and built once; the frame it hangs on is ours and takes the size.
+function RD.CurePic(c, px, y)
+    c.pic, c.picY = px, y
+    local b = c.container
+    if not b then return end
+    local k = px and c.px and c.px > 0 and px / c.px or 1
+    if b.SetScale then b:SetScale(k) end
+    b:ClearAllPoints()
+    b:SetPoint("CENTER", c.box, "CENTER", 0, (y or 0) / k)
+end
+
+--- THE PICTURES STAY ON THE ROW (27 Dec 2026, Arn: "one of the icons goes over the box into where the riptide would go"): the
+--- buttons take the click up to the health, their pictures only as high as the resource bar, so the dark strip over it
+--- belongs to the time line.
 RD.FOOT_CURE = 0.36                                -- the cures' share of the row, never narrower than their pictures
 function RD.DeckRow(sp, row, kick, ks, cs, rb)
     local f, L, T, R, B = RD.frame, row[1], row[2], row[3], row[4]
     local h, my = B - T, (T + B) / 2
+    local bar = NS.EN and NS.EN.HasFoot and NS.EN.HasFoot(sp) and sp.foot.rowH or nil
+    local dy = bar and -(h - bar) / 2 or 0
     local shown = {}
     for _, c in ipairs(sp.cures or {}) do
         if c.placed then shown[#shown + 1] = c end        -- (a target box hides its own by the client: still its place)
@@ -3037,17 +3054,21 @@ function RD.DeckRow(sp, row, kick, ks, cs, rb)
         local mid = math.max(L + ((kick and ks + 2) or 0) + w / 2, math.min(R - #shown * (cs + 2) - w / 2, cut))
         rb:ClearAllPoints()
         rb:SetPoint("CENTER", f, "TOPLEFT", mid, -my)
+        rb.icon:ClearAllPoints()
+        rb.icon:SetPoint("CENTER", rb, "CENTER", 0, dy)
+        rb.icon:SetSize(math.min(w, bar or w), math.min(w, bar or w))
         kr, cl = mid - w / 2, mid + w / 2
     end
     if kick and sp.bogey then
         put(sp.bogey, L, kr)
-        RD.KickFace(sp.bogey, ks)
+        RD.KickFace(sp.bogey, math.min(ks, bar or ks), dy)
     end
     local w = #shown > 0 and (R - cl) / #shown or 0
     local edge = R                                     -- whole pixels: crisp edges, the last one takes what is left
     for n, c in ipairs(shown) do
         local l = n == #shown and cl or R - math.floor(n * w + 0.5)
         put(c.box, l, edge)
+        RD.CurePic(c, math.min(c.px or cs, bar or c.px or cs), dy)
         edge = l
     end
 end
@@ -3461,8 +3482,10 @@ function RD.DeckLayout(T, order)
         end
         RD.MakeCastStrip(sp)                                  -- the mini cast bar, made here, out of a fight
         local row = ih > 0 and { left + 1, y0 + r.y + r.h - ih + 1, right - 1, y0 + r.y + r.h - 1 } or nil
-        RD.PlaceCastStrip(sp, row)
         if NS.EN and NS.EN.PlaceFoot then NS.EN.PlaceFoot(sp, SW("resbar") and row or nil) end
+        local strip = row                                     -- the enemy's cast: on the resource bar, not over the time line
+        if row and NS.EN and NS.EN.HasFoot and NS.EN.HasFoot(sp) then strip = { row[1], row[4] - sp.foot.rowH, row[3], row[4] } end
+        RD.PlaceCastStrip(sp, strip)
         if NS.EN and NS.EN.PlaceLine then NS.EN.PlaceLine(sp, row) end
         RD.KickFace(sp.bogey, nil)
         local x = right - 2
@@ -3488,7 +3511,7 @@ function RD.DeckLayout(T, order)
             end
             c.box:SetFrameLevel(lvl + RD.ROW_UP + 1)
             if c.holder then c.holder:SetFrameLevel(lvl + RD.ROW_UP + 2) end
-            if c.container then c.container:ClearAllPoints() c.container:SetPoint("CENTER", c.box, "CENTER") end
+            RD.CurePic(c)
         end
         -- THE DRUID'S REBIRTH (DeadMark.lua, 6 Dec 2026, Arn: "on the bottom clicking row where earthshock on cure pips
         -- live hidden until its someone is dead"): between the kick and the cures, the cures' size, only where it fits
@@ -4322,7 +4345,7 @@ function RD.ConsoleLayout()
                 at(square("cure" .. k .. "-" .. j, C.cure + 4), x + off, G.rows[2])
                 if not c.cure then RD.conSquares["cure" .. k .. "-" .. j]:Hide() end
                 at(c.box, x + off, G.rows[2])
-                if c.container then c.container:ClearAllPoints() c.container:SetPoint("CENTER", c.box, "CENTER") end
+                RD.CurePic(c)
             end
             if sp.pet then sp.pet:SetSize(C.pet, C.pet) at(sp.pet, x, G.rows[4]) end
         end
@@ -5853,12 +5876,12 @@ local function armCures(sp, unit)
                 -- engineer view to dispel the poison it does not dispel"): the marker was placed at the radar spot on the
                 -- frame itself, so in the engineer's view the box moved to its square and the diamond stayed behind, over
                 -- nothing clickable. Now wherever the box goes - radar, console, a bigger class - the diamond goes too.
-                container:SetPoint("CENTER", c.box, "CENTER")
                 container:SetUnit(unit)
                 local first
                 for t in pairs(cure.types or {}) do first = first or t end
                 local col = RD.CURE_COL[first or ""] or RD.COL.green
-                c.container, c.key = container, key
+                c.container, c.key, c.px = container, key, px
+                RD.CurePic(c, c.pic, c.picY)
                 c.slot = FA.AddSlot(container, "BiSRadarCure" .. sp.i .. "_" .. n, "HARMFUL|RAID_PLAYER_DISPELLABLE", {
                     candidateFilters = { includeDispelTypes = cure.types },
                     initializeFrame = FA.Placed(function(button)

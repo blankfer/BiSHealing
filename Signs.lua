@@ -44,6 +44,7 @@ NS.SG = SG
 SG.FONT = "Fonts\\ARIALN.TTF"
 SG.PX_MIN, SG.PX_MAX, SG.PX_SHARE = 8, 26, 0.36      -- the picture: never wider than this share of the box
 SG.CLEAR = 0.70                                      -- signs end here; the rest of the health stays empty
+SG.ROW_MIN = 10                                      -- on the row: a shorter word before smaller letters
 SG.X, SG.GAP, SG.WORD_MAX, SG.WORD_MIN = 2, 3, 13, 8
 SG.SECS_MIN = 15                                     -- a picture smaller than this has no room for its seconds
 SG.STEP = 3                                          -- frame levels a sign takes: the picture and the word, the sweep, the letters
@@ -55,7 +56,7 @@ SG.COL = {
     fire = { 1.00, 0.55, 0.15, 1 },                  -- art (BN.BAND's orange)
 }
 SG.PLATE = { 0.05, 0.06, 0.07, 0.92 }
-SG.ROW_CLEAR, SG.WASH, SG.WASH_A = 0.64, 0.30, 0.95  -- on the row: the cures' end stays free; how strong the sign's colour fills it
+SG.ROW_CLEAR, SG.WASH, SG.WASH_A = 0.64, 0.40, 1     -- on the row: the cures' end stays free; how strong the sign's colour fills it
 SG.HELL, SG.NOTE, SG.TOP = 9, 10, 11                 -- the urgency of Hellfire, of our own words, of mind control
 SG.MC = { "MIND CONTROL", "MC" }
 SG.KEYS = { "cure", "reduce", "past", "nocure", "noheal" }      -- least urgent first
@@ -215,8 +216,23 @@ function SG.Wash(host, g, col)
     return t
 end
 
+--- The letters' colour: white on the row, which has the sign's colour itself (his screenshots, 27 Dec: red on red was dull); the
+--- sign's own on its dark plate over the health.
+function SG.Ink(g, col) if g.row then return { 1, 1, 1 } end return col end     -- art
+
+--- LETTERS ON THE ROW HAVE NO OUTLINE (his screenshots, 27 Dec: "i know the words are small but they look smudgy"): at this size
+--- the black round a letter runs into the letter. The row is one solid colour: a shadow is enough. On a picture or over
+--- the health they keep the outline.
+function SG.Letters(fs, size, row)
+    fs:SetFont(SG.FONT, size, row and "" or "OUTLINE")
+    if fs.SetShadowOffset then
+        fs:SetShadowOffset(row and 1 or 0, row and -1 or 0)
+        fs:SetShadowColor(0, 0, 0, row and 0.8 or 0)
+    end
+end
+
 --- The longest of `words` that fits `room` px in letters worth reading: word, size, width (nil: none fits).
-function SG.Fit(words, room, tall)
+function SG.Fit(words, room, tall, row)
     local RD = NS.RD
     if not (words and words[1] and room > 0 and RD and RD.FitLetters) then return nil end
     local fs = SG.ruler
@@ -224,11 +240,12 @@ function SG.Fit(words, room, tall)
         fs = CreateFrame("Frame"):CreateFontString(nil, "OVERLAY")
         SG.ruler = fs
     end
-    local top = math.max(6, math.min(SG.WORD_MAX, math.floor(tall * 0.7)))
-    fs:SetFont(SG.FONT, top, "OUTLINE")
+    local top = math.max(6, math.min(SG.WORD_MAX, row and tall - 4 or math.floor(tall * 0.7)))
+    local flags, least = row and "" or "OUTLINE", row and SG.ROW_MIN or SG.WORD_MIN
+    fs:SetFont(SG.FONT, top, flags)
     for i, word in ipairs(words) do
         fs:SetText(word)
-        local size, fits = RD.FitLetters(fs, SG.FONT, top, i == #words and 6 or math.min(top, SG.WORD_MIN), room - 4)
+        local size, fits = RD.FitLetters(fs, SG.FONT, top, i == #words and 6 or math.min(top, least), room - 4, flags)
         if fits then
             local ok, tw = pcall(fs.GetStringWidth, fs)
             return word, size, ok and num(tw) or room - 4
@@ -260,7 +277,7 @@ function SG.SetWord(w, sp, x, y, word, size, pw)
     w.plate:ClearAllPoints()
     w.plate:SetPoint("LEFT", SG.Bar(sp), "LEFT", x, y)
     w.plate:SetSize(pw, size + 4)
-    w.text:SetFont(SG.FONT, size, "OUTLINE")
+    SG.Letters(w.text, size, SG.Row(sp) ~= nil)
     w.text:SetText(word)
 end
 
@@ -298,9 +315,9 @@ function SG.Dress(button, sp, g, sign, lvl)
         top:SetAllPoints(hold)
         if lvl then top:SetFrameLevel(lvl + 2) end
         out.secs, out.stacks = top:CreateFontString(nil, "OVERLAY"), top:CreateFontString(nil, "OVERLAY")
-        out.secs:SetFont(SG.FONT, math.min(12, g.h - 4), "OUTLINE")
+        SG.Letters(out.secs, math.min(13, g.h - 4), true)
         out.secs:SetPoint("LEFT", hold, "LEFT", 3, 0)
-        out.stacks:SetFont(SG.FONT, 8, "OUTLINE")
+        SG.Letters(out.stacks, 9, true)
         out.stacks:SetPoint("BOTTOMLEFT", out.secs, "BOTTOMRIGHT", 2, 0)
         hand("SetDurationText", out.secs, {})
         hand("SetApplicationCount", out.stacks)
@@ -335,15 +352,17 @@ function SG.Dress(button, sp, g, sign, lvl)
     out.stacks:SetFont(SG.FONT, small + 1, "OUTLINE")
     out.stacks:SetPoint("BOTTOMRIGHT", hold, "BOTTOMRIGHT", 0, 1)
     hand("SetApplicationCount", out.stacks)
-    local beside = g.row and not sign.word and g.room >= SG.SECS_MIN        -- no word on the row: the seconds take its place, big
-    if beside or g.px >= SG.SECS_MIN then
+    -- the seconds on the row, big: in the word's place, or right of it. No room for that: the shade over the picture tells it
+    local after = g.row and sign.word and sign.pw or 0
+    local beside = g.row and g.room - after >= SG.SECS_MIN
+    if beside or not g.row and g.px >= SG.SECS_MIN then
         out.secs = top:CreateFontString(nil, "OVERLAY")
-        out.secs:SetFont(SG.FONT, beside and math.min(12, g.h - 4) or small, "OUTLINE")
-        if beside then out.secs:SetPoint("LEFT", hold, "RIGHT", SG.GAP, 0) else out.secs:SetPoint("TOPLEFT", hold, "TOPLEFT", 1, -1) end
+        SG.Letters(out.secs, beside and math.min(13, g.h - 4) or small, beside)
+        if beside then out.secs:SetPoint("LEFT", hold, "RIGHT", SG.GAP + after, 0) else out.secs:SetPoint("TOPLEFT", hold, "TOPLEFT", 1, -1) end
         hand("SetDurationText", out.secs, {})
     end
     if sign.word then
-        out.word = SG.Word(hold, sp, g.tx, g.y, sign.word, sign.size, sign.pw, sign.col)
+        out.word = SG.Word(hold, sp, g.tx, g.y, sign.word, sign.size, sign.pw, SG.Ink(g, sign.col))
         if g.row then out.word.plate:SetAlpha(0) end                -- (the whole row is its plate)
     end
     button.sg = out
@@ -360,7 +379,7 @@ function SG.Plan(list, lsig, g)
     p = { pw = 0 }
     local look = { lsig, g.px, g.x, g.y, g.row and "row" .. (g.room >= SG.SECS_MIN and 1 or 0) or "" }
     for i, s in ipairs(list) do
-        local word, size, tw = SG.Fit(s.words, g.room, g.tall)
+        local word, size, tw = SG.Fit(s.words, g.room, g.tall, g.row)
         if word then
             p[i] = { word, size }
             p.pw = math.max(p.pw, math.ceil(tw) + 4)
@@ -450,7 +469,7 @@ function SG.PaintMC(sp)
     end
     local g = SG.Geo(sp)
     if not m or m.of ~= g then
-        local word, size, tw = SG.Fit(SG.MC, g.clear - SG.X, g.tall)
+        local word, size, tw = SG.Fit(SG.MC, g.clear - SG.X, g.tall, g.row)
         word, size, tw = word or "MC", size or 6, tw or 10
         local pw = math.max(math.ceil(tw) + 4, g.clear - SG.X)             -- over the picture and the word under it
         if not m then
@@ -461,6 +480,8 @@ function SG.PaintMC(sp)
         else
             SG.SetWord(m.word, sp, SG.X, g.y, word, size, pw)
         end
+        local ink = SG.Ink(g, SG.COL.bad)
+        m.text:SetTextColor(ink[1], ink[2], ink[3], 1)
         m:ClearAllPoints()
         m:SetAllPoints(SG.Bar(sp))
         local l = SG.Level(SG.Bar(sp), SG.TOP)
@@ -515,7 +536,7 @@ function SG.Note(sp, key, d, n)
         local x, room = pic and g.tx or g.x + 3, pic and g.room or g.clear - g.x - 3
         local try, back = {}, {}
         for i, w in ipairs(d.words) do try[i] = w:gsub("#", "8") back[try[i]] = w end
-        local word, size, tw = SG.Fit(try, room, g.tall)
+        local word, size, tw = SG.Fit(try, room, g.tall, g.row)
         m.word = word and back[word] or (d.count and "#") or nil
         m.edge:ClearAllPoints()
         m.edge:SetPoint("LEFT", bar, "LEFT", g.x, g.y)
@@ -524,8 +545,9 @@ function SG.Note(sp, key, d, n)
         m.edge:SetShown(pic)
         m.icon:SetShown(pic)
         if pic then m.icon:SetTexture(d.icon) end
-        m.text:SetFont(SG.FONT, size or math.max(8, math.min(12, g.px - 3)), "OUTLINE")
-        m.text:SetTextColor(d.col[1], d.col[2], d.col[3], 1)
+        SG.Letters(m.text, size or math.max(8, math.min(12, g.px - 3)), g.row and word)
+        local ink = SG.Ink(g, d.col)
+        m.text:SetTextColor(ink[1], ink[2], ink[3], 1)
         m.text:ClearAllPoints()
         if word then m.text:SetPoint("LEFT", bar, "LEFT", x, g.y) else m.text:SetPoint("CENTER", m.edge, "CENTER", 0, 0) end
         m.plate:ClearAllPoints()
@@ -573,15 +595,15 @@ function SG.Sample(sp, key)
     b:SetPoint("LEFT", bar, "LEFT", g.x, g.y)
     sp.sgSample = b
     if kind == "mc" then
-        local word, size, tw = SG.Fit(def[2], g.clear - SG.X, g.tall)
+        local word, size, tw = SG.Fit(def[2], g.clear - SG.X, g.tall, g.row)
         local l = SG.Level(bar, SG.TOP)
         if l then b:SetFrameLevel(l) end
         SG.Wash(b, g, SG.COL.bad)
-        b.word = SG.Word(b, sp, SG.X, g.y, word or "MC", size or 6, math.max((tw or 10) + 4, g.clear - SG.X), SG.COL.bad)
+        b.word = SG.Word(b, sp, SG.X, g.y, word or "MC", size or 6, math.max((tw or 10) + 4, g.clear - SG.X), SG.Ink(g, SG.COL.bad))
         if g.row then b.word.plate:SetAlpha(0) end
         return b
     end
-    local word, size, tw = SG.Fit(def[2], g.room, g.tall)
+    local word, size, tw = SG.Fit(def[2], g.room, g.tall, g.row)
     local col = SG.COL[def[1]]
     local bare = kind == "cure" and SG.CureShown(sp) or nil
     local out = SG.Dress(b, sp, g, { col = col, edge = col, word = word, size = size, pw = word and math.ceil(tw) + 4, bare = bare }, SG.Level(bar, SG.NOTE))
@@ -590,7 +612,8 @@ function SG.Sample(sp, key)
     if bare then                                                         -- the lit button, made up too
         local c, t = sp.cures[1], nil
         b.lit = CreateFrame("Frame", nil, b)
-        b.lit:SetSize(g.px, g.px)
+        local side = sp.slot and sp.slot.pc or g.px                       -- as big as the real one (Radar.lua, armCures)
+        b.lit:SetSize(side, side)
         b.lit:SetPoint("CENTER", c.box, "CENTER", 0, 0)
         b.lit:SetFrameLevel(sp.heal:GetFrameLevel() + NS.RD.ROW_UP + 2)
         b.lit.icon = b.lit:CreateTexture(nil, "OVERLAY")

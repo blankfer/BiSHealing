@@ -632,7 +632,7 @@ function BN.Container(sp)
         local box, pip = g and g.row or e.box, not g and sp.heal or nil
         local init = function(button) BN.BadgeOn(button, box, pip, sp) end
         if g then
-            local word, size, tw = SG.Fit({ NS.CU and NS.CU.Word("hell") or "FIRE", "FIRE" }, g.room, g.tall)
+            local word, size, tw = SG.Fit({ NS.CU and NS.CU.Word("hell") or "FIRE", "FIRE" }, g.room, g.tall, g.row)
             local sign = { col = SG.COL.fire, edge = SG.COL.fire, word = word, size = size, pw = word and math.ceil(tw) + 4 }
             init = FA.Placed(function(b) SG.Dress(b, sp, g, sign, SG.Level(g.row, SG.HELL)) BN.drawn = (BN.drawn or 0) + 1 end,
                 g.px, "LEFT", g.row, g.x, g.y)

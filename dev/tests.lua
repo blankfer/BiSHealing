@@ -19564,6 +19564,20 @@ do
                 c1.box:SetAttribute("spell", nil)
                 SG.Reset()
             end
+            do -- white letters on the coloured row, the sign's own colour on its plate over the health; the row lets nothing through
+                local w = SG.Sample(sp, "mc")
+                local c1 = w.word.text.__color
+                local t = SG.Note(sp, "x", SG.HIT, 2)
+                local c2 = t.text.__color
+                SG.Sample(sp, nil) SG.Note(sp, "x", nil)
+                local kR = SG.Row
+                SG.Row = function() return nil end
+                sp.sgGeo = nil
+                local c3 = SG.Sample(sp, "mc").word.text.__color
+                SG.Sample(sp, nil)
+                SG.Row, sp.sgGeo = kR, nil
+                ok(c1[2] == 1 and c2[2] == 1 and c3[2] == SG.COL.bad[2] and SG.WASH_A == 1, "white on the row, red on the plate", c1[2] .. " " .. c2[2] .. " " .. c3[2])
+            end
             -- LIFE TAP: the mana bar bright, its word; nothing on the health
             STATE.classes.raid3 = "WARLOCK"
             CU.SetOn("tap", true) CU.SetOn("hell", true)

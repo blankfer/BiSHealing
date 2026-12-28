@@ -445,6 +445,7 @@ function EN.HeadPower(unit, cls)
     end
     return 0
 end
+EN.FOOT_SIZE = 11
 EN.HMANA_FONT, EN.HMANA_SIZE = "Fonts\\ARIALN.TTF", 8
 EN.HMANA_TEXT = { 0.80, 0.90, 1.00, 1 }                  -- the % on the fill -- art
 function EN.HeadManaOn()
@@ -508,7 +509,8 @@ function EN.PlaceFoot(sp, row)
         b.bg:SetAllPoints(b)
         b.bg:SetColorTexture(EN.FOOT_BG[1], EN.FOOT_BG[2], EN.FOOT_BG[3], EN.FOOT_BG[4])
         b.pct = b:CreateFontString(nil, "OVERLAY")
-        b.pct:SetFont(EN.HMANA_FONT, EN.HMANA_SIZE, "OUTLINE")
+        b.pct:SetFont(EN.HMANA_FONT, EN.FOOT_SIZE, "")          -- (no outline: at this size it smears the number; his word, 27 Dec)
+        if b.pct.SetShadowOffset then b.pct:SetShadowOffset(1, -1) b.pct:SetShadowColor(0, 0, 0, 0.8) end
         b.pct:SetPoint("CENTER", b, "CENTER", 0, 0)
         b.pct:SetTextColor(EN.HMANA_TEXT[1], EN.HMANA_TEXT[2], EN.HMANA_TEXT[3], EN.HMANA_TEXT[4])
         sp.foot = b
