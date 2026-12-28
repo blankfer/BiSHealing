@@ -176,6 +176,18 @@ STATE.classes = STATE.classes or {}
 local SC = {}
 SC[#SC + 1] = { "party", function() party() RD.Arm() end, 3 }
 SC[#SC + 1] = { "raid20", function() raid(20) RD.Arm() end, 2 }
+SC[#SC + 1] = { "roll", function()
+    raid(20)
+    local swap = {}
+    UnitGUID = function(u) return "Player-1-" .. tostring(swap[u] or u) end
+    RD.Arm()
+    RD.frame:Show()
+    local was = NSX.RO.Before()
+    for i = 3, 8 do swap["raid" .. i] = "x" .. i end
+    for _, l in pairs(was) do l.name = "Before" end
+    NSX.RO.Roll(was)
+    NSX.RO.Draw(0.55)
+end, 3 }
 SC[#SC + 1] = { "raid40", function() raid(40) RD.Arm() end, 2 }
 -- the mini action bars: a shaman who knows everything
 local function shaman()

@@ -345,6 +345,7 @@ local function newFrame(kind, name, parent)
     function f:GetValue() return self.__value end
     function f:GetMinMaxValues() return self.__min, self.__max end
     function f:SetStatusBarColor(r, g, b, a) self.__color = { r, g, b, a } end   -- the client keeps the alpha too
+    function f:GetStatusBarColor() return unpack(self.__color or { 1, 1, 1, 1 }) end
     -- A STATUS BAR HAS A FILL TEXTURE, and hands back the same one every time (7 Oct 2026). This was
     -- an auto no-op answering nil, so every "anchored to the end of the fill" in the suite was
     -- anchored to nil - and the overheal's tick, which is built only when the fill answers, was
@@ -19503,6 +19504,72 @@ do
         ok(lit == 0, "no edge round the dead", lit)
         STATE.dead = {}
         RD.PaintHeal(p1)
+        -- THE BOXES ROLL (28 Dec 2026; Roll.lua): the order changed, the places that change roll over like a digit
+        do
+            local RO, kGUID, kSort = NS.RO, _G.UnitGUID, d.radar.deckSort
+            local swap = {}
+            _G.UnitGUID = function(u) return "Player-1-" .. tostring(swap[u] or u) end
+            raid(10, even)
+            RD.SetDeckSort("group")
+            RD.Arm()
+            RO.Stop()
+            RD.Arm()
+            ok(RO.n == 0 and not RO.driver:IsShown(), "laid out again, nobody moved: nothing rolls, nothing runs", RO.n)
+            local a, b = spOf("raid3"), spOf("raid4")
+            local before = RO.Before()
+            swap.raid3, swap.raid4 = "raid4", "raid3"
+            ok(RO.Roll(before) == 2, "two swapped places: two boxes roll, the rest stand still", RO.n)
+            local cv, M = RO.pool[1], RU.sizes
+            local c = a.ru
+            local function spot(f, ...)                     -- left, top (down), width, height; the offsets of its parents added
+                local p = f.points[1]
+                local x, yy = p[4], -p[5]
+                for _, o in ipairs({ ... }) do x, yy = x + o.points[1][4], yy - o.points[1][5] end
+                return x, yy, f.__w, f.__h
+            end
+            local function off(a1, a2, a3, a4, b1, b2, b3, b4) return math.abs(a1 - b1) + math.abs(a2 - b2) + math.abs(a3 - b3) + math.abs(a4 - b4) end
+            local q1, q2, q3, q4 = spot(cv)
+            ok(off(q1, q2, q3, q4, spot(a.deckPlate)) < 0.01 and q3 > 20 and q4 > 20, "the cover lies exactly over the box")
+            ok(cv.__clips and cv.__mouse ~= true and cv.__level > a.heal:GetFrameLevel() + 42, "it cuts what hangs out, takes no click, lies over the signs and the cures")
+            local function y(card) return card.points[1][5] end
+            ok(y(cv.old) == 0 and math.abs(y(cv.new) - (c.b - c.t) * M.u) < 1e-6, "at the start the old one fills it, the new one waits above")
+            ok(cv.new.hp.__value == a.en.bar.__value and cv.new.hp.__color[1] == a.en.bar.__color[1], "the card carries the box's own health and colour")
+            ok(cv.new.text.__text == a.deckTag.text.__text, "and its name")
+            RO.Draw(1)
+            q1, q2, q3, q4 = spot(cv.new.hp, cv.new, cv)
+            ok(off(q1, q2, q3, q4, spot(a.heal)) < 0.01, "at the end the drawn health lies on the real one, to the pixel", q1 .. " " .. q2 .. " " .. q3 .. " " .. q4)
+            ok(RO.Ease(0) == 0 and RO.Ease(RO.SECS) == 1 and RO.Ease(RO.SECS / 2) > 0.8, "quick off, soft landing")
+            local calls = dofile("../_bisdev/dev/cost.lua").Count(function() RO.Tick(0.01) end)
+            ok(calls <= 2 * 4 + 4, "one picture of the roll: four calls a box", calls)
+            RO.Tick(RO.SECS)
+            ok(RO.n == 0 and not cv:IsShown() and not RO.driver:IsShown(), "a quarter of a second later it is over, nothing runs")
+            before = RO.Before()
+            swap = {}
+            RO.Roll(before)
+            ok(RO.n == 2, "(rolling again)")
+            fire(RO.events, "PLAYER_REGEN_DISABLED")
+            ok(RO.n == 0 and not cv:IsShown(), "a pull: the covers are gone on the spot")
+            -- through the real road: a new sort
+            STATE.roles = { raid9 = "TANK" }
+            RD.SetDeckSort("smart")
+            RD.Arm()
+            ok(b ~= nil and RD.deckSorted == "smart", "(another order)")
+            RO.Stop()
+            local kArm = RD.conOrder
+            STATE.roles = { raid10 = "TANK" }
+            RD.Arm()
+            ok(RO.n >= 1 and RO.driver:IsShown(), "another main tank: the layout itself starts the roll", RO.n)
+            RD.SetSw("roll", false)
+            ok(RO.Before() == nil and RO.n == 0, "switched off: never")
+            RD.SetSw("roll", true)
+            RU.old = true
+            ok(RO.Before() == nil, "the old deck: never")
+            RU.old = false
+            STATE.roles, _G.UnitGUID, d.radar.deckSort = {}, kGUID, kSort
+            party()
+            RD.Arm()
+            RO.Stop()
+        end
         -- the switches say the new box's words
         local head
         for _, s in ipairs(RD.SW) do if s.key == "head" then head = s end end

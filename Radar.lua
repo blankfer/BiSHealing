@@ -8638,6 +8638,7 @@ end
 function RD.Arm()
     if combat() then RD.pending = true return false end
     RD.pending = nil
+    local was = NS.RO and NS.RO.Before()             -- (who stood where: the places that change roll, Roll.lua)
     RD.Build()
     RD.heal = RD.Heal()
     RD.HealAmount(RD.heal)
@@ -8770,6 +8771,7 @@ function RD.Arm()
     RD.ApplyView()                                   -- what steps aside in the console, and the view button
     RD.Paint()
     if RD.Deck() then RD.CueSeed() end               -- (out of a fight here: a login, a /reload, a new group - the cues read the truth)
+    if was then NS.RO.Roll(was) end
     return true
 end
 

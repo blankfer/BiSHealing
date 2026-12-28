@@ -97,6 +97,8 @@ ShieldAlarm.lua
 Beats.lua
 # who does the most damage stands higher: the sort "Smart: best damage first" (27 Dec)
 Pump.lua
+# the order changed: the boxes that change roll over like a number (switch "Boxes roll to a new order", 28 Dec)
+Roll.lua
 # BiS Studio's shot list (BiSHealingAPI.StudioShots): the deck and the cells staged with a pretend group, shown never saved
 Studio.lua
 # last before the UI-only files: BiSHealingAPI, for other addons (playbook 5a)
