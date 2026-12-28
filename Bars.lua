@@ -191,6 +191,16 @@ function RU.Rest(b)
 end
 local function whole(t, b) if t then t:ClearAllPoints() t:SetAllPoints(b) end end
 
+local function sayWhy(b)
+    local why = GameTooltip and b.ruKind and RU.On() and RU.Why(b)
+    if not why then return false end
+    if GameTooltip.IsOwned and not GameTooltip:IsOwned(b) then return false end      -- (its pop-out took the tooltip's place)
+    local c = RD.ATTN_AMBER
+    GameTooltip:AddLine("Lit: " .. why .. ".", c[1], c[2], c[3], true)
+    GameTooltip:Show()
+    return true
+end
+
 --- One button in the bars' dress. `kind` = tool / buff / give / eat / timer / totem.
 function RU.Dress(b, kind, M)
     b.ruKind = kind
@@ -251,6 +261,10 @@ function RU.Dress(b, kind, M)
         RU.DressTotem(b, M)
     end
     if b.attn then RU.AttnFit(b) end
+    if not b.ruWhy and (kind == "tool" or kind == "totem") then
+        b.ruWhy = true
+        b:HookScript("OnEnter", sayWhy)
+    end
 end
 
 -- ------------------------------------------------------------------ the totems
@@ -320,6 +334,25 @@ end
 
 -- ------------------------------------------------------------------ where they stand
 
+--- WHY IT IS LIT (his yes to "Says why", 27 Dec 2026): one line in its tooltip, only while it asks for a press and only
+--- where the tooltip did not say it yet (the mana tools name their own line, a class buff names who is next). nil = nothing.
+function RU.Why(b)
+    if b.ruKind == "totem" then
+        local ask, why = RU.TotemAsk(b)
+        return ask and why or nil
+    end
+    if b == RD.chaff then
+        if RD.ChaffLit(RD.inFight or combat(), RD.anyCast) then return "an enemy is casting and your interrupt is not ready" end
+    elseif b == RD.reserve then
+        if RD.inFight and RD.ReserveOpen(true) then return "Mana Tide and your potion are used up, and no water totem stands" end
+    elseif b == RD.rations or b == RD.shield then
+        local buff = b == RD.shield and b.shieldName or b == RD.rations and b.item and "Well Fed" or nil
+        local left = buff and RD.BuffLeft(buff)                 -- (nil in a fight: the game does not say)
+        if left == 0 then return ("you do not have %s"):format(buff) end
+        if left and left <= RD.ATTN_RED_LEFT then return ("%s is almost over"):format(buff) end
+    end
+    return nil
+end
 --- The words show: switched on, and not five days old. The sixth day of use turns the switch off by itself, once.
 function RU.Words(today)
     local k, radar = kept()

@@ -19499,6 +19499,35 @@ do
         ok(RU.TotemAsk(t1) == nil, "out of a fight no totem asks")
         RD.inFight = true
         ok(t1.slot == 4 and RU.TotemAsk(t1) == "red" and RU.TotemAsk(RD.timers[2]) == nil, "the air totem ran out, the others stand: press it", tostring(RU.TotemAsk(t1)))
+        do      -- SAYS WHY (28 Dec 2026): one line in the tooltip of what is lit
+            local own, buff, lit, open, any = GameTooltip.IsOwned, RD.BuffLeft, RD.ChaffLit, RD.ReserveOpen, true
+            GameTooltip.IsOwned = function() return any end
+            local function why(b) b:GetScript("OnEnter")(b) for _, l in ipairs(TIP.lines) do if l:find("^Lit: ") then return l end end return nil end
+            ok(why(t1) == "Lit: it ran out, the others still stand." and why(RD.timers[2]) == nil, "the totem that ran out says why it is lit, one that stands says nothing", why(t1))
+            any = false
+            ok(why(t1) == nil, "its pop-out has the tooltip: not a word into that one")
+            any = true
+            RU.Dress(t1, "totem", RU.sizes) RU.Dress(t1, "totem", RU.sizes)
+            why(t1)
+            local n = 0 for _, l in ipairs(TIP.lines) do if l:find("^Lit: ") then n = n + 1 end end
+            ok(n == 1, "said once, however often the deck is laid out", n)
+            RD.ChaffLit = function() return true end
+            ok(RU.Why(RD.chaff) == "an enemy is casting and your interrupt is not ready", "Grounding")
+            RD.ChaffLit = function() return false end
+            ok(RU.Why(RD.chaff) == nil, "dark: nothing to explain")
+            RD.ReserveOpen = function() return true end
+            ok((RU.Why(RD.reserve) or ""):find("^Mana Tide and your potion"), "the water totem")
+            local sh = RD.shield.shieldName
+            RD.shield.shieldName = "Water Shield"
+            RD.BuffLeft = function() return 0 end
+            ok(RU.Why(RD.shield) == "you do not have Water Shield", "the shield is gone")
+            RD.BuffLeft = function() return 0.05 end
+            ok(RU.Why(RD.shield) == "Water Shield is almost over", "nearly")
+            RD.BuffLeft = function() return nil end
+            ok(RU.Why(RD.shield) == nil, "in a fight the game does not say: neither do we")
+            RD.shield.shieldName = sh
+            GameTooltip.IsOwned, RD.BuffLeft, RD.ChaffLit, RD.ReserveOpen = own, buff, lit, open
+        end
         local cost = dofile("../_bisdev/dev/cost.lua").Count(RU.PaintTotems)
         print(("   cost: the four totem squares, one change = %d calls (events only)"):format(cost))
         ok(cost <= 90, "the totem squares: cheap", cost)
