@@ -3052,10 +3052,10 @@ RD.SMART_BAND = { tank = 0, melee = 1, ranged = 2, heal = 3 }
 --- A FIGHT TAUGHT US SOMETHING (27 Dec 2026): out of a fight, is somebody else the main tank now (Beats.lua counted the
 --- hits)? Then the deck is laid out again before the next pull. Only the top box may move people: nothing else reshuffles.
 function RD.NewMain()
-    local s = RD.deckSorted
-    if not (RD.Deck() and RD.units and RD.deckN and RD.conOrder and (s == "smart" or s == "tanks")) then return false end
-    local order, nT = RD.DeckOrder(RD.units, RD.deckN, s, RD.raid)
-    return nT > 0 and (RD.deckTanks or 0) > 0 and order[1] ~= RD.conOrder[1]
+    -- (a sort that lifts nobody has no tank row: deckTanks 0)
+    if not (RD.Deck() and RD.units and RD.deckN and RD.conOrder and (RD.deckTanks or 0) > 0) then return false end
+    local order = RD.DeckOrder(RD.units, RD.deckN, RD.deckSorted, RD.raid)
+    return order[1] ~= RD.conOrder[1]
 end
 
 --- The deck's order: the tanks first (the radar's own answer, RD.LogicBand; nobody named = one guessed, RD.GuessTank),

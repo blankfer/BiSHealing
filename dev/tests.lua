@@ -19047,8 +19047,10 @@ do
         ok(names(3, 9) == "13 18 16 11 8 6 3", "then the ones who stand with them, the most health first", names(3, 9))
         ok(names(17, 20) == "20 15 10 5", "the healers at the very bottom", names(17, 20))
         local main, off, one, low = box("raid7"), box("raid12"), box("raid13"), box("raid5")
-        ok(main.__h > off.__h and main.__w >= RD.deckInnerW / 2 - 3, "the main tank: the tallest box, half the window", main.__w .. " x " .. main.__h)
+        ok(main.__h >= 1.35 * off.__h and main.__w >= RD.deckInnerW / 2 - 3, "the main tank: the tallest box, half the window", main.__w .. " x " .. main.__h)
         ok(off.__w > 1.8 * low.__w and off.__h == low.__h, "the other tank as wide as two people", off.__w .. " / " .. low.__w)
+        local rows = NS.FG.SmartRows({ 2, 2, 2 }, 3)
+        ok(#rows == 3, "three wide boxes, room for three people a row: a row each, never squeezed", #rows)
         ok(one.__w >= low.__w, "nobody lower down has a wider box")
         ok(RD.spokes[7].raidGroup == 2 and RD.spokes[13].raidGroup == 3, "everybody still knows their own group")
         -- somebody else takes the hits: on top before the next pull, not in the fight
@@ -19064,10 +19066,13 @@ do
         RD.Arm = function(...) arms = arms + 1 return kArm(...) end
         fire(RD.events, "PLAYER_REGEN_ENABLED")
         ok(arms == 0, "the next fight says the same: nothing is laid out again", arms)
-        RD.SetDeckSort("group")
+        RD.SetDeckSort("maxhp")
+        local was = _G.UnitHealthMax
+        _G.UnitHealthMax = function(u) return u == "raid4" and 99000 or was(u) end
         arms = 0
         fire(RD.events, "PLAYER_REGEN_ENABLED")
-        ok(arms == 0 and not RD.NewMain(), "by group nobody is lifted: the hits move nobody")
+        ok(arms == 0 and not RD.NewMain(), "a sort that lifts nobody: a fight's end moves nobody")
+        _G.UnitHealthMax = was
         RD.Arm = kArm
         RD.SetDeckSort("smart")
         -- somebody missing: the rows close up
