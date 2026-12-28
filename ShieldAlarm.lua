@@ -337,7 +337,8 @@ function SA.Dress(button)
     pcall(function()
         local t = button:CreateTexture(nil, "OVERLAY")
         t:SetAllPoints(button)
-        t:SetColorTexture(SA.COVER[1], SA.COVER[2], SA.COVER[3], SA.COVER[4])
+        local c = NS.RU and NS.RU.On() and NS.RU.GROUND or SA.COVER      -- (the new deck: its own dark ground, no black)
+        t:SetColorTexture(c[1], c[2], c[3], 1)
         SA.coverTex = t
     end)
     for _, m in ipairs({ "SetMouseClickEnabled", "SetMouseMotionEnabled", "EnableMouse" }) do

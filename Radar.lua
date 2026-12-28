@@ -4498,6 +4498,8 @@ function RD.BuildTopGrip(f)
     g:SetScript("OnHide", function() endDrag(f) end)
     g:SetScript("OnEnter", function(self)
         if not GameTooltip then return end
+        local ask = NS.AS and NS.AS.win                       -- a question stands right above: not over its words
+        if ask and ask:IsShown() then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("BiS> Healing")
         if combat() then GameTooltip:AddLine("Not while the fight is on.", 0.94, 0.55, 0.69)

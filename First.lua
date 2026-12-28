@@ -48,7 +48,7 @@ FI.STEPS = {
 FI.SHOWN = 8                                                         -- seconds a pretend light stays
 FI.BY = {}
 for _, s in ipairs(FI.STEPS) do FI.BY[s.key] = s end
-FI.REST = { "pets", "bb", "jmp", "handout", "eats" }                    -- seen on a deck and asked by nobody here
+FI.REST = { "pets", "bb", "jmp", "handout", "eats", "shieldalarm" }                    -- seen on a deck and asked by nobody here
 FI.HOW = { { "rows", "Rows", "Each group side by side.", "tanks", false }, { "cols", "Columns", "Each group under each other.", "tanks", true },
            { "smart", "Smart", "Tanks on top, healers last.", "smart", false } }
 
@@ -146,10 +146,10 @@ function FI.Demo(key)
                 p.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
                 FI.pic = p
             end
-            p:ClearAllPoints()
+            p:ClearAllPoints()                                       -- (on the row, as big as the row: where the real one lights)
             p:SetAllPoints(c.box)
             p:SetFrameLevel(c.box:GetFrameLevel() + 3)
-            local px = RD.deckIcon or 16
+            local px = c.pic or 16
             p.tex:ClearAllPoints()
             p.tex:SetPoint("CENTER", p, "CENTER", 0, 0)
             p.tex:SetSize(px, px)

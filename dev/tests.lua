@@ -20346,6 +20346,50 @@ do
             ok(not FI.on and real() and mine() and reads() == nil, "never mind: everything as it was, the real people back")
             for _, sp in ipairs(RD.spokes) do if sp.unit == "party1" then ok(sp.deckTag.text.__text ~= "Gorrim", "no pretend name stays") end end
 
+            -- HIS FIRST LOOK AT IT (28 Dec 2026, four screenshots): what stood there and had no business there
+            do
+                local want, target = r.sw.shieldalarm, NS.FS.Target
+                NS.FS.Target = function() return "Water Shield", { 24398 } end
+                r.sw.shieldalarm = true
+                RD.Arm()
+                ok(RD.ShieldBandH() > 0, "(your shield alarm is on)")
+                say("setup")
+                ok(RD.ShieldBandH() == 0 and not (NS.SA.band and NS.SA.band:IsShown()), "names and health: no red WATER SHIELD over it")
+                local rip = EN.heads and EN.heads.rip
+                ok(rip and not EN.BarUp() and not (rip.rip and rip.rip.bar and rip.rip.bar:IsShown()) and not rip.edges[1]:IsShown(), "no old time bar lying over the question")
+                local tip = 0
+                local owner = GameTooltip.SetOwner
+                GameTooltip.SetOwner = function(...) tip = tip + 1 return owner(...) end
+                RD.topGrip:GetScript("OnEnter")(RD.topGrip)
+                ok(tip == 0, "the mouse on the strip: no tooltip over the question")
+                FI.Stop()
+                RD.topGrip:GetScript("OnEnter")(RD.topGrip)
+                ok(tip == 1, "without a question it says what it is")
+                GameTooltip.SetOwner = owner
+                ok(RD.ShieldBandH() > 0 and r.sw.shieldalarm == true, "never mind: your alarm is back")
+                r.sw.shieldalarm, NS.FS.Target = want, target
+                RD.Arm()
+                -- the kick's picture and the number under it
+                local sp = box("party1")
+                local x = sp.foot.pct.points[1][4]
+                ok(x >= RU.sizes.foot * RU.sizes.u, "the number stands beside the kick's picture", x)
+                r.sw.kicks = false RD.Arm()
+                ok(box("party1").foot.pct.points[1][4] < RU.sizes.foot * RU.sizes.u, "no kick button: at the left end again")
+                r.sw.kicks = MINE.kicks RD.Arm()
+                -- alone: no empty cells on your mana
+                local lie, units = r.sw.jmp, RD.Roster
+                r.sw.jmp, r.sw.mana = true, true
+                RD.Arm()
+                ok(EN.manaHost and EN.manaHost:IsShown(), "(in a party: the healers' mana)")
+                if EN.jmpHost then local e = 0 for _, t in ipairs(EN.jmpHost.edges) do if t:IsShown() then e = e + 1 end end ok(e == 0, "no green frame round the jumps", e) end
+                RD.Roster = function() return { "player" }, false, nil end
+                RD.Arm()
+                ok(not EN.manaHost:IsShown() and not (EN.jmpHost and EN.jmpHost:IsShown()), "alone: neither the jumps nor the others' mana")
+                RD.Roster = units
+                r.sw.jmp, r.sw.mana = lie, nil
+                RD.Arm()
+            end
+
             -- ONE AT A TIME
             say("setup") press("Show me more")
             ok(reads() == "Their mana, rage or energy under the health?" and FI.step == 1, "the first question", reads())
@@ -20359,6 +20403,13 @@ do
             ok(RD.Sw("kicks") and RD.Sw("cures") and ST.kicking and ST.litKicks and ST.litKicks[lit], "yes: a pretend cast lights your interrupt")
             local lights = 0 for _ in pairs(ST.litKicks or {}) do lights = lights + 1 end
             ok(lights == 1, "one of them", lights)
+            do
+                local cu = NS.FA.Cures
+                NS.FA.Cures = function() return { "Poison" } end
+                FI.Demo("kick")
+                ok(FI.pic and FI.pic:IsShown() and math.abs(FI.pic.tex.__w - RU.sizes.foot * RU.sizes.u) < 0.01, "the cure picture is as high as its row", FI.pic and FI.pic.tex.__w)
+                NS.FA.Cures = cu
+            end
             local after = {}
             _G.C_Timer = { After = function(s2, f) after[#after + 1] = { s2, f } end }
             -- A PULL IN THE MIDDLE
@@ -20396,6 +20447,26 @@ do
             ok(r.sw.pets == true and r.sw.bb == false and r.sw.learn == false, "what nobody asked about stays as you had it")
             if bars then ok(r.sw.tools and r.sw.cbtns and AS.Kept().cbtns == "yes", "the bars: on, and not asked about twice") end
             ok(not FI.Wants(), "and it never comes by itself")
+            -- THE RED FRAME ROUND HIS FULL BOX (28 Dec): the health edge, from the client's own curve, after the pretend party left
+            do
+                local kC, kH, kE, kCC = _G.C_CurveUtil, _G.UnitHealthPercent, r.sw.edges, _G.CreateColor
+                _G.CreateColor = function(a1, a2, a3, a4) return { GetRGBA = function() return a1, a2, a3, a4 end } end
+                local hp = 1
+                _G.C_CurveUtil = { CreateColorCurve = function() local p = {} return { SetType = function() end, AddPoint = function(_, x, c) p[#p + 1] = { x, c } end,
+                    at = function(_, v) local last = p[1][2] for _, q in ipairs(p) do if q[1] <= v then last = q[2] end end return last end } end }
+                _G.UnitHealthPercent = function(_, _, c) return type(c) == "table" and c.at and c:at(hp) or hp * 100 end
+                local kept = RD.outlineCurves
+                RD.outlineCurves, r.sw.edges = {}, true
+                local sp = box("player")
+                local function alpha() RD.PaintOutline(sp) return sp.deckPlate.edges[1].__vertex[4], sp.deckPlate.edges[1].__vertex end
+                ok(alpha() == 0, "full health: no edge", alpha())
+                hp = 0.3
+                local a2, v = alpha()
+                ok(a2 == 1 and v[1] == RD.COL.red[1] and v[2] == RD.COL.red[2], "nearly dead: red", a2)
+                hp = 1
+                ok(alpha() == 0, "healed: gone again", alpha())
+                _G.C_CurveUtil, _G.UnitHealthPercent, RD.outlineCurves, r.sw.edges, _G.CreateColor = kC, kH, kept, kE, kCC
+            end
 
             -- A FRESH INSTALL
             local d2 = {}

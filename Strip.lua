@@ -201,8 +201,9 @@ function RU.Strip()
     local pctW = math.ceil(font * 2.7)
     s.pct.on = room >= pctW
     if s.pct.on then room = room - pctW end
+    local alone = #(RD.units or {}) < 2                     -- nobody to jump to, nobody else's mana: no empty cells
     local j = EN.JmpHost(s.rail)
-    if j then
+    if j and alone then j:Hide() elseif j then
         local x0, x1 = cell(math.ceil(font * 4))
         if x0 then
             place(j, x0, x1)
@@ -214,7 +215,7 @@ function RU.Strip()
         end
     end
     local p = EN.ManaHost(s.rail)
-    if p then
+    if p and alone then p:Hide() elseif p then
         local x0, x1 = cell(math.floor(EN.GAUGE.mana * M.k + 0.5))
         if x0 then place(p, x0, x1) else p:Hide() end
     end
@@ -367,6 +368,10 @@ local function near(on)
     if RD.grip then RD.grip:SetAlpha(a) end
 end
 RU.Near = near
+--- The corner's strokes in the width bar's own grey (they came in the old scope's green).
+local function soft(a)
+    for _, t in ipairs(RD.grip and RD.grip.lines or {}) do t:SetVertexColor(RU.SOFT[1], RU.SOFT[2], RU.SOFT[3], a) end
+end
 
 function RU.WideBuild()
     if RU.wide then return RU.wide end
@@ -422,9 +427,10 @@ function RU.Handles()
         g:SetPoint("BOTTOMLEFT", RD.frame, "TOPLEFT", right * M.u, -foot * M.u)
         if not g.ruHook then
             g.ruHook = true
-            g:HookScript("OnEnter", function() if RU.On() then near(true) end end)
-            g:HookScript("OnLeave", function() if RU.On() then near(false) end end)
+            g:HookScript("OnEnter", function() if RU.On() then near(true) soft(1) end end)
+            g:HookScript("OnLeave", function() if RU.On() then near(false) soft(1) end end)
         end
+        soft(1)
         g:SetAlpha(0)
     end
     local bar = RD.topGrip

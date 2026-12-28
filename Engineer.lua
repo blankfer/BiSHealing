@@ -71,7 +71,13 @@ EN.HEAD_DECK_H = 22
 -- as the badge. Switched off, the synergy bar is back.
 EN.HEAD_LINE = { EN.HEAD_DECK[1], EN.HEAD_DECK[2], EN.HEAD_DECK[3], EN.HEAD_DECK[4], { key = "rip", x = 198, w = 40 } }
 --- Does the synergy bar stand on top (nobody sees the time on the boxes then)?
-function EN.BarUp() local RD = NS.RD return not (RD and RD.Sw and RD.Sw("timeline")) end
+--- On the new deck never (28 Dec 2026, his first look at the set-up: it came back over the question, because "only names and
+--- health" has the line switched off): the switch off = no time at all.
+function EN.BarUp()
+    local RD = NS.RD
+    if NS.RU and NS.RU.On() then return false end
+    return not (RD and RD.Sw and RD.Sw("timeline"))
+end
 --- The boxes and their height for the surface showing now: the deck's bigger ones, else the console's / radar's.
 function EN.Heads()
     local RD = NS.RD
@@ -2144,6 +2150,7 @@ function EN.JmpHost(rail)
     local RD = NS.RD
     if not h then
         h = CreateFrame("Frame", nil, rail)
+        h.edges = {}
         local dim = RD.DIM or { 0.22, 1.00, 0.53, 0.4 }
         for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
             local t = h:CreateTexture(nil, "BORDER")
@@ -2153,6 +2160,7 @@ function EN.JmpHost(rail)
             else
                 t:SetPoint("TOP" .. side, h, "TOP" .. side) t:SetPoint("BOTTOM" .. side, h, "BOTTOM" .. side) t:SetWidth(1)
             end
+            h.edges[#h.edges + 1] = t
         end
         local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
         h.word = h:CreateFontString(nil, "OVERLAY")

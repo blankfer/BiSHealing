@@ -264,6 +264,10 @@ function RU.Row(sp, M, c, kick, lvl)
         end
     end
     kick = kick and row and RD.Sw("kicks") and sp.bogey or nil
+    if row and sp.foot then                                -- the number beside the kick's picture, not under it
+        sp.foot.pct:ClearAllPoints()
+        sp.foot.pct:SetPoint("LEFT", sp.foot, "LEFT", ((kick and M.foot or 0) + 5) * M.u, 0)
+    end
     if sp.bogey and not kick then sp.bogey:Hide() end
     local rb = NS.DM and NS.DM.RowButton(sp, row and M.foot * M.u or nil, lvl) or nil
     if not row then return end
