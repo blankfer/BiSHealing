@@ -149,6 +149,22 @@ local function hideMark(sp)
 end
 
 --- One box: the mark, its light, the Rebirth button's face. Answers "lit" / "dim" / nil (no mark).
+--- Where the mark stands: the middle of the bar, or (the ruler's boxes) at its left, who is ressing behind it.
+function DM.Stand(m, e, at, key)
+    m.at = key or nil
+    m:ClearAllPoints()
+    m.who:ClearAllPoints()
+    if not at then
+        m:SetPoint("CENTER", e.bar, "CENTER", 0, 0)
+        m.who:SetFont(DM.FONT, 10, "OUTLINE")
+        m.who:SetPoint("BOTTOMRIGHT", e.bar, "BOTTOMRIGHT", -2, 2)
+        return
+    end
+    NS.RU.Fill(e.bg, NS.RU.DEAD)
+    m:SetPoint("LEFT", e.bar, "LEFT", at.x, at.y)
+    m.who:SetFont(NS.RU.FONT, at.least, "")
+    m.who:SetPoint("LEFT", m, "RIGHT", 4 * at.m.u, 0)
+end
 function DM.Paint(sp)
     local e = sp and sp.en
     if not e then return nil end
@@ -188,7 +204,10 @@ function DM.Paint(sp)
     local h = e.bar.GetHeight and e.bar:GetHeight()
     if type(h) ~= "number" or h <= 0 then h = DM.ICON_MAX + 4 end
     local s = math.max(DM.ICON_MIN, math.min(DM.ICON_MAX, h - 4))
+    local at = sp.ru and NS.RU.At(sp) or nil
+    if at then s = at.pic end
     if m.size ~= s then m:SetSize(s, s) m.size = s end
+    if m.at ~= (at and sp.ru) then DM.Stand(m, e, at, at and sp.ru) end
     local t = icon(spell)
     if t ~= m.tex then m.icon:SetTexture(t) m.tex = t end
     if m.icon.SetDesaturated then m.icon:SetDesaturated(not lit) end
@@ -204,6 +223,7 @@ function DM.Paint(sp)
     end
     m:Show()
     -- the DEAD word steps aside for the icon (the word comes back when the mark goes: its cache is cleared)
+    if sp.ru and not hidden then NS.RU.Fill(e.bg, NS.RU.DEAD) end
     if e.status and e.status.word == "DEAD" then e.status:Hide() e.status.word = nil end
     if e.res then e.res:Hide() end                                       -- (this mark says who is ressing)
     -- the Rebirth button's face, the same way

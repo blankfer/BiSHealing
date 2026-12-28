@@ -27,6 +27,8 @@ RU.GROUND = { 0.071, 0.094, 0.106 }                -- art (the dark under every 
 RU.LOST = { 0.165, 0.082, 0.090 }                  -- art (health that is gone)
 RU.DEAD = { 0.137, 0.157, 0.169 }                  -- art
 RU.FOOT = { 0.086, 0.106, 0.169 }                  -- art (the bar where the power is gone)
+RU.POWER = { [0] = { 0.200, 0.271, 0.604 }, [1] = { 0.490, 0.133, 0.133 }, [3] = { 0.478, 0.416, 0.110 } }   -- art (mana, rage, energy at rest)
+RU.TIDE = { 0.055, 0.365, 0.420 }                                                                                  -- art (Mana Tide's row)
 RU.INK, RU.SOFT, RU.GONE = { 1, 1, 1 }, { 0.66, 0.71, 0.73 }, { 0.84, 0.87, 0.88 }    -- art
 RU.FONT = "Fonts\\ARIALN.TTF"
 RU.LEAST = 11                                      -- screen pixels: letters under this cannot be read
@@ -295,6 +297,7 @@ function RU.Lay(sp, M, r, ox, oy, kick, group, pet)
         sp.en.box:ClearAllPoints()
         sp.en.box:SetAllPoints(sp.heal)
         sp.en.inset = 0
+        if sp.en.bg then RU.Fill(sp.en.bg, RU.LOST) end
     end
     RD.MakeCastStrip(sp)
     local u = M.u
@@ -323,6 +326,7 @@ function RU.Drop(sp)
         b:SetPoint("TOPLEFT", sp.heal, "TOPLEFT", 1, -1)
         b:SetPoint("BOTTOMRIGHT", sp.heal, "BOTTOMRIGHT", -1, 1)
         sp.en.inset = nil
+        if sp.en.bg then sp.en.bg:SetColorTexture(NS.EN.BG[1], NS.EN.BG[2], NS.EN.BG[3], NS.EN.BG[4]) end
     end
     return true
 end
@@ -342,12 +346,78 @@ function RU.Word(sp)
     local top = c.w >= 7 * M.name and M.name or RU.LEAST
     return math.max(RU.LEAST, math.min(top, room)) * M.u, RU.LEAST * M.u
 end
+--- WHERE A WORD STANDS on a health (the cue, DEAD, OFFLINE, the res picture): at its left, under the name, after the small
+--- icons' places. In units: x from the health's left, y from its middle, how wide it may be, the letters' size and least.
+function RU.At(sp)
+    local c, M = sp.ru, RU.sizes
+    if not (c and M) then return nil end
+    local s, n = RU.Small(sp), 0
+    if not c.tight and NS.DH and NS.DH.Places then n = NS.DH.Places(sp) end
+    local x = 4 + n * (s + 1) + (n > 0 and 2 or 0)
+    local size, least = RU.Word(sp)
+    local clear = math.floor(c.w * RU.CLEAR)
+    return { x = x * M.u, y = RU.Mid(sp), room = math.max(0, clear - x - 4) * M.u, size = size, least = least, m = M,
+             pic = math.min(M.icon, math.max(10, (c.tight and c.high or c.under) - 4)) * M.u }
+end
+--- The word in the biggest letters that fit there. Size, does it fit.
+function RU.FitWord(fs, at)
+    local u = at.m.u
+    for s = at.size, at.least - 0.001, -u do
+        fs:SetFont(RU.FONT, s, "")
+        local ok, w = pcall(fs.GetStringWidth, fs)
+        if not (ok and type(w) == "number") or (NS.Secret and NS.Secret(w)) or w <= at.room then return s, true end
+    end
+    return at.least, false
+end
+--- Its solid dark ground, made once a word: never letters on a colour, never an outline.
+function RU.Ground(host, fs, M)
+    if not fs.ruBack then
+        fs.ruBack = host:CreateTexture(nil, "BACKGROUND")
+        RU.Fill(fs.ruBack, RU.GROUND)
+    end
+    fs.ruBack:ClearAllPoints()
+    fs.ruBack:SetPoint("TOPLEFT", fs, "TOPLEFT", -4 * M.u, M.u)
+    fs.ruBack:SetPoint("BOTTOMRIGHT", fs, "BOTTOMRIGHT", 4 * M.u, -M.u)
+    return fs.ruBack
+end
 --- The small icons bottom left: how big (screen pixels, their dark square included), 0 = no room.
 function RU.Small(sp)
     local c, M = sp.ru, RU.sizes
     if not (c and M) then return 0 end
     local s = math.min(M.icon, c.under - 2)
     return s >= 12 and s or 0
+end
+
+--- MANA TIDE / GROUNDING and its seconds: a note, so it says it on the notification row (its own solid colour), under a
+--- cast, the kick and the cures. No row (the old views, a folded box): its old line under the name.
+function RU.TideOn(sp, t)
+    local RD, M = NS.RD, RU.sizes
+    local row = sp.ru and sp.ru.row and sp.foot
+    if t.ruRow == (row and sp.ru or nil) then return row ~= nil end
+    t.ruRow = row and sp.ru or nil
+    t:ClearAllPoints()
+    t.text:ClearAllPoints()
+    if not t.back then
+        t.back = t:CreateTexture(nil, "BACKGROUND")
+        t.back:SetAllPoints(t)
+        RU.Fill(t.back, RU.TIDE)
+    end
+    t.back:SetShown(row and true or false)
+    if row then
+        t:SetAllPoints(row)
+        if t.SetFrameLevel and row.GetFrameLevel then t:SetFrameLevel(row:GetFrameLevel() + 2) end
+        RU.Letters(t.text, M, math.min(M.name, M.foot - 2))
+        t.text:SetPoint("LEFT", t, "LEFT", RU.PAD / 2 * M.u, 0)
+        t.text:SetTextColor(RU.INK[1], RU.INK[2], RU.INK[3], 1)
+        return true
+    end
+    local c = RD.TIDE_COL
+    t:SetPoint("TOPLEFT", sp.deckPlate, "TOPLEFT", RD.DECK_TAG.x, RD.DECK_TAG.y - RD.DECK_TAG.size - 3)
+    t:SetSize(80, 11)
+    t.text:SetFont(RD.DECK_TAG.font, 8, "OUTLINE")
+    t.text:SetPoint("LEFT", t, "LEFT", 0, 0)
+    t.text:SetTextColor(c[1], c[2], c[3], c[4])
+    return false
 end
 
 -- ------------------------------------------------------------------ the window

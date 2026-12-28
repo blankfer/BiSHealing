@@ -57,7 +57,13 @@ local function under(o) local p = o while p do if p == RD.frame then return true
 local function alphaOf(o) local a, p = 1, o while p do a = a * num(p.__alpha, 1) if p.__ignoreParentAlpha then break end p = p.__parent end return a end
 local function strata(o) local p = o while p do if p.__strata then return STR[p.__strata] or 3 end p = p.__parent end return 3 end
 local function clipOf(o) local p, c = o, nil while p do if p.__clips then local l, t, r, b = rect(p) if l then c = c and { math.max(c[1], l), math.max(c[2], t), math.min(c[3], r), math.min(c[4], b) } or { l, t, r, b } end end p = p.__parent end return c end
-local ICON = {}
+local ICON = setmetatable({}, { __index = function(_, tex)
+    if not tex:find("^pic:") then return nil end
+    local h = 0
+    for i = 1, #tex do h = (h * 31 + tex:byte(i)) % 360 end
+    return ("linear-gradient(135deg,hsl(%d 70%% 62%%),hsl(%d 55%% 34%%) 60%%,hsl(%d 80%% 55%%))"):format(h, (h + 40) % 360, (h + 90) % 360)
+end })
+local COOL = {}                                    -- a cooldown frame -> the seconds the game would write on it
 function SHOOT(name, zoom, note)
     rects = {}
     local out, x0, y0, x1, y1 = {}, 0, 0, 0, 0
@@ -82,6 +88,14 @@ function SHOOT(name, zoom, note)
                         if share > 0 then put(fr, fr, "BORDER", 0, "<i style='background:" .. css(fr.__color, a) .. "'></i>", l2, T, r2, B) end
                     end
                 end
+                if COOL[fr] then
+                    local L, T, R, B = rect(fr)
+                    if L then
+                        put(fr, fr, "ARTWORK", 0, "<i style='background:rgba(18,24,27,.6)'></i>", L, T, R, B)
+                        put(fr, fr, "OVERLAY", 0, ("<b style='font:%.1fpx/%.1fpx Arial Narrow,Arial;color:#ffd27a;text-align:center'>%s</b>"):format(
+                            NSX.RU.sizes.name, B - T, COOL[fr]), L, T, R, B)
+                    end
+                end
                 for _, g in ipairs(fr.__regions or {}) do
                     if g ~= fr.__fill and g.__shown ~= false and g.__layer ~= "HIGHLIGHT" and not g.__isMask and (g.__color or type(g.__texture) == "string" or type(g.__texture) == "number" or g.__atlas) then
                         local L, T, R, B = rect(g)
@@ -90,7 +104,7 @@ function SHOOT(name, zoom, note)
                             local tex, h = tostring(g.__texture or ""), nil
                             if g.__color then h = "<i style='background:" .. css(g.__color, ga) .. "'></i>"
                             elseif tex:lower():find("white") then h = "<i style='background:" .. css(g.__vertex, ga) .. "'></i>"
-                            else h = ("<i title='%s' style='opacity:%.2f;background:%s;filter:%s;box-shadow:inset 0 0 0 1px #0008'></i>"):format(tex:gsub("'", ""), ga, ICON[tex] or "linear-gradient(135deg,#7b93c8,#5b4a86 55%,#c08a4a)", g.__desat and "grayscale(1)" or "none") end
+                            else h = ("<i title='%s' style='opacity:%.2f;background:%s;filter:%s;box-shadow:inset 0 0 0 1px #0008'></i>"):format(tex:gsub("'", ""), ga, ICON[tex] or "linear-gradient(135deg,#7b93c8,#5b4a86 55%,#c08a4a)", (g.__desat and "grayscale(1) " or "") .. ("brightness(%.2f)"):format(g.__vertex and num(g.__vertex[1], 1) or 1)) end
                             put(g, fr, g.__layer, num(g.__sublevel, 0), h, L, T, R, B)
                         end
                     end
@@ -163,6 +177,72 @@ local SC = {}
 SC[#SC + 1] = { "party", function() party() RD.Arm() end, 3 }
 SC[#SC + 1] = { "raid20", function() raid(20) RD.Arm() end, 2 }
 SC[#SC + 1] = { "raid40", function() raid(40) RD.Arm() end, 2 }
+-- the mini action bars: a shaman who knows everything
+local function shaman()
+    party()
+    _G.C_Spell.GetSpellTexture = function(s) return "pic:" .. tostring(s) end
+    C_Item.GetItemIconByID = function(id) return "pic:item" .. id end
+    GetInventoryItemTexture = function(_, s) return "pic:trinket" .. s end
+    local ITEM = { [6149] = { "Restore Mana", 2023, 31 }, [1205] = { "Drink", 1135, 15 }, [9] = { "Food", 9, 1 } }
+    C_Container = { GetContainerNumSlots = function(b) return b == 0 and 3 or 0 end, GetContainerItemID = function(b, s) return b == 0 and ({ 6149, 1205, 9 })[s] or nil end,
+                    GetItemCooldown = function() return 0, 0, 1 end }
+    C_Item.GetItemSpell = function(id) local i = ITEM[id] if i then return i[1], i[2] end return "Use", 1 end
+    C_Item.GetItemInfo = function(id) local i = ITEM[id] if i then return "item" .. id, "link", 1, 1, i[3] end end
+    C_Spell.GetSpellDescription = function(s) return ({ [2023] = "Restores 700 to 900 mana.", [1135] = "Restores 835 mana over 24 sec.", [9] = "you will become well fed",
+        ["Mana Tide Totem"] = "restores 170 mana every 3 seconds for 12 sec" })[s] end
+    STATE.learnTotems(true)
+    for i, n in ipairs({ "Mana Tide Totem", "Grounding Totem", "Call of the Elements", "Totemic Call", "Totemic Recall", "Water Shield", "Ancestral Spirit" }) do BOOK[60 + i] = { name = n, rank = "" } end
+    NSX.FM.BookChanged()
+    STATE.powerMax = 5000
+    NSX.DB().radar.totemSlots = { "Searing Totem", "Strength of Earth Totem", "Mana Spring Totem", "Windfury Totem" }
+    for _, k in ipairs({ "tools", "totems", "timers" }) do RD.SetSw(k, true) end
+    RD.SetSw("bb", false)
+end
+SC[#SC + 1] = { "bars", function() shaman() RD.Arm() end, 3 }
+SC[#SC + 1] = { "barsfight", function()
+    shaman()
+    RD.Arm()
+    RD.inFight, STATE.inCombat = true, true
+    NSX.RU.BarFight(true)
+    RD.PaintQuiet()
+    RD.slotUp = { true, false, true, true }
+    RD.totemsUntil = GetTime() + 200
+    for k, t in ipairs(RD.timers) do
+        t.icon:SetTexture(k ~= 3 and "pic:" .. tostring(t.totem) or nil)
+        t.icon:SetShown(k ~= 3)
+    end
+    NSX.RU.PaintTotems()
+    for k, t in ipairs(RD.timers) do if t.line then t.line:SetMinMaxValues(0, 1) t.line:SetValue(({ .7, .45, 0, .9 })[k]) t.line:SetShown(k ~= 3) end end
+    COOL[RD.tide.cd], COOL[RD.trink2.cd] = "2m", "41"
+    if RD.tcall.cd then COOL[RD.tcall.cd] = "12" end
+end, 3 }
+SC[#SC + 1] = { "narrow", function() STATE.inCombat, RD.inFight = false, false COOL = {} shaman() RD.SetDeckWidth(230) RD.Arm() end, 3 }
+-- everything a box may say at once: dead, away, a cue, Mana Tide's seconds, MVP, notes, a line
+local function busy()
+    RD.Arm()
+    local by = {}
+    for _, sp in ipairs(RD.spokes) do if sp.unit and sp.deckPlate and sp.deckPlate:IsShown() then by[#by + 1] = sp end end
+    local function say(sp, w, r) if sp then sp.pretend = { w, r } EN.PaintStatus(sp) end end
+    local SG = NSX.SG
+    local i = 0
+    local jobs = {
+        function(sp) RD.CueMark(sp).text = "Chain Heal" RD.CueShow(sp, true) end,
+        function(sp) say(sp, "DEAD") end,
+        function(sp) say(sp, "DEAD", true) end,
+        function(sp) RD.TideTag(sp, 9) end,
+        function(sp) say(sp, "OFFLINE") end,
+        function(sp) sp.pretend = nil NSX.MV.Tag(sp, "healer") end,
+        function(sp) pcall(SG.Sample, sp, "cure") end,
+        function(sp) pcall(SG.Sample, sp, "nocure") end,
+        function(sp) pcall(SG.Sample, sp, "noheal") end,
+        function(sp) say(sp, "AFK") end,
+    }
+    for _, sp in ipairs(by) do
+        if sp.unit ~= "target" and sp.unit ~= "targettarget" then i = i + 1 if jobs[i] then jobs[i](sp) end end
+    end
+end
+SC[#SC + 1] = { "busy", function() party() RD.SetSw("bb", false) busy() end, 3 }
+SC[#SC + 1] = { "busyraid", function() raid(20) RD.SetSw("bb", false) RD.SetSw("gtag", true) busy() end, 3 }
 local want = {}
 for i = 2, select("#", ...) do want[select(i, ...)] = true end
 for _, s in ipairs(SC) do

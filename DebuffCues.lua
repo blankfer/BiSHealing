@@ -139,6 +139,17 @@ function DC.PlaceRow(sp, row)
     if not (row and row.ClearAllPoints) then return nil end
     row:ClearAllPoints()
     local RD, t = NS.RD, sp.deckTag
+    if sp.ru and t and t.hold then                       -- the ruler's: right after the name's tag, never past the clear part
+        local M = NS.RU.sizes
+        local wide = 0
+        if t.text:IsShown() then
+            local okS, sw = pcall(t.text.GetStringWidth, t.text)
+            wide = math.min(okS and type(sw) == "number" and not secret(sw) and sw or 0, t.ru.room) + 4 * M.u
+        end
+        local most = math.floor(sp.ru.w * NS.RU.CLEAR) * M.u - (M.tag - 2) * M.u
+        row:SetPoint("TOPLEFT", sp.en and sp.en.bar or sp.heal, "TOPLEFT", math.min((t.nameX or 0) + wide + 2 * M.u, most), -M.u)
+        return "name"
+    end
     local tag = (RD and RD.DECK_TAG) or { x = 4, y = -3 }
     if t and t.text and (not t.text.IsShown or t.text:IsShown()) then
         local okS, sw = pcall(t.text.GetStringWidth, t.text)
@@ -218,6 +229,7 @@ end
 
 --- THE ICONS' SIZE: in the name header (Arn's pick, 24 Nov - sketch A) they fit the strip; without it the deck's own size.
 function DC.Px(sp)
+    if sp.ru then return (NS.RU.sizes.tag - 2) * NS.RU.sizes.u, false end
     local EN = NS.EN
     if EN and EN.HeadOn and EN.HeadOn(sp) then return (EN.HeadH and EN.HeadH() or EN.HEAD_H) - 2, true end
     local px, RD = 14, NS.RD

@@ -2602,6 +2602,7 @@ function RD.Attn(b)
     f.edges = edge(f, RD.ATTN_RED, 2)
     f:Hide()
     b.attn = f
+    if b.ruKind then NS.RU.AttnFit(b) end
     return f
 end
 --- A plain colour ("red", "amber") or nil (no outline).
@@ -2659,7 +2660,11 @@ function RD.LitAlpha(b, lit)
     return 0
 end
 --- A waiting icon's brightness: dim while smart lit (the switch on, the default), full while always lit.
-function RD.Faded() return RD.Sw("smartlit") and RD.ICON_FADED or 1 end
+--- In the mini action bars nothing: the dark picture under it is always there (Bars.lua).
+function RD.Faded()
+    if not RD.Sw("smartlit") then return 1 end
+    return NS.RU and NS.RU.On() and 0 or RD.ICON_FADED
+end
 
 -- THE TOTEMS' LINE under the tools (11 Nov): only the ones you know (RD.ArmTotems), centred; answers the height it took
 local function totemRow(W, y)
@@ -3626,9 +3631,14 @@ function RD.DeckLayout(T, order)
     end
     -- the deck of buttons under the crew: the tools (wrapped to fit), then the totems and their timers (stacked to fit)
     local y = y0 + place.h + (RU and RU.UNDER or C.gap)
-    if SW("tools") then y = y + RD.DeckTools(W, y) else RD.HideTools() end
-    y = y + RD.DeckTotemRow(W, y)
-    if RD.DeckClassRow then y = y + RD.DeckClassRow(W, y) end   -- the healers' class row (ClassRow.lua), under the totems
+    if RU and RU.Bars then                                       -- the mini action bars (Bars.lua), from the boxes' left edge
+        y = y + RU.Bars(M, ox, oy + math.floor(place.h * M.k + 0.5) + math.floor(RU.UNDER * M.k + 0.5), math.floor(place.w * M.k + 0.5)) * M.u + C.gap
+    else
+        if NS.RU and NS.RU.BarsOff then NS.RU.BarsOff() end
+        if SW("tools") then y = y + RD.DeckTools(W, y) else RD.HideTools() end
+        y = y + RD.DeckTotemRow(W, y)
+        if RD.DeckClassRow then y = y + RD.DeckClassRow(W, y) end   -- the healers' class row (ClassRow.lua), under the totems
+    end
     local H = y - C.gap + C.pad
     f:SetSize(W, H)
     if NS.RU then NS.RU.Window(RU ~= nil, W, y0, place.h, H) end
@@ -3843,6 +3853,7 @@ function RD.PaintTimer(t)
 end
 function RD.PaintTimers()
     for _, t in ipairs(RD.timers or {}) do RD.PaintTimer(t) end
+    if NS.RU and NS.RU.PaintTotems then NS.RU.PaintTotems() end
 end
 
 --[[ THE TOTEM POP-OUT (26 Nov 2026, Arn, on the four totem boxes: "can we make these totem button do the pop out when i shift
@@ -5392,7 +5403,7 @@ function RD.PaintKnobs()
     for _, b in ipairs(RD.knobbed or {}) do
         local k = b.knob
         if k then
-            if b.macro then
+            if b.macro and not b.ruKind then
                 local c = RD.KnobOff(b.kind) and RD.KNOB_OFF or on
                 k.dot:SetVertexColor(c[1], c[2], c[3], c[4])
                 k:Show()
@@ -6196,7 +6207,7 @@ local function armShield()
             if button.SetMouseClickEnabled then pcall(button.SetMouseClickEnabled, button, false) end
             if button.SetMouseMotionEnabled then pcall(button.SetMouseMotionEnabled, button, false) end
             if button.EnableMouse then pcall(button.EnableMouse, button, false) end
-        end, RD.SYS_PX, "CENTER", b, 0, 0),
+        end, RD.SYS_PX + (NS.RU and NS.RU.On() and 2 or 0), "CENTER", b, 0, 0),
     })
     -- switched on and asked to look now, as the reminder's badge is: a shield already on you is not news to a container
     -- that only listens for changes. No slot placed: the red would never be covered - so no pip at all.
@@ -6295,6 +6306,7 @@ function RD.RealIcon(b, tex)
     for _, l in ipairs(b.ring or {}) do if tex then l:Hide() elseif b.ringIcon then l:Show() end end
     if b.icon and tex then b.icon:Hide() elseif b.icon and b.ringIcon then b.icon:Show() end
     b.iconTex = tex
+    if b.ruKind == "tool" then NS.RU.Rest(b) end                  -- the mini action bars: the dark picture under it follows
     return tex ~= nil
 end
 function RD.ItemIcon(b, id)
@@ -6593,6 +6605,7 @@ function RD.TideTag(sp, secs, word)
     RD.TideTagWidth(sp)
     local lvl = sp.heal and sp.heal.GetFrameLevel and sp.heal:GetFrameLevel()
     if type(lvl) == "number" then t:SetFrameLevel(lvl + 7) end      -- over the bar and the name line
+    NS.RU.TideOn(sp, t)
     t.word = word or "MANA TIDE"
     t.untilAt, t.shown, t.acc = GetTime() + secs, math.ceil(secs), 0
     t.text:SetText(t.word .. " " .. math.ceil(secs))
@@ -6882,6 +6895,17 @@ function RD.CueSpot(sp)
     q.icon:ClearAllPoints()
     if t then t.text:SetAlpha(1) end
     q.spot = nil
+    local at = sp.ru and NS.RU.At(sp) or nil
+    if at then                                                    -- the ruler's boxes: at the left, on its own solid ground
+        local on = (sp.en and sp.en.bar) or bar
+        q.at, q.room, q.spot = at, at.room, "ruler"
+        q.word:SetPoint("LEFT", on, "LEFT", at.x, at.y)
+        q.icon:SetPoint("LEFT", on, "LEFT", at.x, at.y)
+        q.icon:SetSize(at.pic, at.pic)
+        q.edge:SetSize(at.pic + 2 * at.m.u, at.pic + 2 * at.m.u)
+        return
+    end
+    q.at = nil
     if t and t:IsShown() then
         local h = bar.GetHeight and bar:GetHeight()
         local below = -(RD.DECK_TAG.y - RD.DECK_TAG.size - 3) + 11 + 2    -- the tag line's foot, down from the box's top
@@ -6918,13 +6942,19 @@ function RD.CueShow(sp, on)
         local W = RD.CUE_WORD
         local size = RD.WordSize(q.bar, W.size, W.padY)
         local room = q.room or (sp.deckW and sp.deckW - 2 * W.padX - 2)
+        if q.at then size = q.at.size end
         if q.size ~= size or q.forW ~= room or q.forText ~= q.text then
             q.size, q.forW, q.forText = size, room, q.text
             local fits
             local short = RD.CUE_SHORT[q.text or ""]
             q.word:SetText(q.text or "")
-            size, fits = RD.FitLetters(q.word, W.font, size, short and 7 or 6, room)
-            if short and not fits then                                   -- (a raid box: "Chain", never two lines or dots)
+            if q.at then
+                size, fits = NS.RU.FitWord(q.word, q.at)
+                if short and not fits then q.word:SetText(short) size, fits = NS.RU.FitWord(q.word, q.at) end
+            else
+                size, fits = RD.FitLetters(q.word, W.font, size, short and 7 or 6, room)
+            end
+            if short and not fits and not q.at then                      -- (a raid box: "Chain", never two lines or dots)
                 q.word:SetText(short)
                 size, fits = RD.FitLetters(q.word, W.font, q.size, 6, room)
             end
@@ -6937,8 +6967,11 @@ function RD.CueShow(sp, on)
             q.word:SetText(q.base or "")
             local pad = (size < W.size) and 0 or W.padY                 -- (a thin bar: the box hugs the word)
             q.back:ClearAllPoints()
-            q.back:SetPoint("TOPLEFT", q.word, "TOPLEFT", -W.padX, pad)
-            q.back:SetPoint("BOTTOMRIGHT", q.word, "BOTTOMRIGHT", W.padX, -pad)
+            local side = q.at and 4 * q.at.m.u or W.padX             -- (the ruler's: flush with the health's left edge)
+            q.back:SetPoint("TOPLEFT", q.word, "TOPLEFT", -side, pad)
+            q.back:SetPoint("BOTTOMRIGHT", q.word, "BOTTOMRIGHT", side, -pad)
+            local g = q.at and NS.RU.GROUND or W.back
+            q.back:SetColorTexture(g[1], g[2], g[3], q.at and 1 or W.back[4])
         end
         if q.tooWide and q.tex then icon = true else q.word:Show() q.back:Show() end    -- a box too small for the word: its icon
     end
@@ -7744,6 +7777,11 @@ function RD.SizeChip(b)
         if ok and type(w) == "number" and w == w then ww = math.max(ww, math.ceil(w) + 2) end
     end
     if b.num then b.num:SetSize(ww, RD.SYS_PX) RD.CenterNum(b) end
+    if NS.RU and NS.RU.On() then                             -- the mini action bars: a square like the others, no word beside it
+        b.chipW = nil
+        if b.SetHitRectInsets and not combat() then pcall(b.SetHitRectInsets, b, 0, 0, 0, 0) end
+        return RD.SYS_PX
+    end
     b.chipW = RD.SYS_PX + 3 + ww
     if b.pink then
         b.pink:ClearAllPoints()
@@ -7914,8 +7952,8 @@ function RD.ArmTools()
     RD.ItemIcon(RD.potion, potion)                   -- the potion and the drink you would use, their own icons
     RD.ItemIcon(RD.fuel, drink)
     RD.SpellIcon(RD.tide, tide and RD.TIDE or nil)   -- Mana Tide and Mana Spring, their spells' own icons
-    RD.SpellIcon(RD.reserve, spring and RD.SPRING or nil)
     local spring = FM and FM.Ranks and #FM.Ranks(RD.SPRING) > 0
+    RD.SpellIcon(RD.reserve, spring and RD.SPRING or nil)          -- (asked before it was known until 27 Dec: never its own icon)
     armTool(RD.reserve, spring and ("/cast " .. RD.SPRING) or nil, spring and describe(RD.SPRING), "MANA SPRING",
             RD.SPRING .. " - the last resort: lights only when Mana Tide and your potion are spent (or not here)")
     -- the potion's use-spell, so our own clock knows it when you drink one in a fight
@@ -7930,6 +7968,7 @@ function RD.ArmTools()
     RD.ArmTrinkets()
     RD.SeedCooldowns()
     RD.PaintKnobs()
+    if NS.RU and NS.RU.BarsCheck then NS.RU.BarsCheck() end
     return true
 end
 
@@ -8295,6 +8334,7 @@ function RD.PaintResWord()
         end
     end
     if b.word.__res ~= word then b.word:SetText(word) b.word.__res = word end
+    if b.wordBack then b.wordBack:SetShown(word ~= "") end
     return word ~= "" and word or nil
 end
 
@@ -9557,6 +9597,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
     end
     if event == "PLAYER_TOTEM_UPDATE" and (RD.inFight or combat()) then
         if RD.TotemSlotChanged(a1) and RD.Active() then RD.PaintTotems() end   -- a fight: the slot number only
+        if NS.RU and NS.RU.PaintTotems then NS.RU.PaintTotems() end            -- (which one ran out: its red edge)
         RD.PaintChaff()                                          -- Grounding: still standing, or gone
         return
     end

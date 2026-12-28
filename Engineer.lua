@@ -262,6 +262,7 @@ function EN.Box(sp)
     local bg = box:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(box)
     bg:SetColorTexture(EN.BG[1], EN.BG[2], EN.BG[3], EN.BG[4])
+    e.bg = bg
     local bar = CreateFrame("StatusBar", nil, box)
     bar:SetAllPoints(box)
     bar:SetStatusBarTexture(EN.TEX)
@@ -581,12 +582,12 @@ function EN.FootDress(sp, ptype, cls)
     b:SetMinMaxValues(0, 100)
     if not ptype then b:SetValue(0) return false end
     if b.lit then b:SetStatusBarColor(EN.FOOT_LIT[1], EN.FOOT_LIT[2], EN.FOOT_LIT[3], 1) return true end
-    local c = EN.PowerColor(ptype, cls)
-    if b.solid then                                                  -- the ruler's: the same colour, dimmed on its own dark, solid
-        local a, d = c[4] or 1, NS.RU.FOOT
-        b:SetStatusBarColor(c[1] * a + d[1] * (1 - a), c[2] * a + d[2] * (1 - a), c[3] * a + d[3] * (1 - a), 1)
+    if b.solid then                                                  -- the ruler's: quiet and solid, one colour a power
+        local q = NS.RU.POWER[ptype] or NS.RU.POWER[0]
+        b:SetStatusBarColor(q[1], q[2], q[3], 1)
         return true
     end
+    local c = EN.PowerColor(ptype, cls)
     b:SetStatusBarColor(c[1], c[2], c[3], EN.FOOT_A[ptype] or EN.FOOT_A[0])
     return true
 end
@@ -1536,6 +1537,7 @@ function EN.ManaHost(rail)
             else
                 t:SetPoint("TOP" .. side, h, "TOP" .. side) t:SetPoint("BOTTOM" .. side, h, "BOTTOM" .. side) t:SetWidth(1)
             end
+            h.edges[#h.edges + 1] = t
         end
         EN.manaHost = h
     end
@@ -1807,9 +1809,11 @@ EN.RES_ATLAS, EN.RES_TEX = "RaidFrame-Icon-Rez", "Interface\\RaidFrame\\Raid-Ico
 function EN.PaintRes(sp, on, bw, bh)
     local e = sp.en
     local r, fs = e.res, e.status
+    local at = sp.ru and NS.RU.At(sp) or nil
     if not on then
         if r and r:IsShown() then
             r:Hide()
+            if at then fs:ClearAllPoints() fs:SetPoint("LEFT", e.bar, "LEFT", at.x, at.y) fs:Show() return false end
             fs:ClearAllPoints()
             fs:SetPoint("CENTER", e.bar, "CENTER", 0, 0)
             fs:Show()
@@ -1824,6 +1828,16 @@ function EN.PaintRes(sp, on, bw, bh)
     end
     if r:IsShown() and r.forW == bw and r.forH == bh then return true end
     r.forW, r.forH = bw, bh
+    if at then                                             -- the ruler's: the picture, then the word, both at the left
+        r:SetSize(at.pic, at.pic)
+        r:ClearAllPoints()
+        r:SetPoint("LEFT", e.bar, "LEFT", at.x, at.y)
+        fs:ClearAllPoints()
+        fs:SetPoint("LEFT", r, "RIGHT", 4 * at.m.u, 0)
+        fs:SetShown(at.pic + 4 * at.m.u + fs:GetStringWidth() <= at.room + 4 * at.m.u)
+        r:Show()
+        return true
+    end
     local h = type(bh) == "number" and bh > 0 and bh or 20
     local px = math.floor(math.max(10, math.min(24, h - 2)))
     r:SetSize(px, px)
@@ -1871,6 +1885,31 @@ function EN.PaintStatus(sp)
     -- THE WORD FITS ITS BAR (27 Dec 2026, the first raid picture: "FFLIN", cut at both ends): as tall as the health bar
     -- allows, then as wide as the box, measured again when either changes
     local bw, bh = sp.deckW or e.box:GetWidth(), e.bar:GetHeight()
+    if sp.ru then
+        if fs.word ~= word or fs.ruSet ~= sp.ru then
+            local RU = NS.RU
+            local at = RU.At(sp)
+            fs.word, fs.ruSet, fs.forW = word, sp.ru, nil
+            -- the health of the dead is grey all over: seen from the corner of an eye
+            local gone = word == "DEAD" or word == "OFFLINE"
+            RU.Fill(e.bg, gone and RU.DEAD or RU.LOST)
+            fs:SetText(word or "")
+            if word then
+                local _, fits = RU.FitWord(fs, at)
+                if not fits and word == "OFFLINE" then fs:SetText("OFF") RU.FitWord(fs, at) end
+                local c = gone and RU.GONE or RU.INK
+                fs:SetTextColor(c[1], c[2], c[3], 1)
+            end
+            fs:ClearAllPoints()
+            fs:SetPoint("LEFT", e.bar, "LEFT", at.x, at.y)
+            RU.Ground(e.statusTop, fs, at.m):SetShown(word ~= nil)
+            fs:SetShown(word ~= nil)
+            if e.res then e.res:Hide() end
+        end
+        if res or e.res then EN.PaintRes(sp, res and word == "DEAD", bw, bh) end
+        return word
+    end
+    if fs.ruBack then fs.ruBack:Hide() end
     if fs.word ~= word or (word and (fs.forW ~= bw or fs.forH ~= bh)) then
         fs.word, fs.forW, fs.forH = word, bw, bh
         fs:SetText(word or "")

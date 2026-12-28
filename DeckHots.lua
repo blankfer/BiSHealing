@@ -58,7 +58,23 @@ function DH.Sig()
 end
 
 --- The icons' size and whether they sit in the header: the header's own (its height less 2), else the debuff row's size.
+--- THE RULER'S BOXES: small icons bottom left of the health, each on its own dark square, a fixed place a family - so the
+--- cue's word beside them never moves. A Riptide or a Vigil whose time runs as the line under the health needs no icon.
+DH.LINED = { Riptide = true, Vigil = true }
+function DH.Own(sp, fams)
+    if not (sp.ru and NS.RD and NS.RD.Sw and NS.RD.Sw("timeline")) then return fams end
+    local out = {}
+    for _, f in ipairs(fams) do if not DH.LINED[f.key] then out[#out + 1] = f end end
+    return out
+end
+function DH.Places(sp)
+    local s = NS.RU and NS.RU.Small(sp) or 0
+    if s == 0 or not (NS.FA and NS.FA.AddSlot) then return 0 end
+    local _, fams = DH.Sig()
+    return math.min(#DH.Own(sp, fams or {}), math.floor(sp.ru.w * 0.45 / (s + 1)))
+end
 function DH.Px(sp)
+    if sp.ru then return NS.RU.Small(sp) * NS.RU.sizes.u, false end
     local DC = NS.DC
     if DC and DC.Px then return DC.Px(sp) end
     return 12, false
@@ -73,11 +89,13 @@ function DH.Spot(sp, inHead)
         local pct = (EN and EN.PctReserve and EN.PctReserve(sp, sp.deckW, corner)) or 0
         return "TOPRIGHT", t, -(3 + pct), -DH.TOP
     end
+    if sp.ru then return "BOTTOMLEFT", (sp.en and sp.en.bar) or sp.heal, 0, 0 end
     return "BOTTOMLEFT", sp.heal, 2, 2
 end
 
 --- How many families fit: never more than half the box's width.
 function DH.Fit(sp, n, px)
+    if sp.ru then return DH.Places(sp) end
     local w = sp.deckW
     if type(w) ~= "number" or w <= 0 then return n end
     return math.max(0, math.min(n, math.floor((w / 2) / (px + DH.GAP))))
@@ -104,6 +122,7 @@ function DH.Arm(sp)
         return false
     end
     local sig, fams = DH.Sig()
+    if sp.ru then fams = DH.Own(sp, fams) end
     if #fams == 0 then off(h) return false end
     local px, inHead = DH.Px(sp)
     local n = DH.Fit(sp, #fams, px)
@@ -138,7 +157,8 @@ function DH.Arm(sp)
         -- the first family the rightmost: slot i sits (i - 1) icons in from the row's right end
         h.slots[f.key] = FA.AddSlot(row, "BiSDH" .. f.key .. DH.made, "HELPFUL|PLAYER", {
             candidateFilters = { includeSpellIDs = f.ids },
-            initializeFrame = FA.Placed(dress, px, "TOPRIGHT", row, -(i - 1) * (px + DH.GAP), 0),
+            initializeFrame = sp.ru and FA.Placed(dress, px, "TOPLEFT", row, (i - 1) * (px + NS.RU.sizes.u), 0)
+                or FA.Placed(dress, px, "TOPRIGHT", row, -(i - 1) * (px + DH.GAP), 0),
         })
     end
     if row.SetEnabled then pcall(row.SetEnabled, row, true) end

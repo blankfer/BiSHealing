@@ -436,7 +436,16 @@ function RU.Handles()
             bar:HookScript("OnLeave", function() if RU.On() then near(false) end end)
         end
     end
-    if v then RU.Put(v, M, (s.sw and s.sw[1] or r - h), t, r, b) end
+    if v then
+        RU.Put(v, M, (s.sw and s.sw[1] or r - h), t, r, b)
+        if not v.ruBg then
+            v.ruBg = v:CreateTexture(nil, "BACKGROUND")
+            v.ruBg:SetAllPoints(v)
+            RU.Fill(v.ruBg, RU.GROUND)
+        end
+        for _, e in ipairs(v.edges or {}) do e:Hide() end
+        for _, d in ipairs(v.grid or {}) do d:SetVertexColor(RU.SOFT[1], RU.SOFT[2], RU.SOFT[3], 1) end
+    end
     RU.Mouse(combat())
 end
 
