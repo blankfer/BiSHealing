@@ -2905,6 +2905,9 @@ function RD.DeckTag(sp, w, room, group, paw)
         t:SetAllPoints(plate)
         t.text = t:CreateFontString(nil, "OVERLAY")
         t.text:SetJustifyH("LEFT")
+        -- ONE LINE (27 Dec 2026, the first raid picture: STUPIDP, BLOODB.., CHAINH.. hung half on the health): a name wider
+        -- than its room was wrapped by the client and sat lower than its neighbours
+        if t.text.SetWordWrap then t.text:SetWordWrap(false) end
         local c = RD.DECK_TAG.col
         t.text:SetTextColor(c[1], c[2], c[3], c[4])
         sp.deckTag = t

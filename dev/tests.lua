@@ -17919,6 +17919,23 @@ do
                     _G.UnitIsConnected = function(x) return x ~= u end
                     EN.Paint(tsp)
                     ok(fs:IsShown() and fs:GetText() == "OFFLINE" and fs.__color[1] == EN.STATUS.OFFLINE[1], "offline: OFFLINE in grey")
+                    -- the first raid picture (27 Dec): the word was cut at both ends of a small box
+                    do
+                        local box, bar = tsp.en.box, tsp.en.bar
+                        local kw, kh, ks = box.GetWidth, bar.GetHeight, fs.GetStringWidth
+                        fs.GetStringWidth = function(s) return #(s.__text or "") * s.__size * 0.6 end
+                        box.GetWidth = function() return 72 end
+                        bar.GetHeight = function() return 40 end
+                        EN.Paint(tsp)
+                        ok(fs:GetStringWidth() <= 72 and fs.__size >= 14, "OFFLINE fits a raid box, as big as it can be", fs.__size)
+                        box.GetWidth = function() return 200 end
+                        EN.Paint(tsp)
+                        ok(fs.__size == EN.STATUS.max, "a wide box: the full size again", fs.__size)
+                        bar.GetHeight = function() return 18 end
+                        EN.Paint(tsp)
+                        ok(fs.__size == 12, "a thin bar: no taller than the bar", fs.__size)
+                        box.GetWidth, bar.GetHeight, fs.GetStringWidth = kw, kh, ks
+                    end
                     STATE.dead[u] = true
                     EN.Paint(tsp)
                     ok(fs:GetText() == "OFFLINE", "offline wins over dead (a corpse that logged out)")
@@ -18688,6 +18705,28 @@ do
         RD.Arm()
         local dru = on("party3")
         ok(dru.foot.ptype == 0, "a druid: mana")
+        -- the first raid picture (27 Dec): out of range the health went dark, the mana stayed bright
+        do
+            local FG, kf = NS.FG, NS.FM.RangeSpell
+            local keepR = _G.C_Spell.IsSpellInRange
+            NS.FM.RangeSpell = function() return "Chain Heal", 1064 end
+            local far = true
+            _G.C_Spell.IsSpellInRange = function() return not far end
+            EN.PaintRange(dru)
+            ok(dru.en.box:GetAlpha() == FG.Dim() and dru.foot:GetAlpha() == FG.Dim(), "out of range: the resource bar dims with the health", tostring(dru.foot:GetAlpha()))
+            far = false
+            EN.PaintRange(dru)
+            ok(dru.en.box:GetAlpha() == 1 and dru.foot:GetAlpha() == 1, "back in range: both bright")
+            local hid = secret()
+            _G.C_Spell.IsSpellInRange = function() return hid end
+            local keepC, handed = _G.C_CurveUtil.EvaluateColorValueFromBoolean, 0
+            _G.C_CurveUtil.EvaluateColorValueFromBoolean = function(b) if rawequal(b, hid) then handed = handed + 1 end return 0.33 end
+            EN.PaintRange(dru)
+            ok(handed == 1 and dru.foot:GetAlpha() == 0.33 and dru.en.box:GetAlpha() == 0.33, "a hidden answer: asked once, handed to both", handed)
+            _G.C_Spell.IsSpellInRange, NS.FM.RangeSpell, _G.C_CurveUtil.EvaluateColorValueFromBoolean = keepR, kf, keepC
+            EN.PaintRange(dru)
+            ok(dru.deckTag.text.__wrap == false, "a long name stays on its one line")
+        end
         for f, want in pairs({ [1] = EN.HRAGE_COL, [3] = EN.HENERGY_COL }) do
             form = f
             fire(EN.events, "UNIT_DISPLAYPOWER", "party3")

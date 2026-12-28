@@ -1703,7 +1703,7 @@ EN.STATUS = {
     DEAD = { 0.78, 0.10, 0.10 },
     OFFLINE = { 0.62, 0.62, 0.66 },
     AFK = { 1, 1, 1 },
-    size = 0.72, min = 9, max = 22,
+    size = 0.72, min = 9, max = 22, floor = 6, pad = 4,
 }
 --- The word for a box: DEAD, OFFLINE, AFK or nil (a res on its way still reads DEAD).
 function EN.StatusOf(unit)
@@ -1734,18 +1734,29 @@ function EN.PaintStatus(sp)
         if type(lvl) == "number" and top.SetFrameLevel then top:SetFrameLevel(lvl + 4) end
         e.statusTop = top
         local fs = top:CreateFontString(nil, "OVERLAY", nil, 7)
-        local h = e.box.GetHeight and e.box:GetHeight()
-        local px = math.floor(math.max(S.min, math.min(S.max, (type(h) == "number" and h > 0 and h or 20) * S.size)))
-        fs:SetFont("Fonts\\ARIALN.TTF", px, "THICKOUTLINE")
+        fs:SetFont("Fonts\\ARIALN.TTF", S.min, "THICKOUTLINE")
+        if fs.SetWordWrap then fs:SetWordWrap(false) end
         -- in the middle of the HEALTH BAR, not of the whole box (6 Dec 2026, Arn: "lower it so it can be right in the middle
         -- of the health bar" - centred on the box it sat half on the name header); the bar moves with the header, so it follows
         fs:SetPoint("CENTER", e.bar, "CENTER", 0, 0)
         e.status = fs
     end
     local fs = e.status
-    if fs.word ~= word then
-        fs.word = word
+    -- THE WORD FITS ITS BAR (27 Dec 2026, the first raid picture: "FFLIN", cut at both ends): as tall as the health bar
+    -- allows, then as wide as the box, measured again when either changes
+    local bw, bh = e.box:GetWidth(), e.bar:GetHeight()
+    if fs.word ~= word or (word and (fs.forW ~= bw or fs.forH ~= bh)) then
+        fs.word, fs.forW, fs.forH = word, bw, bh
         fs:SetText(word or "")
+        if word then
+            local S = EN.STATUS
+            local px = math.floor(math.max(S.min, math.min(S.max, (type(bh) == "number" and bh > 0 and bh or 20) * S.size)))
+            fs:SetFont("Fonts\\ARIALN.TTF", px, "THICKOUTLINE")
+            local tw = fs:GetStringWidth()
+            if type(tw) == "number" and type(bw) == "number" and bw > 0 and tw > bw - S.pad then
+                fs:SetFont("Fonts\\ARIALN.TTF", math.max(S.floor, math.floor(px * (bw - S.pad) / tw)), "OUTLINE")
+            end
+        end
         local c = word and EN.STATUS[word]
         if c then fs:SetTextColor(c[1], c[2], c[3], 1) end
         if word then fs:Show() else fs:Hide() end
@@ -1823,7 +1834,15 @@ function EN.PaintRange(sp, unit)
     local box = sp and sp.en and sp.en.box
     if not (box and FG and FG.PaintRange) then return nil end
     unit = unit or sp.unit
-    if unit == "target" then box:SetAlpha(1) return 1 end
+    -- THE RESOURCE BAR DIMS WITH THE HEALTH (27 Dec 2026, the first raid picture: out of range the health went dark and a
+    -- bright blue bar was left - it read as their health)
+    local foot = EN.HasFoot(sp) and sp.foot or nil
+    box.dimToo = foot
+    if unit == "target" then
+        box:SetAlpha(1)
+        if foot then foot:SetAlpha(1) end
+        return 1
+    end
     box.mayBeHostile = (unit == "targettarget") or nil
     local ok, a = pcall(FG.PaintRange, box, unit)
     return ok and a or nil

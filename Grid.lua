@@ -3826,7 +3826,11 @@ end
 --- bargain - but no census lists which ones, so the call is guarded and what happened is recorded
 --- for `/bish range` to report. A refusal leaves the cell bright, which is where it is today.
 FG.rangeSeen = nil        -- what the last read was: "plain", "secret", "refused" or "no spell"
-
+-- `f.dimToo` (the deck's resource bar, 27 Dec 2026) gets the same alpha: a hidden one is handed over twice, never read
+local function dimTo(f, a)
+    f:SetAlpha(a)
+    if f.dimToo then f.dimToo:SetAlpha(a) end
+end
 function FG.PaintRange(f, unit, cheap)
     -- WHO IS NEVER DIMMED (7 Oct 2026). Arn, with a mob beside him: "i target these and they are
     -- right next to me why are they dimmed" - his target a hostile Thistlefur, his tot himself.
@@ -3843,14 +3847,14 @@ function FG.PaintRange(f, unit, cheap)
     end
     if me then
         FG.rangeSeen = "self"
-        f:SetAlpha(1)
+        dimTo(f, 1)
         return 1, "self"
     end
     if f.mayBeHostile and UnitCanAttack then
         local okH, hostile = pcall(UnitCanAttack, "player", unit)
         if okH and not (NS.Secret and NS.Secret(hostile)) and hostile then
             FG.rangeSeen = "hostile"
-            f:SetAlpha(1)
+            dimTo(f, 1)
             return 1, "hostile"
         end
     end
@@ -3869,7 +3873,7 @@ function FG.PaintRange(f, unit, cheap)
     local range = (C_Spell and C_Spell.IsSpellInRange) or IsSpellInRange
     if not (range and spell) then
         FG.rangeSeen = "no spell"
-        f:SetAlpha(1)
+        dimTo(f, 1)
         return 1, "no spell"
     end
     -- THE ID FIRST, THE NAME AFTER. EllesmereUI passes ids to this call, and a name it cannot
@@ -3902,7 +3906,7 @@ function FG.PaintRange(f, unit, cheap)
     end
     if not asked then
         FG.rangeSeen = "refused"
-        f:SetAlpha(1)
+        dimTo(f, 1)
         return 1, "refused"
     end
     -- A SECRET ANSWER NEVER TOUCHES AN `if`. NS.Secret asks the client whether this value may be
@@ -3911,18 +3915,18 @@ function FG.PaintRange(f, unit, cheap)
         local curve = C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean
         if not curve then
             FG.rangeSeen = "secret, no curve"
-            f:SetAlpha(1)
+            dimTo(f, 1)
             return 1, "secret, no curve"
         end
         local made, alpha = pcall(curve, answer, 1, FG.Dim())
         if not made then
             FG.rangeSeen = "curve refused"
-            f:SetAlpha(1)
+            dimTo(f, 1)
             return 1, "curve refused"
         end
-        local drew = pcall(f.SetAlpha, f, alpha)
+        local drew = pcall(dimTo, f, alpha)
         FG.rangeSeen = drew and "secret" or "alpha refused"
-        if not drew then f:SetAlpha(1) end
+        if not drew then dimTo(f, 1) end
         return nil, FG.rangeSeen
     end
     -- the plain answer: the modern call says true/false, the old one 1/0, and anything that is
@@ -3930,7 +3934,7 @@ function FG.PaintRange(f, unit, cheap)
     local reach = (answer == 0 or answer == false) and FG.Dim() or 1
     -- nil from everything that could answer: nobody is dimmed, and /bish range says which it was
     if answer == nil then FG.rangeSeen = "no answer" else FG.rangeSeen = FG.rangeSeen == "unit" and "unit" or "plain" end
-    f:SetAlpha(reach)
+    dimTo(f, reach)
     return reach, FG.rangeSeen
 end
 
