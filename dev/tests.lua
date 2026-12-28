@@ -19480,11 +19480,12 @@ do
         local set, sig = RU.Buttons()
         local jobs = {}
         for _, g in ipairs(set) do jobs[#jobs + 1] = g.job.key .. #g.items end
-        ok(table.concat(jobs, " ") == "mana2 save4 you1 totems7", "a shaman's buttons by job", table.concat(jobs, " ") .. " / " .. sig)
+        ok(table.concat(jobs, " ") == "mana3 save4 totems7" and RU.Buttons()[1].items[1].b == RD.shield, "a shaman's buttons by job, Water Shield with the mana", table.concat(jobs, " ") .. " / " .. sig)
         ok(not RU.HasTool("potion") and not RD.potion:IsShown(), "a potion never carried: no empty square")
         RD.SetSw("barwords", true)
         local hold = RU.barWords
-        ok(hold:IsShown() and hold.w[1].__text == "MANA" and hold.w[1]:IsShown() and hold.w[4].__text == "TOTEMS", "the words under them")
+        ok(hold:IsShown() and hold.w[1].__text == "MANA" and hold.w[1]:IsShown() and hold.w[3].__text == "TOTEMS", "the words under them")
+        ok(RD.timers[1].more == nil and not RD.timers[1].word:IsShown() and RD.timers[1].line.points[1][3] == "BOTTOMLEFT", "with the words the totems are squares, the line under them")
         local place = RD.tide.points[1][5]
         fire(RU.barEvents, "PLAYER_REGEN_DISABLED")
         ok(not hold:IsShown() and RD.tide.points[1][5] == place, "a fight: the words go, no button moves")
@@ -19534,6 +19535,27 @@ do
                 end
             end
             ok(not bad and seen > 400, "any width, any buttons: inside, none over another, never too small, flush", bad)
+            do      -- THE TOTEMS TAKE THE ROOM (28 Dec 2026)
+                local function flex(w)
+                    local f = function() return { flex = true } end
+                    local at, high, s0 = RU.BarBlock(M, w, { { { {}, {}, {} }, { {} } }, { { f(), f() }, { {}, {}, {} }, { f(), f() } } }, true)
+                    local x, sum, n, odd, last = {}, 0, 0, nil, nil
+                    for _, p in ipairs(at) do
+                        if p.it.flex and p.more then n = n + 1 sum = sum + p.more x[n] = p.more end
+                        if last and last.line == p.line and p.x < last.x + s0 + (last.more or 0) + 2 then odd = "over its neighbour" end
+                        if p.x + s0 + (p.more or 0) > w then odd = "out" end
+                        last = p
+                    end
+                    return x, n, odd, last.x + s0 + (last.more or 0), high, s0
+                end
+                local x, n, odd, right, high, s0 = flex(419)
+                ok(n == 4 and not odd and right == 419 and math.max(unpack(x)) - math.min(unpack(x)) <= 1 and x[1] >= 50, "four names share the row, to the last pixel", table.concat(x, " ") .. " to " .. right)
+                ok(high == s0 * 2 + 2, "no room kept for a line under them then", high)
+                x, n, odd, right, high, s0 = flex(200)
+                ok(n == 0 and not odd and high > s0 * 2 + 2, "too narrow for a time: squares, with their line", n .. " " .. high)
+                for w = 90, 900, 7 do local _, k, bad = flex(w) if bad or k % 2 == 1 then odd = w .. " " .. tostring(bad) .. " " .. k end end
+                ok(not odd, "any width: none over another, none out", odd)
+            end
             local low = block(145, { { 4, 4 }, { 2, 3, 2 } }, false)
             ok(low.at["121"].x == 0 and low.at["121"].y > low.at["111"].y and low.at["211"].line > low.at["124"].line, "narrow: a group stays together and goes to the next line, the totems still begin their own")
             local eat = block(419, { { 4 }, { 11 } }, false)
@@ -19546,7 +19568,7 @@ do
                 for _, run in ipairs(row) do for _, it in ipairs(run) do t[#t + 1] = it.kind == "totem" and ({ "fire", "earth", "water", "air" })[it.b.slot] or (tostring(it.b.kind):gsub("^tcall$", "bring")) end t[#t + 1] = "|" end
                 names[#names + 1] = table.concat(t, " ")
             end
-            ok(#names == 2 and names[2] == "water air | call bring recall | earth fire |", "the totems in a row of their own: water air, call bring recall, earth fire", tostring(names[2]))
+            ok(#names == 2 and names[2] == "air water | call bring recall | earth fire |", "the totems in a row of their own: air water, call bring recall, earth fire", tostring(names[2]))
             local function eats(n) local t = {} for k = 1, n do t[k] = {} end return { { job = { key = "mana" }, items = { {}, {} } }, { job = { key = "eats", eats = true, line = true }, items = t } } end
             ok(#RU.BarRows(eats(2)) == 1 and #RU.BarRows(eats(2))[1] == 2 and #RU.BarRows(eats(3)) == 2, "two consumes stand beside the others, three get their own row")
         end
@@ -19631,6 +19653,44 @@ do
             RU.BarsOff()
             ok(b.more == nil and b.word:GetAlpha() == 1 and not b.wordGround:IsShown(), "the bars away: the old chip is itself again")
             STATE.worn, C_Item.GetItemSpell, C_Item.GetItemNameByID, _G.GetInventoryItemCooldown = kWorn, kUse, kName, kCd
+            RD.Arm()
+        end)()
+        ;(function()      -- A TOTEM LOOKS LIKE A TRINKET (28 Dec 2026): name, then the time running out in its place
+            local kUp, kGet = RD.slotUp, GetTotemInfo
+            local M, up = RU.sizes, { [4] = true, [3] = false }
+            RD.slotUp = {}
+            _G.GetTotemInfo = function(s) return up[s] or false, "", 0, 0, nil end
+            local a, b, c, e = RD.timers[1], RD.timers[2], RD.timers[3], RD.timers[4]
+            ok(a.more and b.more and c.more and e.more and math.abs(a.more - e.more) <= 1, "each has a place for its name", tostring(a.more))
+            local right, left = e.points[1][4] + e.__w + e.more * M.u, a.points[1][4]
+            ok(right > left + 100, "the row is wide")
+            ok(a.__hit and math.abs(a.__hit[2] + a.more * M.u) < 0.01, "the name is part of the click")
+            local kDir = _G.Enum and _G.Enum.StatusBarTimerDirection
+            _G.Enum = _G.Enum or {} _G.Enum.StatusBarTimerDirection = kDir or { ElapsedTime = 0, RemainingTime = 1 }
+            a.line.SetTimerDuration = function() end b.line.SetTimerDuration = a.line.SetTimerDuration
+            a.totem, b.totem = "Windfury Totem", "Mana Spring Totem"
+            RU.PaintTotems()
+            ok(a.line:IsShown() and not a.word:IsShown() and a.cd:GetAlpha() == 1, "it stands: its time, not its name")
+            ok(not b.line:IsShown() and b.word:IsShown() and b.cd:GetAlpha() == 0 and b.word.__text:find("^Mana") and not b.word.__text:find("Totem"), "it does not: its name", b.word.__text)
+            _G.GetTotemInfo = function() return secret() end
+            RD.slotUp = { [4] = false, [3] = true }
+            RU.PaintTotems()
+            ok(a.word:IsShown() and a.word.__text == "Windfury" and not a.line:IsShown() and b.line:IsShown(), "in a fight, hidden: what the updates said")
+            b.totem, b.more, b.wordOf = "Strength of Earth Totem", 50, nil RU.TotemWord(b)
+            ok(b.word.__text == "Strength", "a long name as far as there is room", b.word.__text)
+            b.totem, b.wordOf = nil, nil RU.TotemWord(b) ok(b.word.__text == "WATER", "nothing learned yet: its element", b.word.__text)
+            _G.GetTotemInfo, RD.slotUp, a.line.SetTimerDuration, b.line.SetTimerDuration = kGet, kUp, nil, nil
+            _G.Enum.StatusBarTimerDirection = kDir
+            -- the order is yours
+            local function row() local o = {} for _, g in ipairs((RU.Buttons())) do for _, it in ipairs(g.items) do if it.kind == "totem" then o[#o + 1] = it.b.slot end end end return table.concat(o, " ") end
+            ok(row() == "4 3 2 1", "air first", row())
+            local p = { flow = {} } local y, r = RD.SW_AFTER.timers(CreateFrame("Frame"), 0, "x")
+            ok(y < 0 and r.b[1].text.__text == "AIR" and r.b[4].text.__text == "FIRE", "a row of its own in the settings")
+            r.b[4]:GetScript("OnClick")(r.b[4]) ok(row() == "4 3 1 2" and r.b[3].text.__text == "FIRE", "a click: one place to the left", row())
+            ok(RD.timers[4].points[1][4] < RD.timers[3].points[1][4], "and the deck has it at once")
+            r.b[1]:GetScript("OnClick")(r.b[1]) ok(row() == "3 1 2 4", "the first one goes to the end", row())
+            for _, odd in ipairs({ { 4, 4, 3, 1 }, { 1, 2 }, "x", { 9, 1, 2, 3 }, { secret(), 1, 2, 3 } }) do d.radar.bars.totems = odd ok(row() == "4 3 2 1", "an odd save: ours") end
+            d.radar.bars.totems = nil
             RD.Arm()
         end)()
         -- a totem that ran out while the others stand asks for a press, in a fight only

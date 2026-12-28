@@ -222,6 +222,18 @@ SC[#SC + 1] = { "barstrink", function()
     C_Item.GetItemSpell = function(id) if id == 501 or id == 503 then return "Use it", 24658 end return use(id) end
     RD.Arm()
 end, 3 }
+-- the totems with their names, two of them standing: their time runs out in the name's place (28 Dec)
+SC[#SC + 1] = { "totems", function()
+    shaman()
+    _G.GetTotemInfo = function(slot) return slot >= 3, "", 0, 0, nil end
+    _G.GetTotemDuration = function(slot) return { slot } end
+    _G.Enum = _G.Enum or {}
+    _G.Enum.StatusBarTimerDirection = { ElapsedTime = 0, RemainingTime = 1 }
+    RD.Arm()
+    for i, t in ipairs(RD.timers) do t.line.SetTimerDuration = function(self) self:SetMinMaxValues(0, 1) self:SetValue(i == 1 and 0.7 or 0.25) end if i < 3 then COOL[t.cd] = i == 1 and "3:31" or "1:14" end end
+    local RU = NSX.RU
+    RU.PaintTotems()
+end, 3 }
 -- what is new rolls in: half way, and a moment later with its number; an interrupt half way in its row
 SC[#SC + 1] = { "rollbars", function()
     shaman()

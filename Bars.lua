@@ -5,10 +5,10 @@
   them". Their pick of the sketches: BY JOB. Every button under the people - the tools, the trinkets, the totems, the class
   buttons and the big cooldowns - is the same square, in the group of what it is FOR:
 
-      MANA     Mana Tide, Mana Spring, the potion, the drink, a trinket that gives mana
+      MANA     Water Shield, Mana Tide, Mana Spring, the potion, the drink, a trinket that gives mana
       SAVE     Grounding, the other trinkets, the res, your big cooldowns
-      YOU      your shield, your food, the buffs you hand out
-      TOTEMS   call / bring / recall, then air, water, earth, fire (a line under each: how long it still stands)
+      YOU      your other shield, your food, the buffs you hand out
+      TOTEMS   two, then call / bring / recall, then two, in the order you like (air, water, earth, fire)
 
   THREE LOOKS, no boxes round nothing: BRIGHT = a click does something now; DARK = it would do nothing (seconds on it while it
   cools); a RED EDGE inside it = press it now. The buttons themselves are the old ones (Radar.lua, ClassRow.lua): what they
@@ -19,6 +19,12 @@
   should still be on its own row, water air the triple summon bring recall earth fire"): every row begins and ends where the
   boxes do and the room left goes between its groups; the totems have a row of their own in his order, three consumes or more
   theirs. The switch "Words under the buttons" gives each group its word and its room instead.
+
+  A TOTEM LOOKS LIKE A TRINKET (28 Dec 2026, Arn: "totems dropped, should fill out the size depending on how big the frames are, and
+  look like the trinkers, i click a totem it shows the timer till it expire the name is the cool down bar"): its picture and its
+  name, the four of them sharing all the room of their row; while one stands, the place of its name is a bar that runs out, with
+  the time on it. No room for a name = a plain square with the line under it. "people should be able to arrange what order they
+  want their totems ... i want air totem first": RU.TotemOrder, the row under "Totem timers".
 ]]
 local ADDON, NS = ...
 NS = NS or {}
@@ -30,9 +36,11 @@ RU.REST = 0.35                                     -- how much of a dark button'
 RU.SECS = { 1, 0.824, 0.478 }                      -- art (the seconds on a cooling button)
 RU.TIGHT = { least = 20, most = 26, wide = 34, kind = 6 }        -- the block: the smallest and biggest button (the biggest on a very wide deck), the least between two groups
 RU.FEW_EATS = 2                                                  -- so few consumes stand in the first row, more get a row of their own
-RU.TOTEM_LEFT, RU.TOTEM_RIGHT = { 3, 4 }, { 2, 1 }                 -- the game's totem places: water, air | call bring recall | earth, fire (his order)
+RU.TOTEM_ORDER = { 4, 3, 2, 1 }                                    -- the game's totem places: air, water | call bring recall | earth, fire (his order)
+RU.TOTEM_WORD = { "FIRE", "EARTH", "WATER", "AIR" }
+RU.MANA_SHIELD = "Water Shield"                                    -- (his: "its also a mana button so it should be with the mana stuff")
 RU.JOBS = {
-    { key = "mana", word = "MANA", tools = { "tide", "reserve", "potion", "fuel" } },
+    { key = "mana", word = "MANA", tools = { "shield", "tide", "reserve", "potion", "fuel" } },
     { key = "save", word = "SAVE", tools = { "chaff", "trink1", "trink2", "res" }, timers = true },
     { key = "you", word = "YOU", tools = { "shield", "rations" }, buffs = true },
     { key = "give", word = "GIVE", gives = true },
@@ -59,6 +67,71 @@ local function kept()
     d.radar = type(d.radar) == "table" and d.radar or {}
     d.radar.bars = type(d.radar.bars) == "table" and d.radar.bars or {}
     return d.radar.bars, d.radar
+end
+
+-- ------------------------------------------------------------------ the totems' order
+
+--- The four places from left to right, yours or ours: { slot, slot, slot, slot }. Anything odd in the save = ours.
+function RU.TotemOrder()
+    local own, seen, n = kept().totems, {}, 0
+    if type(own) == "table" then
+        for i = 1, 4 do
+            local s = own[i]
+            if type(s) == "number" and RU.TOTEM_WORD[s] and not seen[s] then seen[s] = true n = n + 1 end
+        end
+    end
+    local out = {}
+    for i = 1, 4 do out[i] = n == 4 and own[i] or RU.TOTEM_ORDER[i] end
+    return out
+end
+--- That totem one place to the left; the first one goes to the end. Kept; the deck is laid out again out of a fight.
+function RU.MoveTotem(slot)
+    local o, at = RU.TotemOrder(), nil
+    for i = 1, 4 do if o[i] == slot then at = i end end
+    if not at then return nil end
+    table.remove(o, at)
+    table.insert(o, at == 1 and 4 or at - 1, slot)
+    kept().totems = o
+    if RD.Active() and not combat() then RD.Arm() else RD.pending = true end
+    return o
+end
+RD.SW_AFTER = RD.SW_AFTER or {}
+RD.SW_AFTER.timers = function(p, y, font)
+    local h, w = RD.SW_ROW_H or 18, (RD.SW_W or 200) - 8
+    local row = CreateFrame("Frame", nil, p)
+    row:SetPoint("TOPLEFT", p, "TOPLEFT", 4, y)
+    row:SetSize(w, h)
+    row.b = {}
+    function row:Paint()
+        local o = RU.TotemOrder()
+        for i, b in ipairs(self.b) do b.slot = o[i] b.text:SetText(RU.TOTEM_WORD[o[i]]) end
+    end
+    local each = math.floor((w - 24) / 4)
+    for i = 1, 4 do
+        local b = CreateFrame("Button", nil, row)
+        b:SetPoint("LEFT", row, "LEFT", 24 + (i - 1) * each, 0)
+        b:SetSize(each - 2, h)
+        b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+        b.hl:SetAllPoints(b)
+        b.hl:SetColorTexture(1, 1, 1, 0.14)
+        b.text = b:CreateFontString(nil, "OVERLAY")
+        b.text:SetFont(font, 10, "")
+        b.text:SetTextColor(1, 1, 1, 1)
+        b.text:SetPoint("LEFT", b, "LEFT", 0, 0)
+        b:SetScript("OnClick", function(self) RU.MoveTotem(self.slot) row:Paint() end)
+        b:SetScript("OnEnter", function(self)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:AddLine("THE TOTEMS' ORDER")
+            GameTooltip:AddLine("Click one: it moves one place to the left, the first one goes to the end. CALL, BRING and RECALL stay in the middle.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+        row.b[i] = b
+    end
+    row:Paint()
+    p.totemRow = row
+    return y - h, row
 end
 
 -- ------------------------------------------------------------------ which buttons
@@ -98,7 +171,8 @@ function RU.Buttons()
         if tools and job.tools then
             for _, k in ipairs(job.tools) do
                 local b = RD[k]
-                if RU.HasTool(k) and not (b.trinket and b.mana) then add(b, "tool", k .. word(b)) end
+                local other = k == "shield" and (b.shieldName == RU.MANA_SHIELD) ~= (job.key == "mana")
+                if RU.HasTool(k) and not (b.trinket and b.mana) and not other then add(b, "tool", k .. word(b)) end
             end
         end
         if tools and job.key == "mana" then                 -- a trinket whose use gives mana is mana
@@ -132,13 +206,14 @@ function RU.Buttons()
                 for _, slot in ipairs(part) do
                     for k = 1, #RD.TOTEM_TIMERS do
                         local t = RD.TotemTimer(k)
-                        if t.slot == slot then add(t, "totem", "t" .. k) items[#items].part = part end
+                        if t.slot == slot then add(t, "totem", "t" .. k) items[#items].part, items[#items].flex = part, true end
                     end
                 end
             end
-            clocks(RU.TOTEM_LEFT)
+            local o = RU.TotemOrder()
+            clocks({ o[1], o[2] })
             for _, b in ipairs(RD.TOTEMS or {}) do if totems and b.macro then add(b, "tool", b.kind) end end
-            clocks(RU.TOTEM_RIGHT)
+            clocks({ o[3], o[4] })
         end
         if #items > 0 then out[#out + 1] = { job = job, items = items } end
     end
@@ -182,15 +257,10 @@ function RU.TrinketRoom(b, M, w)
     wide = ok and type(wide) == "number" and math.ceil(wide * M.k) or 0
     return math.max(math.floor(M.name * 2.4), math.min(wide + 8, M.name * 6, math.floor(w / 3)))      -- (room for "4:59"; a very long word is cut)
 end
-function RU.DressTrinket(b, M)
+--- The dark place right of its picture, `b.more` wide: part of the click.
+local function side(b, M)
     local more, on = b.more or 0, b.more ~= nil
     if b.SetHitRectInsets and not combat() then b:SetHitRectInsets(0, -more * M.u, 0, 0) end               -- (the word is the button too)
-    if b.pink then                                                                                         -- (no box; a queued trinket's picture hangs on it)
-        for _, t in ipairs(b.pink.edges or {}) do t:Hide() end
-        b.pink:ClearAllPoints()
-        b.pink:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
-        b.pink:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", more * M.u, 0)
-    end
     if on and not b.wordGround then
         b.wordGround = b:CreateTexture(nil, "BACKGROUND")
         RU.Fill(b.wordGround, RU.GROUND)
@@ -200,6 +270,16 @@ function RU.DressTrinket(b, M)
         b.wordGround:ClearAllPoints()
         b.wordGround:SetPoint("TOPLEFT", b, "TOPRIGHT", 0, 0)
         b.wordGround:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", more * M.u, 0)
+    end
+    return more, on
+end
+function RU.DressTrinket(b, M)
+    local more, on = side(b, M)
+    if b.pink then                                                                                         -- (no box; a queued trinket's picture hangs on it)
+        for _, t in ipairs(b.pink.edges or {}) do t:Hide() end
+        b.pink:ClearAllPoints()
+        b.pink:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+        b.pink:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", more * M.u, 0)
     end
     for _, x in pairs({ b.word or false, b.num or false }) do if x then x:SetAlpha(on and 1 or 0) end end
     if not on then return end
@@ -353,17 +433,18 @@ end
 
 -- ------------------------------------------------------------------ the totems
 
---- A totem's square: the one a click drops, bright while its place is free; while one stands, that one, dark, and its time
---- as a line under it.
+--- A totem: the picture of the one a click drops and its name; while it stands, the place of the name is its time running out
+--- (RU.PaintTotems). Without room for a name (`t.more` nil): a square, dark while it stands, its time as a line under it.
 function RU.DressTotem(t, M)
     local c = RD.TOTEM_TIMERS[t.k].col
+    local more, on = side(t, M)
     t.bg:SetColorTexture(c[1] * 0.25, c[2] * 0.25, c[3] * 0.25, 1)       -- (nothing learned yet: its element's dark colour)
     for _, e in ipairs(t.edges or {}) do e:Hide() end
     whole(t.base, t)
     whole(t.icon, t)
     t.base:SetAlpha(1)
-    t.icon:SetVertexColor(RU.REST + 0.05, RU.REST + 0.05, RU.REST + 0.05, 1)
-    if t.cd then t.cd:SetAlpha(0) end
+    local v = on and 1 or RU.REST + 0.05
+    t.icon:SetVertexColor(v, v, v, 1)
     if not t.line then
         t.line = CreateFrame("StatusBar", nil, t)
         t.line:SetStatusBarTexture(RD.WHITE)
@@ -372,12 +453,51 @@ function RU.DressTotem(t, M)
         t.line.bg = t.line:CreateTexture(nil, "BACKGROUND")
         t.line.bg:SetAllPoints(t.line)
         RU.Fill(t.line.bg, RU.GROUND)
+        t.word = t:CreateFontString(nil, "ARTWORK")
+        t.word:SetJustifyH("LEFT")
+        if t.word.SetWordWrap then t.word:SetWordWrap(false) end
     end
-    t.line:SetStatusBarColor(c[1], c[2], c[3], 1)
+    local k = on and RU.TOTEM_BAR or 1
+    t.line:SetStatusBarColor(c[1] * k, c[2] * k, c[3] * k, 1)
     t.line:ClearAllPoints()
-    t.line:SetPoint("TOPLEFT", t, "BOTTOMLEFT", 0, -M.u)
-    t.line:SetPoint("TOPRIGHT", t, "BOTTOMRIGHT", 0, -M.u)
-    t.line:SetHeight(RU.LinePx(M) * M.u)
+    t.line:SetPoint("TOPLEFT", t, on and "TOPRIGHT" or "BOTTOMLEFT", 0, on and 0 or -M.u)
+    if on then t.line:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", more * M.u, 0)
+    else
+        t.line:SetPoint("TOPRIGHT", t, "BOTTOMRIGHT", 0, -M.u)
+        t.line:SetHeight(RU.LinePx(M) * M.u)
+    end
+    RU.Letters(t.word, M, M.name)
+    t.word:SetTextColor(RU.INK[1], RU.INK[2], RU.INK[3], 1)
+    t.word:ClearAllPoints()
+    t.word:SetPoint("LEFT", t, "RIGHT", 4 * M.u, 0)
+    t.wordOf = nil
+    if t.cd then
+        t.cd:SetAlpha(0)
+        if on then
+            t.cd:ClearAllPoints()
+            t.cd:SetPoint("TOPLEFT", t, "TOPRIGHT", 0, 0)
+            t.cd:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", more * M.u, 0)
+            if t.cd.SetFrameLevel then t.cd:SetFrameLevel(t.line:GetFrameLevel() + 1) end
+            RU.Seconds(t.cd, M)
+            if t.cd.SetCountdownAbbrevThreshold then pcall(t.cd.SetCountdownAbbrevThreshold, t.cd, RD.TIMER_FULL) end      -- ("4:59": there is room)
+        end
+    end
+end
+RU.TOTEM_BAR = 0.6                                                -- art (its element's colour, dark enough for the time on it)
+--- Its name as far as there is room: all of it, else up to " of ", else the first word (cut at the edge).
+function RU.TotemWord(t)
+    local M, name = RU.sizes, t.totem and t.totem:gsub("%s+Totem$", "") or RU.TOTEM_WORD[t.slot]
+    local key = name .. t.more
+    if t.wordOf == key or not M then return end
+    t.wordOf = key
+    local room = (t.more - 6) * M.u
+    t.word:SetWidth(0)
+    for _, s in ipairs({ name, (name:gsub(" of .*$", "")), name:match("^%S+") }) do
+        t.word:SetText(s)
+        local ok, wide = pcall(t.word.GetStringWidth, t.word)
+        if ok and type(wide) == "number" and wide <= room then break end
+    end
+    t.word:SetWidth(room)
 end
 function RU.LinePx(M) return math.max(3, math.floor(3 * M.k + 0.5)) end
 
@@ -389,6 +509,12 @@ function RU.TotemLine(t)
     if GetTotemDuration then
         local ok, o = pcall(GetTotemDuration, t.slot)
         if ok then obj = o end
+    end
+    if t.more then                                       -- (its place empty: its name stands there, not a bar at nothing)
+        local okH, have = pcall(GetTotemInfo, t.slot)
+        have = okH and NS.Plain(have)
+        if type(have) ~= "boolean" then have = RD.slotUp[t.slot] end        -- (hidden in a fight: what the updates said of this place)
+        if have == false then obj = nil end
     end
     if obj and L.SetTimerDuration and Enum and Enum.StatusBarTimerDirection then
         local I = Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.Immediate
@@ -410,7 +536,12 @@ function RU.PaintTotems()
     if not RU.On() then return end
     for _, t in ipairs(RD.timers or {}) do
         if t.ruKind and t:IsShown() then
-            RU.TotemLine(t)
+            local stands = RU.TotemLine(t)
+            t.word:SetShown(t.more ~= nil and not stands)
+            if t.more then
+                RU.TotemWord(t)
+                if t.cd then t.cd:SetAlpha(stands and 1 or 0) end
+            end
             RD.AttnSet(t, (RU.TotemAsk(t)))
         end
     end
@@ -497,15 +628,38 @@ function RU.BarBlock(M, w, rows, lines)
         local c = cut(try)
         if #c == #cuts then s, cuts = try, c break end
     end
-    local at, step = {}, s + (lines and RU.LinePx(M) + 1 or 0)
+    -- THE TOTEMS SHARE THE ROOM THAT IS LEFT in their line, each its name's place (`flex`); too little for a time: squares with a line under them
+    local wide, need = {}, 0
+    for n, line in ipairs(cuts) do
+        local k = 0
+        for _, p in ipairs(line) do if p.it.flex then k = k + 1 end end
+        if k > 0 then
+            wide[n] = (w - line.wide) / k >= math.floor(M.name * 2.4) and k or nil
+            if not wide[n] then need = need + 1 end
+        end
+    end
+    local at, step = {}, s + (lines and (need > 0 or next(wide) == nil) and RU.LinePx(M) + 1 or 0)
     for n, line in ipairs(cuts) do
         local free, gaps, each = w - line.wide, 0, false
+        local k, given = wide[n], 0
+        if k then
+            local one, over, i = math.floor(free / k), free % k, 0
+            for _, p in ipairs(line) do
+                p.x = p.x + given
+                if p.it.flex then
+                    i = i + 1
+                    p.more = one + (i <= over and 1 or 0)
+                    given = given + p.more
+                end
+            end
+            free = 0
+        end
         for i = 2, #line do if line[i].run ~= line[i - 1].run then gaps = gaps + 1 end end
         if gaps == 0 and #line > 1 and free / (#line - 1) + g <= s then gaps, each = #line - 1, true end      -- (one run alone: its buttons spread, while that still reads as a row)
         local seen = 0
         for i, p in ipairs(line) do
             if i > 1 and (each or p.run ~= line[i - 1].run) then seen = seen + 1 end
-            at[#at + 1] = { x = p.x + (gaps > 0 and math.floor(free * seen / gaps + 0.5) or 0), y = (n - 1) * (step + g), it = p.it, line = n }
+            at[#at + 1] = { x = p.x + (gaps > 0 and math.floor(free * seen / gaps + 0.5) or 0), y = (n - 1) * (step + g), it = p.it, line = n, more = p.more }
         end
     end
     return at, #cuts * (step + g) - g, s
@@ -608,6 +762,7 @@ function RU.Bars(M, l, top, w)
             RU.Put(b, M, l + p.x, top + p.y, l + p.x + s, top + p.y + s)
             b.swHidden = nil
             b:Show()
+            if it.kind == "totem" then b.more = p.more end
             RU.Dress(b, it.kind, M)
             if it.kind == "timer" then CR.ArmBox(b) end
         end
