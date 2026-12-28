@@ -20196,7 +20196,7 @@ do
                 ok(YO.Mark(p) == INK, "the target's own box needs no gold: it is always your target") YO.Mark(sp)
                 STATE.units.target = STATE.units.target or "Darkmaster"
                 local tb for _, x in ipairs(RD.spokes) do if x.slot and x.slot.box and x.unit and x.ru and x.deckTag then tb = tb or x end end
-                local boxName = RD.BoxName RD.BoxName = function() return "Mirelda" end
+                local boxName = RD.BoxName RD.BoxName = function(_, asIs) return asIs and "Mirelda" or "MIRELDA" end
                 RU.Name(tb) RD.PaintDeckBox() RD.BoxName = boxName
                 ok(tb.slot.box and tb.deckTag.text.__text == "Mirelda", "a new target's name is written like every other, not in capitals", tostring(tb.slot.box) .. " " .. tostring(tb.deckTag.text.__text))
             end
