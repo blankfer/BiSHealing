@@ -7,13 +7,12 @@
 
   THE ROW: one AuraContainer per box, on the box's name tag (which clips: nothing runs into the next box), one fixed slot
   per family you have trained (FA.Hots + FA.HotIds - the same families, ranks and book as the cells), "HELPFUL|PLAYER" so
-  only YOUR casts. Right to left from the header's right end, left of the mana % and the G tag when those show: the
+  only YOUR casts. Right to left from the header's right end, left of the mana % when it shows: the
   first family (Rejuvenation, Renew, Light's Vigil, Riptide) the rightmost. The client draws each icon only while that
   heal is on them, with its own countdown sweep (FA.HotIcon); nothing here reads an aura. Nothing in the row is
   clickable - the whole box still takes your heal.
 
-  The header off (switch `head`): the same row at the box's top-right corner, over the bar (where the debuff row goes
-  without a header). `/bish hots` off: no row. A box too narrow keeps the first families only (half its width at most).
+  The header off (switch `head`): the same row at the health's bottom left (never its right end, 27 Dec 2026). `/bish hots` off: no row. A box too narrow keeps the first families only (half its width at most).
 
   UNTESTED LIVE: an icon drawn over a long name's last letters on a narrow raid box (by design: the name keeps its width).
 ]]
