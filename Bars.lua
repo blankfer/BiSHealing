@@ -31,6 +31,7 @@ RU.JOBS = {
     { key = "mana", word = "MANA", tools = { "tide", "reserve", "potion", "fuel" } },
     { key = "save", word = "SAVE", tools = { "chaff", "trink1", "trink2", "res" }, timers = true },
     { key = "you", word = "YOU", tools = { "shield", "rations" }, buffs = true },
+    { key = "give", word = "GIVE", gives = true },
     { key = "totems", word = "TOTEMS", totems = true },
 }
 RU.TOOL_KEYS = { "tide", "reserve", "potion", "fuel", "chaff", "trink1", "trink2", "res", "shield", "rations" }
@@ -41,7 +42,7 @@ local function combat() return InCombatLockdown and InCombatLockdown() and true 
 local at
 for i, s in ipairs(RD.SW) do if s.key == "timers" then at = i end end
 table.insert(RD.SW, (at or #RD.SW) + 1, { key = "barwords", group = "LAYOUT", name = "Words under the buttons", layout = true,
-    tip = "MANA, SAVE, YOU, TOTEMS under the buttons. They leave when a fight starts, and for good after five days: this brings them back." })
+    tip = "MANA, SAVE, YOU, GIVE, TOTEMS under the buttons. They leave when a fight starts, and for good after five days: this brings them back." })
 
 local function kept()
     local d = NS.DB and NS.DB()
@@ -101,6 +102,13 @@ function RU.Buttons()
                 local b = CR.Button(def.key)
                 b.def = def
                 add(b, "buff", def.key)
+            end
+        end
+        if job.gives and NS.GF and CR then
+            for _, def in ipairs(NS.GF.Buttons()) do
+                local b = CR.Button(def.key)
+                b.def = def
+                add(b, "give", def.key)
             end
         end
         if job.totems then
@@ -220,6 +228,10 @@ function RU.Dress(b, kind, M)
         if b.knob then b.knob:Hide() end
     elseif kind == "buff" then
         if CR then CR.AimButton(b) end
+        rest(b, b.picTex)
+        whole(b.pic, b)
+    elseif kind == "give" then
+        NS.GF.Dress(b, M)
         rest(b, b.picTex)
         whole(b.pic, b)
     elseif kind == "timer" then

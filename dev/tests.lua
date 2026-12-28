@@ -19652,6 +19652,164 @@ do
             RD.Arm()
             RO.Stop()
         end)()
+        -- GIVE IT TO EVERYBODY NEARBY (28 Dec 2026; Gifts.lua): press and press, each press the next player without it
+        ;(function()
+            local GF, CR, FU = NS.GF, NS.CR, NS.FU
+            local keep = {}
+            for _, k in ipairs({ "UnitIsPlayer", "UnitInParty", "UnitInRaid", "UnitCanAssist", "UnitIsUnit", "UnitIsPVP", "C_NamePlate", "C_UnitAuras", "GetTime", "UnitIsConnected", "UnitAffectingCombat", "UnitLevel" }) do keep[k] = rawget(_G, k) end
+            local kr, kc, ku = C_Spell.IsSpellInRange, C_Spell.GetSpellCooldown, C_Spell.IsSpellUsable
+            local MARK, FIGHT, LEVEL = {}, {}, 60
+            local HAS, FAR, FOE, FLAG, GROUP, NOW, cool, usable = {}, {}, {}, {}, { player = true, party1 = true, party2 = true, party3 = true, party4 = true }, 5000, 0, true
+            _G.UnitIsPlayer = function(u) return STATE.units[u] and u ~= "npc" and true or false end
+            _G.UnitInParty = function(u) return GROUP[u] == true end
+            _G.UnitInRaid = function() return nil end
+            _G.UnitCanAssist = function(_, u) return not FOE[u] end
+            _G.UnitIsUnit = function(a, b) return a == b end
+            _G.UnitIsPVP = function(u) return FLAG[u] == true end
+            _G.UnitIsConnected = function() return true end
+            _G.UnitAffectingCombat = function(u) return FIGHT[u] == true end
+            _G.UnitLevel = function(u) return u == "target" and LEVEL or 60 end
+            _G.GetTime = function() return NOW end
+            _G.C_UnitAuras = setmetatable({ GetUnitAuraBySpellID = function(u, id) if id == 546 and HAS[u] then return { expirationTime = HAS[u], duration = 600 } end if id == 9885 and MARK[u] then return { expirationTime = MARK[u], duration = 1800 } end end }, { __index = keep.C_UnitAuras })
+            C_Spell.IsSpellInRange = function(_, u) return not FAR[u] end
+            C_Spell.GetSpellCooldown = function() return { startTime = cool, duration = cool > 0 and 1.5 or 0 } end
+            C_Spell.IsSpellUsable = function() return usable end
+            local function all(t) for u in pairs(GROUP) do HAS[u] = t end FU.Forget() end
+            local walk = GF.LIST[1]
+            ok(#GF.Known() == 0 and #GF.Buttons() == 0, "you do not know it: no button")
+            BOOK[90] = { name = "Water Walking", rank = "" }
+            NS.FM.BookChanged()
+            ok(#GF.Known() == 1 and #GF.Buttons() == 0, "you know it, but it is off until you want it")
+            SlashCmdList.BISHEALING("give on")
+            RD.Arm()
+            local b = CR.btn.walk
+            ok(RD.Sw("handout") and b and b:IsShown() and b.ruKind == "give", "/bish give on: its button stands on the mini action bars")
+            local function press() CR.AimButton(b) return b:GetAttribute("*macrotext1") end
+            FU.Forget()
+            ok(press() == "/cast [@player,nocombat] Water Walking", "you first", press())
+            HAS.player = NOW + 600 FU.Forget()
+            ok(press() == "/cast [@party1,nocombat] Water Walking", "then your group, one a press", press())
+            cool = NOW - 0.5
+            ok(press() == "", "the last cast still in the way: this press does nothing, nobody is walked past", press())
+            cool = 0
+            HAS.party1 = NOW + 600 HAS.party2 = NOW + 30 FAR.party3 = true FU.Forget()
+            ok(press() == "/cast [@party2,nocombat] Water Walking", "under a minute left counts as not having it", press())
+            all(NOW + 600)
+            ok(press() == "/targetnearestfriendplayer [nocombat]", "everybody has it: the press looks for the next player near you", press())
+            -- a stranger
+            STATE.units.target = true
+            local function retarget() FU.watcher:GetScript("OnEvent")(FU.watcher, "PLAYER_TARGET_CHANGED") end
+            retarget()
+            ok(b:GetAttribute("*macrotext1") == "/cast [@target,nocombat] Water Walking\n/targetnearestfriendplayer [nocombat]",
+               "a stranger without it: cast on them, and the same press moves on", b:GetAttribute("*macrotext1"))
+            HAS.target = NOW + 500
+            retarget()
+            cool = NOW - 0.5
+            ok(press() == "/targetnearestfriendplayer [nocombat]", "one who has it is skipped at once, without waiting for the last cast", press())
+            cool = 0
+            HAS.target = nil
+            for word, t in pairs({ ["the other side"] = FOE, ["out of reach"] = FAR, ["flagged for PvP while you are not"] = FLAG, ["a stranger in a fight"] = FIGHT }) do
+                t.target = true FU.Forget("target")
+                ok(press() == "/targetnearestfriendplayer [nocombat]", word .. ": skipped", press())
+                t.target = nil
+            end
+            FLAG.target, FLAG.player = true, true FU.Forget("target")
+            ok(press():find("@target", 1, true), "both flagged: they get it")
+            FLAG = {}
+            HAS.target = secretNumber(5) FU.Forget("target")
+            ok(press() == "/targetnearestfriendplayer [nocombat]", "the game hides their buffs: never guessed, skipped")
+            HAS.target = nil
+            usable = false FU.Forget("target")
+            ok(press() == "", "no mana or no reagent: nothing happens, nobody is walked past", press())
+            usable = true
+            -- how many near you still need it
+            local P = {}
+            for i = 1, 30 do P[i] = { namePlateUnitToken = "nameplate" .. i } STATE.units["nameplate" .. i] = true end
+            HAS.nameplate1 = NOW + 600
+            _G.C_NamePlate = { GetNamePlates = function() return P end }
+            local calls = dofile("../_bisdev/dev/cost.lua").Count(function() GF.Aim(b) end)
+            print(("   cost: one look at 12 name plates and the group = %d calls (every two seconds at most, out of a fight)"):format(calls))
+            ok(b.many == GF.PLATES - 1 and b.manyText.__text == GF.PLATES - 1, "the number on it: who still needs it, by their name plates", b.many)
+            ok(calls <= 420, "a full town square: in its budget", calls)
+            HAS.nameplate1 = nil
+            GF.Aim(b)
+            ok(b.many == GF.PLATES, "a name plate that went to somebody else is asked anew", b.many)
+            HAS.nameplate1 = NOW + 600
+            GROUP.nameplate2 = true
+            GF.Aim(b)
+            ok(b.many == GF.PLATES - 2, "your own group is not counted twice", b.many)
+            _G.C_NamePlate = nil
+            GF.Aim(b)
+            ok(b.many == 1, "no name plates on: at least your target", b.many)
+            -- the class's own buff walks the same way (his druid, Mark of the Wild)
+            STATE.instance = "party"
+            HAS.target = NOW + 500 FU.Forget("target")
+            ok(press() == "", "in a dungeon a press never picks another target", press())
+            STATE.instance, HAS.target = nil, nil
+            for r, id in ipairs({ 1126, 5232, 6756, 5234, 8907, 9884, 9885 }) do BOOK[90 + r] = { name = "Mark of the Wild", rank = "Rank " .. r, id = id } end
+            NS.FM.BookChanged()
+            RD.SetSw("cbtns", false)
+            SlashCmdList.BISHEALING("give on")
+            RD.Arm()
+            local mk = CR.btn.mark
+            ok(RD.Sw("cbtns") and mk and mk:IsShown(), "/bish give on: the class buttons come with it")
+            local function mpress() CR.AimButton(mk) return mk:GetAttribute("*macrotext1") end
+            for u in pairs(GROUP) do MARK[u] = NOW + 1700 end
+            MARK.party2 = nil
+            STATE.units.target = nil FU.Forget()
+            ok(mpress() == "/cast [@party2] Mark of the Wild(Rank 7)", "your own group first", mpress())
+            MARK.party2 = NOW + 1700 FU.Forget()
+            ok(mpress() == GF.LOOK, "the group has it: the press goes to the next player near you", mpress())
+            STATE.units.target = true FU.Forget("target")
+            ok(mpress() == "/cast [@target,nocombat] Mark of the Wild(Rank 7)\n" .. GF.LOOK, "a stranger without it: Mark, and on to the next", mpress())
+            LEVEL = 12
+            local low = mpress():match("Rank (%d)")
+            ok(low and tonumber(low) < 7, "a level 12 gets the highest rank a level 12 can hold", mpress())
+            LEVEL = 60
+            FIGHT.target = true
+            ok(mpress() == GF.LOOK, "a stranger in a fight is left alone (it would pull you in)", mpress())
+            FIGHT.target = nil
+            cool = NOW - 0.5
+            ok(mpress() == nil, "the last cast still in the way: nobody is walked past", mpress())
+            cool = 0
+            MARK.target = NOW + 1700 FU.Forget("target")
+            ok(mpress() == GF.LOOK, "one who has it is skipped", mpress())
+            MARK.target = nil FU.Forget("target")
+            STATE.instance = "raid"
+            ok(mpress() == "/cast [@target] Mark of the Wild(Rank 7)", "in a raid the button is as it was", mpress())
+            STATE.instance = nil
+            SlashCmdList.BISHEALING("give off")
+            FU.Forget("target")
+            ok(mpress() == "/cast [@target] Mark of the Wild(Rank 7)", "switched off: as it was", mpress())
+            SlashCmdList.BISHEALING("give on")
+            RD.SetSw("cbtns", false)
+            for r = 1, 7 do BOOK[90 + r] = nil end
+            NS.FM.BookChanged()
+            FU.Forget()
+            RD.Arm()
+            press()
+            -- a fight
+            local was = b:GetAttribute("*macrotext1")
+            STATE.inCombat = true
+            fire(GF.events, "PLAYER_REGEN_DISABLED")
+            ok(b.face.__alpha == RD.Faded() and press() == was and GF.Next(walk) == nil and GF.Soon() == false, "a fight: dark, never aimed, nothing asked")
+            local bad = 0
+            for line in (was .. "\n" .. GF.LOOK):gmatch("[^\n]+") do if not line:find("nocombat", 1, true) then bad = bad + 1 end end
+            ok(bad == 0, "and every line it may still hold does nothing in one: your target stays yours", was)
+            STATE.inCombat = false
+            SlashCmdList.BISHEALING("give off")
+            RD.Arm()
+            ok(not b:IsShown(), "/bish give off: gone")
+            for i = 1, 30 do STATE.units["nameplate" .. i] = nil end
+            STATE.units.target = nil
+            for k in pairs({ UnitIsPlayer = 1, UnitInParty = 1, UnitInRaid = 1, UnitCanAssist = 1, UnitIsUnit = 1, UnitIsPVP = 1, C_NamePlate = 1, C_UnitAuras = 1, GetTime = 1, UnitIsConnected = 1, UnitAffectingCombat = 1, UnitLevel = 1 }) do _G[k] = keep[k] end
+            C_Spell.IsSpellInRange, C_Spell.GetSpellCooldown, C_Spell.IsSpellUsable = kr, kc, ku
+            BOOK[90] = nil
+            NS.FM.BookChanged()
+            FU.Forget()
+            party()
+            RD.Arm()
+        end)()
         -- NO EDGE ON THE DEAD, a word on solid ground, inside the clear part
         local p1 = spOf("party1")
         STATE.dead = { party1 = true }

@@ -787,6 +787,19 @@ function NS.DO.deck(word)
     Print("the %s deck after a /reload", word)
 end
 
+--- Water Walking, Unending Breath and Water Breathing on the mini action bars (Gifts.lua).
+function NS.DO.give(word)
+    local RD, GF = NS.RD, NS.GF
+    if not (RD and GF) then return end
+    local on = word == "on" or (word ~= "off" and not RD.Sw("handout"))
+    if on and GF.HasBuffs() then RD.SetSw("cbtns", true) end
+    RD.SetSw("handout", on)
+    if #GF.Known() == 0 and not GF.HasBuffs() then Print("give: you know no buff for other people yet") return on end
+    Print("give is %s%s", on and "|cff4fd0cfon|r: keep pressing its button, each press goes to the next player near you without it" or "|cfff08cb0off|r",
+        InCombatLockdown and InCombatLockdown() and " (when this fight ends)" or "")
+    return on
+end
+
 --- /bish vip (your target, on or off) | list | clear: the people you want up with the tanks (RD.IsVip).
 function NS.DO.vip(word)
     local RD = NS.RD
@@ -2521,6 +2534,8 @@ SlashCmdList.BISHEALING = function(input)
         NS.DO.tank()
     elseif msg == "deck" or msg:match("^deck%s+%a+$") then
         NS.DO.deck(msg:match("^deck%s+(%a+)$"))
+    elseif msg == "give" or msg:match("^give%s+%a+$") then
+        NS.DO.give(msg:match("^give%s+(%a+)$"))
     elseif msg == "vip" or msg:match("^vip%s+%a+$") then
         NS.DO.vip(msg:match("^vip%s+(%a+)$"))
     elseif msg == "now" then

@@ -221,6 +221,7 @@ end
 function CR.AimButton(b)
     local def = b and b.def
     if not def or combat() then return false end
+    if def.kind == "give" then return NS.GF.Aim(b, true) end
     local left, shift = CR.Spells(def)
     local unit, rank
     if def.kind ~= "seal" then unit, rank = FU.Target(def.fam) end
@@ -232,6 +233,7 @@ function CR.AimButton(b)
         return unit and ("/cast [@" .. unit .. "] " .. s) or nil
     end
     local m1, m2 = cast(left), cast(shift)
+    if def.kind == "buff" and NS.GF then m1 = NS.GF.Walk(def.fam, unit, rank, m1) end      -- on to strangers (Gifts.lua)
     if m1 ~= b.m1 then
         b:SetAttribute("*type1", m1 and "macro" or nil)
         b:SetAttribute("*macrotext1", m1)
@@ -263,6 +265,7 @@ end
 function CR.Tip(b)
     if not (GameTooltip and b.def) then return end
     local def = b.def
+    if def.kind == "give" then return NS.GF.Tip(b) end
     GameTooltip:SetOwner(b, "ANCHOR_TOP")
     GameTooltip:AddLine((b.left or (def.fam and def.fam.name) or "SEAL"):upper())
     if def.kind == "seal" then
@@ -276,7 +279,7 @@ function CR.Tip(b)
         local left = FU.Left(b.unit, def.fam)
         GameTooltip:AddLine("Next: " .. nameOf(b.unit) .. (left and left > 0 and ("  (" .. CR.Clock(left) .. " left)") or "  (missing)"), 1, 1, 1, true)
     else
-        GameTooltip:AddLine("Nobody in reach needs it.", 1, 1, 1, true)
+        GameTooltip:AddLine(b.m1 == (NS.GF and NS.GF.LOOK) and "Your group has it. Keep pressing: each press goes to the next player near you without it." or "Nobody in reach needs it.", 1, 1, 1, true)
     end
     if b.shift then
         local id, n = FU.Reagent(def.fam)
@@ -614,6 +617,7 @@ function CR.Over()
     return not combat() and over(CR.menu)
 end
 function CR.Show(b, stay)
+    if b and b.def and b.def.kind == "give" then return end
     if not (b and b.def and b:IsVisible()) then return false end
     if not stay and not (over(b) and ask(IsShiftKeyDown)) then return false end
     local lines = CR.MenuLines(b)
