@@ -1915,7 +1915,7 @@ function RD.SwPreset(name)
     if not p then return nil end
     local t, old = {}, db().sw
     for _, s in ipairs(RD.SW) do
-        if s.layout then t[s.key] = type(old) == "table" and old[s.key] or nil   -- the layout keeps what it was
+        if s.layout then if type(old) == "table" then t[s.key] = old[s.key] end   -- the layout keeps what it was, a "no" too
         else t[s.key] = p[s.key] == true end
     end
     db().sw = t

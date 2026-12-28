@@ -19,8 +19,8 @@
   away: it is on the screen only when all before it are up and it is not. "all": they stand on each other; each buff that is
   up takes its own row out of the pile and the rest move down.
 
-  WHEN IT ROLLS. The game moves the row, so nothing tells us the moment. "keep" = a wheel that turns every RI.TURN seconds,
-  played by the client. "once" = it rolls when a buff of yours ran out (the game's own combat text says that much, plainly),
+  WHEN IT ROLLS. The game moves the row, so nothing tells us the moment. "keep" = it flashes all the time it is up,
+  played by the client. It rolls when a buff of yours ran out (the game's own combat text says that much, plainly),
   at the pull and after your cast. No OnUpdate, nothing asked in a fight.
 
   SEEN LIVE 28 Dec 2026: a weapon's buff put on = its row left the screen and the pile closed the gap. ]]
@@ -33,15 +33,14 @@ NS.RI = RI
 
 RI.MOST = 4                                 -- buffs in the plan
 RI.AWAY = 8000                              -- one screen, and more than any screen
-RI.TURN = 2                                 -- seconds between two turns of a wheel that keeps rolling
+RI.FLASH, RI.LOW = 0.4, 0.25                -- "Keep flashing" (Arn, 28 Dec 2026: "instead of keep rollion keep flashing"): seconds down, the same up; how dark (a bit over once a second)
 RI.ROLL, RI.JUMP = 0.22, 0.01                -- the bar's roll; back up where nobody sees it
 RI.SLIDE = 0.6                              -- how far it slides, of the band's height
 RI.FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"       -- (the shield alarm's own: Arn, "look how cleaner the old one looks")
 RI.TEMPLATE = "DisableUntrustedLayoutScriptsTemplate"
-RI.LOOKS = { { "tile", "Bar", 46 }, { "words", "Words", 72 }, { "pic", "Picture", 72 } }      -- (screen pixels high, on a 1440 screen)
+RI.LOOKS = { { "tile", "Bar", 46 }, { "words", "Words", 72 }, { "pic", "Picture", 96 } }      -- (screen pixels high, on a 1440 screen)
 RI.RED, RI.AMBER = { 0.91, 0.15, 0.12 }, { 1.00, 0.69, 0.24 }       -- the first of the plan, the ones after it -- art
 RI.DARK, RI.WHITE = { 0.07, 0.09, 0.11 }, { 1, 1, 1 }       -- art
-RI.NOW = "CAST IT NOW"
 
 local function fight() return (InCombatLockdown and InCombatLockdown()) and true or false end
 local function ask(f, ...)
@@ -217,8 +216,8 @@ end
 --- { key, words, { { value, word, tip }, ... } }; the first one = what it starts with.
 RI.OPTS = {
     { "look", "How it looks", { { "tile", "Bar", "As wide as your boxes, right over them." }, { "words", "Words", "The biggest: the name, over your character." },
-                                { "pic", "Picture", "The spell's picture with its name, over your character." } } },
-    { "again", "After it rolled in", { { "once", "Stand still" }, { "keep", "Keep rolling", "It rolls again every " .. RI.TURN .. " seconds until you cast it." } } },
+                                { "pic", "Picture", "The spell's picture alone, over your character. Red round it: the first of your list." } } },
+    { "again", "After it rolled in", { { "once", "Stand still" }, { "keep", "Keep flashing", "It flashes until you cast it." } } },
     { "when", "When", { { "fight", "In a fight" }, { "always", "Always", "Also while you walk around." } } },
     { "many", "More than one gone", { { "first", "One by one", "The first of your list. Cast it and the next one rolls in." }, { "all", "All of them", "On top of each other, the first one lowest and red." } } },
 }
@@ -276,19 +275,19 @@ local function face(parent, d, level)
     if not f then return nil end
     f:SetAllPoints(parent)
     f.ground = f:CreateTexture(nil, "BACKGROUND")
-    f.ground:SetPoint("TOPLEFT", f, "TOPLEFT", d.pic or 0, 0)
-    f.ground:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
+    f.ground:SetAllPoints(f)
     f.ground:SetColorTexture(d.ground[1], d.ground[2], d.ground[3], 1)
-    if d.pic then
+    if d.pic then                                            -- the picture alone, its colour round it (Arn, 28 Dec 2026: "why would it say picuture and also say the words")
         f.icon = f:CreateTexture(nil, "ARTWORK")
-        f.icon:SetPoint("LEFT", f, "LEFT", 0, 0)
+        f.icon:SetPoint("CENTER", f, "CENTER", 0, 0)
         f.icon:SetSize(d.pic, d.pic)
         f.icon:SetTexture(d.icon)
         if f.icon.SetTexCoord then f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+        return f
     end
     f.text = f:CreateFontString(nil, "OVERLAY")
     f.text:SetFont(RI.FONT, d.size, d.ink == RI.DARK and "" or "OUTLINE")      -- (a black line round dark letters is a smudge)
-    f.text:SetPoint("CENTER", f, "CENTER", (d.pic or 0) / 2, 0)
+    f.text:SetPoint("CENTER", f, "CENTER", 0, 0)
     f.text:SetTextColor(d.ink[1], d.ink[2], d.ink[3], 1)
     f.text:SetText(d.text)
     return f
@@ -312,22 +311,15 @@ local function turns(f, list, loop)
     return g
 end
 --- The wheel `w` x `h`: `a` rolls in from the top. One that keeps rolling has `b` on its other side.
-function RI.Wheel(parent, w, h, a, b)
+function RI.Wheel(parent, w, h, a, keep)
     local d = make(parent)
     if not d then return nil end
     d:SetSize(w, h)
-    local base = d:GetFrameLevel()
-    local T, R, J, up = RI.TURN, RI.ROLL, RI.JUMP, math.floor(h * RI.SLIDE + 0.5)
-    d.groups = {}
-    local back = b and face(d, b, base + 1)
-    d.a = face(d, a, base + 2)
-    if not d.a or b and not back then return nil end
-    d.b = back or nil
-    if b then                                                -- in, stand, out at the bottom; the other side the other way round. Both take two turns, to the hundredth
-        d.a:SetAlpha(0)
-        d.groups[1] = turns(d.a, { { 0, J, nil, nil, up }, { 0, R, 0, 1, -up }, { T - R, R, 1, 0, -up, T - R - J } }, true)
-        d.groups[2] = turns(d.b, { { J, R, 1, 0, -up }, { 0, J, nil, nil, 2 * up }, { T - R - J, R, 0, 1, -up, T - R - J } }, true)
-    else d.groups[1] = turns(d.a, { { 0, J, 1, 0, up }, { 0, R, 0, 1, -up } }) end      -- (never played = it stands there)
+    local R, J, up, F = RI.ROLL, RI.JUMP, math.floor(h * RI.SLIDE + 0.5), RI.FLASH
+    d.a = face(d, a, d:GetFrameLevel() + 2)
+    if not d.a then return nil end
+    d.groups = { turns(d.a, { { 0, J, 1, 0, up }, { 0, R, 0, 1, -up } }) }                                      -- (never played = it stands there)
+    if keep then d.groups[2] = turns(d, { { 0, F, 1, RI.LOW, 0 }, { 0, F, RI.LOW, 1, 0 } }, true) end      -- (on the frame round it: the roll has the inner one's alpha)
     return d
 end
 --- How wide these letters stand, in the row's own pixels. Asked on a line of its own that nobody sees: nothing below a container may be measured.
@@ -359,16 +351,14 @@ function RI.Row(parent, e, o)
     row:SetSize(o.w, o.h)
     row.wheels, row.word = {}, RI.Word(e):upper()
     local tall, bar = o.h - 3, o.look == "tile"
-    local pic = o.look == "pic" and tall or nil
-    local size, w = fit(row.word, math.floor(o.h * 0.66), o.w - (bar and 24 or (pic or 0) + 60))
-    local now = RI.Wide(RI.NOW, size)
-    if now > o.w - 24 then size = fit(RI.NOW, size, o.w - 24) end
-    local wide = bar and o.w or math.floor(math.max(w, now) + size + 0.5) + (pic or 0)
+    local pic = o.look == "pic" and tall - 2 * math.max(3, math.floor(tall / 20)) or nil
+    local size, w = fit(row.word, math.floor(o.h * 0.66), o.w - (bar and 24 or 60))
+    local wide = bar and o.w or pic and tall or math.floor(w + size + 0.5)
     local function side(text)
         return { text = text, size = size, pic = pic, ink = o.first and RI.WHITE or RI.DARK, ground = o.first and RI.RED or RI.AMBER,
                  icon = pic and (ask(C_Spell and C_Spell.GetSpellTexture, (RI.Spell(e))) or (e.hand and ask(GetInventoryItemTexture, "player", 16 + e.hand)) or 136048) }
     end
-    local d = RI.Wheel(row, wide, tall, side(row.word), o.keep and side(RI.NOW) or nil)
+    local d = RI.Wheel(row, wide, tall, side(row.word), o.keep)
     if not d then return nil end
     d:SetPoint("LEFT", row, "LEFT", math.floor((o.w - wide) / 2), 0)
     row.wheels[1] = d
@@ -444,6 +434,8 @@ function RI.Room()
     if not (h and h.live and h.look == "tile" and h.on) then return 0 end
     return (h.many == "all" and #h.rows or 1) * h.h * h:GetScale() + 4
 end
+--- Is this what tells you now? Then the thin red band (ShieldAlarm.lua) and its room are gone (Arn, 28 Dec 2026, with both on his screen: "still got 2").
+function RI.Stands() return RI.Want() and not RI.failed and #RI.Plan() > 0 end
 function RI.Want()
     if not RD.Sw("rollin") and not RI.over then return false end
     if NS.FI and NS.FI.on then return false end               -- (the deck is introducing itself)
@@ -543,7 +535,7 @@ end
 --- Roll in again (standing still between two times).
 function RI.Again()
     local h = RI.host
-    if not (h and h.on) or RI.Get("again") == "keep" then return false end
+    if not (h and h.on) then return false end
     for _, row in ipairs(h.rows) do RI.Play(row, true) end
     return true
 end
@@ -590,6 +582,16 @@ function RI.TryStop()
 end
 
 -- ------------------------------------------------------------------ what it listens to
+--- The thin band steps aside for this one, and comes back when this one cannot stand: the deck is laid out again for its room.
+local build = RI.Build
+function RI.Build()
+    local done = build()
+    if RI.laid ~= nil and not fight() and RI.laid ~= RI.Stands() and RD.Sw("shieldalarm") and RD.Active and RD.Active() then
+        RI.laid = nil
+        RD.Arm()
+    end
+    return done
+end
 function RI.Soon()
     if RI.armed or not (C_Timer and C_Timer.After) then return false end
     RI.armed = true
@@ -630,7 +632,7 @@ end)
 ev:RegisterEvent("PLAYER_LOGIN")
 -- the deck lays itself out: another width, another place, or the switch just changed
 local band = RD.ShieldBand
-if band then function RD.ShieldBand(...) RI.Soon() return band(...) end end
+if band then function RD.ShieldBand(...) RI.laid = RI.Stands() RI.Soon() return band(...) end end
 local apply = RD.SwApply
 if apply then function RD.SwApply(...) RI.Soon() return apply(...) end end
 

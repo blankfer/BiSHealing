@@ -20503,7 +20503,8 @@ do
 
             -- HIS FIRST LOOK AT IT (28 Dec 2026, four screenshots): what stood there and had no business there
             do
-                local want, target = r.sw.shieldalarm, NS.FS.Target
+                local want, target, big = r.sw.shieldalarm, NS.FS.Target, r.sw.rollin
+                r.sw.rollin = false
                 NS.FS.Target = function() return "Water Shield", { 24398 } end
                 r.sw.shieldalarm = true
                 RD.Arm()
@@ -20522,7 +20523,7 @@ do
                 ok(tip == 1, "without a question it says what it is")
                 GameTooltip.SetOwner = owner
                 ok(RD.ShieldBandH() > 0 and r.sw.shieldalarm == true, "never mind: your alarm is back")
-                r.sw.shieldalarm, NS.FS.Target = want, target
+                r.sw.shieldalarm, NS.FS.Target, r.sw.rollin = want, target, big
                 RD.Arm()
                 -- the kick's picture and the number under it
                 local sp = box("party1")
@@ -22967,7 +22968,8 @@ do
             local d = db.radar
             d.sw = d.sw or {}
             local keepSw, keepTarget, keepQuiet, keepSelf = d.sw.shieldalarm, FS.Target, db.buffQuiet, db.selfBuffs
-            local keepPlay, keepSounds = FS.Play, FS.Sounds
+            local keepPlay, keepSounds, keepBig = FS.Play, FS.Sounds, d.sw.rollin
+            d.sw.rollin = false                                       -- (the thin band by itself; the big one takes its place, see ROLLIN)
             local sounds = 0
             FS.Sounds = function() sounds = sounds + 1 return 1 end
             -- the rows: a REMINDERS group after BOSS, out of the presets' reach, the alarm off for everyone to start
@@ -23098,7 +23100,7 @@ do
             ok(inFlow, "the row flows with the panel's columns")
             -- put it all back
             FS.Target, FS.Play, FS.Sounds = keepTarget, keepPlay, keepSounds
-            d.sw.shieldalarm, db.buffQuiet, db.selfBuffs = keepSw, keepQuiet, keepSelf
+            d.sw.shieldalarm, db.buffQuiet, db.selfBuffs, d.sw.rollin = keepSw, keepQuiet, keepSelf, keepBig
             SA.Drop()
             RD.ConsoleLayout()
         else
@@ -24681,6 +24683,31 @@ end)()
     ok(words() == "Water Shield", "both in an old list: only the first is asked for", words())
     ok(RI.Pick("lightning", false) and RI.Pick("lightning", true) and words() == "Lightning Shield" and #d.radar.rollin.list == 1, "the other one ticked: it takes the first one's place", words())
     ok(RI.Pick("water", true) and words() == "Water Shield", "and back", words())
+    -- NEVER TWICE (28 Dec 2026, Arn, with the big one and the thin red band on his screen: "still got 2")
+    do
+        local kT, kSw, arms, kArm, kAct, kDeck = NS.FS.Target, d.radar.sw.shieldalarm, 0, RD.Arm, RD.Active, RD.Deck
+        RD.Deck = function() return true end
+        NS.FS.Target = function() return "Water Shield", { 1001 } end
+        d.radar.sw.shieldalarm = true
+        RI.Build()
+        ok(RI.Stands() and RD.ShieldBandH() == 0 and not NS.SA.Want(), "the big one stands: no thin band and no room for it")
+        RD.Arm, RD.Active = function() arms = arms + 1 end, function() return true end
+        RI.laid = true
+        RI.Build()
+        ok(arms == 0, "nothing changed: the deck stays as it is", arms)
+        RI.failed = "the game would not build it"
+        ok(not RI.Stands() and RD.ShieldBandH() > 0, "the game refused it: the thin one is back")
+        RI.failed = nil
+        d.radar.sw.rollin = false
+        RI.Build()
+        ok(arms == 1, "turned off: the deck makes room for the thin one again, once", arms)
+        RI.Build()
+        ok(arms == 1, "and is not laid out over and over", arms)
+        d.radar.sw.rollin = true
+        RD.Arm, RD.Active, RD.Deck, RI.laid = kArm, kAct, kDeck, nil
+        NS.FS.Target, d.radar.sw.shieldalarm = kT, kSw
+        RI.Build()
+    end
     d.radar.rollin.list = nil
     shields[1].one, shields[2].one = nil, nil                -- (from here they stand for any two buffs)
     -- the looks
@@ -24740,30 +24767,26 @@ end)()
     RI.Set("again", "keep")
     row = RI.host.rows[1]
     do
-        local same, bad, stood = true, nil, 0
-        for i, w in ipairs(row.wheels) do
-            for _, f in ipairs({ w.a, w.b }) do
-                local _, _, all = at(f, 0)
-                if math.abs(all - 2 * RI.TURN) > 1e-6 or f.__animGroups[1].looping ~= "REPEAT" then same = all end
-            end
-            -- at every moment of three rounds: one side stands at its place alone, or the two change over
-            for ms = 0, 12000, 20 do
-                local t = ms / 1000 + 0.0051
-                local a, ya = at(w.a, t)
-                local b, yb = at(w.b, t)
-                if a > 0.999 and b < 0.001 and math.abs(ya) < 0.01 or b > 0.999 and a < 0.001 and math.abs(yb) < 0.01 then stood = stood + 1
-                elseif a + b < 0.9 or a + b > 1.1 then bad = i .. " at " .. t .. ": " .. a .. " and " .. b end
-            end
+        local w = row.wheels[1]
+        ok(#w.groups == 2 and not w.groups[1].looping and w.groups[2].looping == "REPEAT", "keep flashing: it rolls in once, and flashes until it goes")
+        local lo, hi, moved, ups = 1, 0, 0, 0
+        local was
+        for ms = 0, 4000, 10 do
+            local a, y = at(w, ms / 1000)
+            lo, hi, moved = math.min(lo, a), math.max(hi, a), math.max(moved, math.abs(y))
+            if was and was < 0.5 and a >= 0.5 then ups = ups + 1 end
+            was = a
         end
-        ok(same == true and #row.wheels[1].groups == 2, "keep rolling: every wheel turns in the same time, so they never drift", same)
-        ok(not bad and stood > 0.85 * 601 * #row.wheels, "never both, never none: one side stands, then they change over", (bad or "") .. " stood " .. stood)
+        ok(lo < 0.3 and lo > 0.1 and hi > 0.98 and moved == 0, "dark and bright, never gone, never moving", lo .. " " .. hi .. " " .. moved)
+        ok(ups / 4 >= 1 and ups / 4 < 3, "under three times a second: safe for the eyes", ups / 4)
+        ok(select(3, at(w.a, 0)) == RI.JUMP + RI.ROLL, "the roll itself as before")
     end
     RI.Set("look", "words")
     row = RI.host.rows[1]
-    ok(#row.wheels == 1 and row.wheels[1].a.text.__text == "WATER SHIELD" and row.wheels[1].b.text.__text == RI.NOW, "words: the name, and what to do on its other side")
+    ok(#row.wheels == 1 and row.wheels[1].a.text.__text == "WATER SHIELD", "words: the name, nothing else to read")
     RI.Set("look", "pic")
     do local f = RI.host.rows[1].wheels[1]
-        ok(#RI.host.rows[1].wheels == 1 and f.a.icon.__parent == f.a and f.b.icon and f.a.ground.points[1][4] == f.a.icon.__w and f.a.text.__text == "WATER SHIELD", "picture: the picture, the ground beside it and the name, one piece") end
+        ok(#RI.host.rows[1].wheels == 1 and f.a.icon.__parent == f.a and not f.a.text and f.__w == f.__h and f.a.icon.__w < f.__w, "picture: the picture alone, its colour round it, no words") end
     RI.Set("look", "nonsense")
     ok(RI.Get("look") == "tile", "a word it does not know reads as the first look")
     local before = #boxes

@@ -48,7 +48,7 @@ local REM = {
     { key = "buffsound", group = "REMINDERS", name = "Sound when it drops", layout = true,
       tip = "A sound the moment your buff falls off - the game plays it, so it works mid-fight. The same setting as the options window's." },
     { key = "shieldalarm", group = "REMINDERS", name = "Shield alarm", off = true, layout = true,
-      tip = "A red band across the top of the deck while your watched buff is not on you - mid-fight too: the game covers it while the buff is up. Looks only: recast with the shield button or your key." },
+      tip = "A red band across the top of the deck while your watched buff is not on you - mid-fight too: the game covers it while the buff is up. It steps aside while \"Missing buffs roll in\" is on: that is the big one." },
 }
 for k, s in ipairs(REM) do table.insert(RD.SW, (at or #RD.SW) + k, s) end
 RD.SW_OFF = RD.SW_OFF or {}
@@ -288,6 +288,7 @@ end
 function SA.Want()
     if not RD.Sw("shieldalarm") then return false end
     if not (RD.Deck and RD.Deck()) then return false end
+    if NS.RI and NS.RI.Stands() then return false end          -- (the big one says it: never twice)
     local FA = NS.FA
     if not (FA and FA.Available and FA.Available() and FA.AddSlot) then return false end
     return FS.Target() ~= nil
@@ -437,6 +438,7 @@ end
 function SA.Report()
     if SA.failed then return "shield alarm: " .. SA.failed end
     if not RD.Sw("shieldalarm") then return "shield alarm: off (BiS>Deck, REMINDERS)" end
+    if NS.RI and NS.RI.Stands() then return "shield alarm: \"Missing buffs roll in\" says it, big" end
     if not SA.Want() then return "shield alarm: nothing to watch here (deck off, or no watched buff you know)" end
     return ("shield alarm: on, %s"):format(SA.band and SA.band:IsShown() and "the band is up" or "laid out at the next deck layout")
 end
