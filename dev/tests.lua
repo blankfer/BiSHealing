@@ -19205,6 +19205,8 @@ do
                             if fs:IsShown() and type(fs.__text) == "string" and fs.__text ~= "" and fs:GetAlpha() > 0 and onBox(fs, sp) then
                                 seen = seen + 1
                                 local tw = real(fs)
+                                local tag = sp.tideTag
+                                if tag and fs == tag.text and tw > tag:GetWidth() then bad[fs.__text .. " past its tag"] = math.floor(R - L) end
                                 if fs.__w then
                                     if tw > fs.__w and fs.__wrap ~= false then wrap[fs.__text] = math.floor(R - L) end
                                 elseif tw > R - L then bad[fs.__text .. " at " .. (fs.__size or 0)] = math.floor(R - L) end
