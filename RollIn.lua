@@ -535,7 +535,7 @@ end
 function RI.See()
     local h = RI.host
     if not h then return false end
-    local on = h.live and (RI.Get("when") == "always" or RI.fighting == true) and not RI.dead and not RI.try or false
+    local on = h.live and (RI.Get("when") == "always" or RI.fighting == true) and (not RI.over or not RI.fighting or RD.Sw("rollin")) and not RI.dead and not RI.try or false
     h:SetAlpha(on and 1 or 0)
     if on ~= h.on then
         h.on = on
@@ -618,6 +618,7 @@ ev:SetScript("OnEvent", function(_, e, a, _, id)
         RI.See()
     elseif e == "PLAYER_REGEN_ENABLED" then
         RI.fighting = false
+        if RI.over then RI.over = nil RI.late = true end          -- (a pull in the middle of the probe's round: back to yours)
         RI.See()
         if RI.late then RI.Build() end
     elseif e == "PLAYER_DEAD" then RI.dead = true RI.See()

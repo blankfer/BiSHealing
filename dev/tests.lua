@@ -24682,6 +24682,12 @@ end)()
         d.radar.sw.rollin = false RI.Build() ok(RI.host.live, "with the switch off too") d.radar.sw.rollin = true
         SlashCmdList.BISHEALING("rollin over look=words") ok(RI.Get("look") == "words" and #RI.Plan() == 1, "the next one starts from yours")
         STATE.inCombat = true SlashCmdList.BISHEALING("rollin over look=pic") ok(RI.Get("look") == "words", "never in a fight") STATE.inCombat = false
+        do      -- a pull in the middle of it
+            d.radar.sw.rollin = false STATE.inCombat = true fire(RI.ev, "PLAYER_REGEN_DISABLED") ok(RI.host.__alpha == 0, "a pull, yours is off: nothing in the fight")
+            STATE.inCombat = false fire(RI.ev, "PLAYER_REGEN_ENABLED") ok(RI.over == nil and not RI.host.live, "after it: off, as it was") d.radar.sw.rollin = true RI.Build()
+            SlashCmdList.BISHEALING("rollin over look=words when=always") STATE.inCombat = true fire(RI.ev, "PLAYER_REGEN_DISABLED") ok(RI.host.__alpha == 1, "yours is on: you are still told")
+            STATE.inCombat = false fire(RI.ev, "PLAYER_REGEN_ENABLED") ok(RI.over == nil and RI.host.look == "tile", "and your own look again", RI.host.look)
+        end
         SlashCmdList.BISHEALING("rollin over none") ok(RI.over == nil and RI.Get("look") == "tile" and kept() == list, "and back")
         SlashCmdList.BISHEALING("rollin over look=words") RI.Set("look", "tile") ok(RI.over == nil, "your own press ends it")
         RI.Pick("lightning", true) ok(kept() == was, "as it was", kept())
