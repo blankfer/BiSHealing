@@ -73,7 +73,7 @@ end
 --- { key, word = what it says, any = the spells (one of them is enough), fam = a buff somebody else may give you (Buffs.lua's
 --- ids), ids = the same by hand, hand = a weapon's own buff: 0 main hand, 1 off hand }
 RI.FAM = {
-    SHAMAN = { { key = "water", any = { "Water Shield" } }, { key = "lightning", any = { "Lightning Shield" } },
+    SHAMAN = { { key = "water", any = { "Water Shield" }, one = "shield" }, { key = "lightning", any = { "Lightning Shield" }, one = "shield" },
                { key = "imbue", word = "Weapon Buff", hand = 0, any = { "Windfury Weapon", "Flametongue Weapon", "Rockbiter Weapon", "Frostbrand Weapon", "Earthliving Weapon" } } },
     PRIEST = { { key = "inner", any = { "Inner Fire" } }, { key = "fort", word = "Fortitude", fam = "fort" }, { key = "spirit", word = "Spirit", fam = "spirit" },
                { key = "form", any = { "Shadowform" } }, { key = "shadow", word = "Shadow Protection", fam = "shadow" } },
@@ -165,7 +165,14 @@ function RI.Plan()
     local by, out, list = {}, {}, RI.DB().list
     if RI.over and RI.over.list then list = {} for i, e in ipairs(RI.All()) do list[i] = e.key end end
     for _, e in ipairs(RI.All()) do by[e.key] = e end
-    for _, k in ipairs(type(list) == "table" and list or RI.Start()) do if by[k] and #out < RI.MOST then out[#out + 1] = by[k] end end
+    local worn = {}                                          -- (`one`: only one of these can be on you, so only the first in the list is asked for)
+    for _, k in ipairs(type(list) == "table" and list or RI.Start()) do
+        local e = by[k]
+        if e and #out < RI.MOST and (RI.over or not (e.one and worn[e.one])) then
+            out[#out + 1] = e
+            if e.one then worn[e.one] = true end
+        end
+    end
     return out
 end
 local function keys()
@@ -181,7 +188,14 @@ function RI.Pick(key, on)
     local list, i = keys(), RI.InPlan(key)
     if on and not i then
         if #RI.Plan() >= RI.MOST then return nil, RI.MOST .. " is the most: take one out first" end
-        list[#list + 1] = key
+        local one
+        for _, e in ipairs(RI.All()) do if e.key == key then one = e.one end end
+        if one then                                          -- the other shield goes out: you can wear one
+            for _, e in ipairs(RI.All()) do
+                if e.one == one and e.key ~= key then for j = #list, 1, -1 do if list[j] == e.key then list[j] = key i = j end end end
+            end
+        end
+        if not i then list[#list + 1] = key end
     elseif not on and i then table.remove(list, i) end
     RI.DB().list = list
     RI.Build()
@@ -440,7 +454,7 @@ local function host(key)
     if not h then
         h = make(UIParent)
         if not h then return nil end
-        h:SetFrameStrata("HIGH")
+        h:SetFrameStrata(key == "demo" and "HIGH" or "LOW")        -- behind every window (Arn, 28 Dec 2026: it lay over his open bags); "Show me" over the page it is pressed on
         h.rows, h.key = {}, key
         RI[key] = h
     end

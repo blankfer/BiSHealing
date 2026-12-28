@@ -19465,43 +19465,55 @@ do
         ok(not RD.Sw("barwords") and not RU.Words() and not hold.w[1]:IsShown(), "nobody asked for the words: none")
         do
             local M = { k = 1, u = 1, name = 13 }
-            local function block(w, n, lines, own)
-                local at, high, s0 = RU.BarBlock(M, w, n, lines, own)
-                local rows, right, bad, all = {}, 0, nil, {}
-                for g, list in ipairs(at) do for _, p in ipairs(list) do
-                    if p.x < 0 or p.x + s0 > w or p.y + s0 > high then bad = "out at " .. p.x .. "," .. p.y end
-                    for _, q in ipairs(all) do if q.y == p.y and p.x < q.x + s0 + 2 and q.x < p.x + s0 + 2 then bad = "over each other at " .. p.x .. "," .. p.y end end
-                    all[#all + 1] = p
-                    if not rows[p.y] then rows[p.y] = 0 rows[#rows + 1] = p.y end
-                    rows[p.y] = math.max(rows[p.y], p.x + s0)
-                end end
-                for _, y in ipairs(rows) do right = math.max(right, rows[y]) end
-                return { at = at, high = high, s = s0, rows = #rows, right = right, bad = bad, n = #all, first = rows[rows[1]] }
+            local function rowsOf(d)
+                local out = {}
+                for r1, row in ipairs(d) do out[r1] = {} for r2, n in ipairs(row) do out[r1][r2] = {} for j = 1, n do out[r1][r2][j] = { r1, r2, j } end end end
+                return out
             end
-            local his = block(419, { 4, 5, 1, 7, 1 }, true)       -- his own shaman: MANA SAVE YOU TOTEMS CONSUMES
-            ok(his.rows == 1 and his.high <= 30 and not his.bad and his.n == 18 or his.rows == 2 and his.high <= 62 and not his.bad and his.n == 18, "his own seventeen and a potion: a low block", his.rows .. " rows, " .. his.high)
-            ok(his.right == 419, "it ends where the boxes end", his.right)
+            local function block(w, d, lines)
+                local at, high, s0 = RU.BarBlock(M, w, rowsOf(d), lines)
+                local o = { high = high, s = s0, rows = 0, n = #at, left = {}, right = {}, at = {} }
+                for i, p in ipairs(at) do
+                    if p.x < 0 or p.x + s0 > w or p.y + s0 > high then o.bad = "out at " .. p.x .. "," .. p.y end
+                    for k = 1, i - 1 do local q = at[k] if p.y < q.y + s0 + 2 and q.y < p.y + s0 + 2 and p.x < q.x + s0 + 2 and q.x < p.x + s0 + 2 then o.bad = "too close at " .. p.x .. "," .. p.y end end
+                    o.rows = math.max(o.rows, p.line)
+                    o.left[p.line] = math.min(o.left[p.line] or 9999, p.x)
+                    o.right[p.line] = math.max(o.right[p.line] or 0, p.x + s0)
+                    o.at[p.it[1] .. p.it[2] .. p.it[3]] = p
+                end
+                return o
+            end
+            local his = block(419, { { 4, 5, 1, 1 }, { 2, 3, 2 } }, true)       -- his own shaman: MANA SAVE YOU and one potion, then the totems
+            ok(his.rows == 2 and not his.bad and his.n == 18 and his.s == 26 and his.high <= 64, "his own buttons: two low rows", his.rows .. " rows, " .. his.high .. " high, " .. his.s)
+            ok(his.left[1] == 0 and his.left[2] == 0 and his.right[1] == 419 and his.right[2] == 419, "both begin and end where the boxes do", his.right[1] .. " " .. his.right[2])
+            local a, b, c, e = his.at["212"], his.at["221"], his.at["223"], his.at["231"]
+            ok(math.abs((b.x - a.x) - (e.x - c.x)) <= 1 and b.x - a.x > 60 and his.at["212"].x == 28, "the totems: two at the left, the three in the middle, two at the right", (b.x - a.x) .. " " .. (e.x - c.x))
             local bad, seen = nil, 0
             for w = 90, 900, 9 do
-                for _, n in ipairs({ { 1 }, { 3, 2 }, { 4, 5, 1, 7, 1 }, { 2, 0, 4 }, { 9, 9, 9, 9 }, { 1, 1, 1, 1, 1, 1 } }) do
-                    local b, all = block(w, n, w % 2 == 0), 0
-                    for _, c in ipairs(n) do all = all + c end
+                for _, d in ipairs({ { { 1 } }, { { 3, 2 } }, { { 4, 5, 1 }, { 2, 3, 2 }, { 7 } }, { { 9, 9 }, { 12 } }, { { 1, 1, 1, 1 } } }) do
+                    local o, all = block(w, d, w % 2 == 0), 0
+                    for _, row in ipairs(d) do for _, n in ipairs(row) do all = all + n end end
                     seen = seen + 1
-                    if b.bad or b.n ~= all or b.s < 20 or b.s > 26 then bad = w .. ": " .. tostring(b.bad) .. " " .. b.n .. "/" .. all .. " size " .. b.s end
+                    if o.bad or o.n ~= all or o.s < 20 or o.s > 34 then bad = w .. ": " .. tostring(o.bad) .. " " .. o.n .. "/" .. all .. " size " .. o.s end
+                    if #d == 1 and #d[1] > 1 and o.rows == 1 and (o.right[1] ~= w or o.left[1] ~= 0) then bad = w .. ": not justified, " .. o.right[1] end
                 end
             end
-            ok(not bad and seen > 500, "any width, any buttons: inside, none over another, never too small", bad)
-            local two = block(200, { 4, 4, 4 }, false)
-            ok(two.rows == 2 and two.at[2][2].x + two.s + 2 <= two.at[2][3].x + 200 and two.at[2][3].y == two.at[1][1].y + two.s + 2 and two.at[2][3].x == 0, "a group may go on in the next line; the lines stand close", two.at[2][3].x .. "," .. two.at[2][3].y)
-            local eat = { nil, nil, nil, nil, true }
-            local night = block(419, { 4, 4, 1, 7, 7 }, true, eat)
-            ok(night.rows == 2 and not night.bad and night.at[5][1].x == 0 and night.at[5][1].y > night.at[4][7].y and night.at[4][7].y == night.at[1][1].y and night.right == 419, "seven consumes: a row of their own under the others, no row more", night.rows)
-            local one = block(419, { 4, 5, 1, 7, 1 }, true, eat)
-            ok(one.rows == 1 and one.at[5][1].y == one.at[1][1].y, "a single potion: at the end of the row", one.rows)
-            for w = 90, 900, 9 do local a, b = block(w, { 4, 5, 1, 7, 6 }, true, eat), block(w, { 4, 5, 1, 7, 6 }, true) if a.bad or a.n ~= 23 or a.rows > b.rows then bad = w .. " " .. tostring(a.bad) .. " " .. a.rows .. ">" .. b.rows end end
-            ok(not bad, "at any width: never a row more for it", bad)
-            ok(two.at[2][1].x - (two.at[1][4].x + two.s) >= 6, "a small gap between two groups")
-            ok(block(200, {}, true).high == 0 and block(200, { 0, 0 }, true).high == 0, "nothing to show: no room taken")
+            ok(not bad and seen > 400, "any width, any buttons: inside, none over another, never too small, flush", bad)
+            local low = block(145, { { 4, 4 }, { 2, 3, 2 } }, false)
+            ok(low.at["121"].x == 0 and low.at["121"].y > low.at["111"].y and low.at["211"].line > low.at["124"].line, "narrow: a group stays together and goes to the next line, the totems still begin their own")
+            local eat = block(419, { { 4 }, { 11 } }, false)
+            ok(eat.right[2] == 419 and block(419, { { 2 } }, false).at["112"].x == 28, "one group alone: spread while it reads as a row, else at the left", eat.right[2])
+            ok(block(200, {}, true).high == 0, "nothing to show: no room taken")
+            -- who stands in which row, in his order
+            local names = {}
+            for _, row in ipairs(RU.BarRows((RU.Buttons()))) do
+                local t = {}
+                for _, run in ipairs(row) do for _, it in ipairs(run) do t[#t + 1] = it.kind == "totem" and ({ "fire", "earth", "water", "air" })[it.b.slot] or (tostring(it.b.kind):gsub("^tcall$", "bring")) end t[#t + 1] = "|" end
+                names[#names + 1] = table.concat(t, " ")
+            end
+            ok(#names == 2 and names[2] == "water air | call bring recall | earth fire |", "the totems in a row of their own: water air, call bring recall, earth fire", tostring(names[2]))
+            local function eats(n) local t = {} for k = 1, n do t[k] = {} end return { { job = { key = "mana" }, items = { {}, {} } }, { job = { key = "eats", eats = true, line = true }, items = t } } end
+            ok(#RU.BarRows(eats(2)) == 1 and #RU.BarRows(eats(2))[1] == 2 and #RU.BarRows(eats(3)) == 2, "two consumes stand beside the others, three get their own row")
         end
         RD.SetSw("barwords", true)
         ok(RU.Words() == true and hold.w[1]:IsShown(), "switched on by hand: they are there")
@@ -20084,14 +20096,14 @@ do
             local y = by[20520].points[1][5]
             for _, b in pairs(by) do ok(b.points[1][5] == y, "all on one line") end
             ok(y < low, "a line of its own, under the other mini action bars", y)
-            do      -- (the block asks which group are the consumes)
-                local kFill, got = NS.RU.BarBlock, nil
-                NS.RU.BarBlock = function(M, w, n, lines, own) got = own return kFill(M, w, n, lines, own) end
+            do
                 local kWords = RD.Sw("barwords")
                 RD.SetSw("barwords", false) RD.Arm()
-                local set = NS.RU.Buttons()
-                ok(got and got[#set] == true and not got[1] and set[#set].job.key == "eats", "the tight block knows which ones are the consumes")
-                NS.RU.BarBlock = kFill
+                look()
+                local top, n = -math.huge, 0
+                for _, b in pairs(by) do top = math.max(top, b.points[1][5]) n = n + 1 end
+                for _, k in ipairs(RD.TOOL_KEYS or {}) do local b = RD[k] if b and b:IsShown() and b.points[1] and n > 2 and b.points[1][5] <= top then low = nil end end
+                ok(low and n > 2, "justified to the boxes: the consumes still stand under the others", n)
                 RD.SetSw("barwords", kWords) RD.Arm()
                 look()
             end
@@ -24574,6 +24586,17 @@ end)()
         ok(not bad, "frames the game moves: its template, no scripts, no mouse", bad)
     end
 
+    -- ONE SHIELD AT A TIME: the game's own words, "Only one Elemental Shield can be active on the Shaman at any one time"
+    local shields = RI.FAM.SHAMAN
+    be("SHAMAN", "Water Shield", "Lightning Shield")
+    RI.Build()
+    ok(RI.host.__strata == "LOW" or RI.host.strata == "LOW", "behind every window of yours", tostring(RI.host.__strata or RI.host.strata))
+    d.radar.rollin.list = { "water", "lightning" }
+    ok(words() == "Water Shield", "both in an old list: only the first is asked for", words())
+    ok(RI.Pick("lightning", false) and RI.Pick("lightning", true) and words() == "Lightning Shield" and #d.radar.rollin.list == 1, "the other one ticked: it takes the first one's place", words())
+    ok(RI.Pick("water", true) and words() == "Water Shield", "and back", words())
+    d.radar.rollin.list = nil
+    shields[1].one, shields[2].one = nil, nil                -- (from here they stand for any two buffs)
     -- the looks
     be("SHAMAN", "Water Shield", "Lightning Shield")
     RI.Set("look", "tile")
@@ -24762,6 +24785,7 @@ end)()
     ok(p.rows[1].text.__text == "1. Lightning Shield" and RI.host.rows[1].key == "lightning", "its arrow moves it, there and on the screen")
     p.rows[2]:GetScript("OnClick")(p.rows[2])
     ok(p.rows[2].text.__text == "Water Shield" and #RI.host.rows == 1, "a click takes it out")
+    shields[1].one, shields[2].one = "shield", "shield"
     for _, b in ipairs(p.opts) do if b.opt == "look" and b.value == "pic" then b:GetScript("OnClick")(b) end end
     ok(RI.Get("look") == "pic" and RI.host.look == "pic", "a look is one click")
     do

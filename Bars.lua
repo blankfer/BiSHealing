@@ -14,9 +14,11 @@
   cools); a RED EDGE inside it = press it now. The buttons themselves are the old ones (Radar.lua, ClassRow.lua): what they
   cast, when they light and what Shift does is theirs. This file only says where they stand and how dark is dark.
 
-  ONE TIGHT BLOCK (28 Dec 2026, Arn: "the mini actions bars are leaving a bunch of empty space, its bigger than my healin frame
-  now", with a picture of his own two full rows): the groups follow each other, a small gap between two, in as few lines as
-  fit and just as wide as the boxes over them. The switch "Words under the buttons" gives each group its word and its room.
+  JUSTIFIED TO THE BOXES (28 Dec 2026, Arn: "the mini actions bars are leaving a bunch of empty space, its bigger than my healin
+  frame now", then "our rule should be we justify spacing to how big the healing bar thing, but still sepereate stuff like totems
+  should still be on its own row, water air the triple summon bring recall earth fire"): every row begins and ends where the
+  boxes do and the room left goes between its groups; the totems have a row of their own in his order, three consumes or more
+  theirs. The switch "Words under the buttons" gives each group its word and its room instead.
 ]]
 local ADDON, NS = ...
 NS = NS or {}
@@ -26,13 +28,15 @@ if not (RU and RD) then return end
 RU.BTN, RU.BGAP, RU.KIND = 22, 2, 10               -- at 100%: a button, between two, between two groups
 RU.REST = 0.35                                     -- how much of a dark button's picture is seen
 RU.SECS = { 1, 0.824, 0.478 }                      -- art (the seconds on a cooling button)
-RU.TIGHT = { least = 20, most = 26, kind = 6, spread = 10 }      -- the block: the smallest and biggest button, between two groups, and how wide that may grow to end flush
+RU.TIGHT = { least = 20, most = 26, wide = 34, kind = 6 }        -- the block: the smallest and biggest button (the biggest on a very wide deck), the least between two groups
+RU.FEW_EATS = 2                                                  -- so few consumes stand in the first row, more get a row of their own
+RU.TOTEM_LEFT, RU.TOTEM_RIGHT = { 3, 4 }, { 2, 1 }                 -- the game's totem places: water, air | call bring recall | earth, fire (his order)
 RU.JOBS = {
     { key = "mana", word = "MANA", tools = { "tide", "reserve", "potion", "fuel" } },
     { key = "save", word = "SAVE", tools = { "chaff", "trink1", "trink2", "res" }, timers = true },
     { key = "you", word = "YOU", tools = { "shield", "rations" }, buffs = true },
     { key = "give", word = "GIVE", gives = true },
-    { key = "totems", word = "TOTEMS", totems = true },
+    { key = "totems", word = "TOTEMS", totems = true, line = true },      -- (a row of its own)
     { key = "eats", word = "CONSUMES", eats = true, line = true },     -- (a line of its own under the others: Eats.lua)
 }
 RU.TOOL_KEYS = { "tide", "reserve", "potion", "fuel", "chaff", "trink1", "trink2", "res", "shield", "rations" }
@@ -120,12 +124,20 @@ function RU.Buttons()
         if job.totems then
             local any
             for _, b in ipairs(RD.TOTEMS or {}) do
-                if b.macro then
-                    any = true
-                    if totems then add(b, "tool", b.kind) end
+                if b.macro then any = true end
+            end
+            local function clocks(part)
+                if not (any and timers) then return end
+                for _, slot in ipairs(part) do
+                    for k = 1, #RD.TOTEM_TIMERS do
+                        local t = RD.TotemTimer(k)
+                        if t.slot == slot then add(t, "totem", "t" .. k) items[#items].part = part end
+                    end
                 end
             end
-            if any and timers then for k = 1, #RD.TOTEM_TIMERS do add(RD.TotemTimer(k), "totem", "t" .. k) end end
+            clocks(RU.TOTEM_LEFT)
+            for _, b in ipairs(RD.TOTEMS or {}) do if totems and b.macro then add(b, "tool", b.kind) end end
+            clocks(RU.TOTEM_RIGHT)
         end
         if #items > 0 then out[#out + 1] = { job = job, items = items } end
     end
@@ -364,77 +376,69 @@ function RU.Words()
     return type(sw) == "table" and sw.barwords == true
 end
 
---- The block: places, height, the button's size. `n` = the buttons of each group. The fewest lines with a button of RU.TIGHT.least or more; the lines are filled alike, and a line ends flush with the boxes.
-function RU.BarFill(M, w, n, lines, size)
-    local T, all = RU.TIGHT, 0
-    local function px(v, low) return math.max(low, math.floor(v * M.k + 0.5)) end
-    local g, kind, least, most = px(RU.BGAP, 2), px(T.kind, 4), px(T.least, 16), px(T.most, 16)
-    for _, c in ipairs(n) do all = all + c end
-    if all == 0 then return {}, 0, least end
-    local rows, s, per
-    for r = 1, all do                                          -- `per` in a line, and the gaps the fullest line has
-        rows, per = r, math.ceil(all / r)
-        local worst, k, groups = 0, 0, 0
-        for i, c in ipairs(n) do
-            for j = 1, c do
-                if k == per then k, groups = 0, 0 end
-                if j == 1 and k > 0 then groups = groups + 1 end
-                k = k + 1
-                worst = math.max(worst, groups)
-            end
-        end
-        s = math.min(most, math.floor((w - (per - 1) * g - worst * (kind - g)) / per))
-        if s >= least then break end
-    end
-    s = size or math.max(s, math.min(least, w))
-    local step = s + (lines and RU.LinePx(M) + 1 or 0)
-    local at, line, y = {}, {}, 0
-    local function close()                                     -- the line's gaps grow a little, so its last button ends where the boxes end
-        local last, gaps = line[#line], 0
-        for i = 2, #line do if line[i].new then gaps = gaps + 1 end end
-        local free = last and w - last.x - s or 0
-        if gaps > 0 and free > 0 and free <= gaps * px(T.spread, 1) then
-            local seen = 0
-            for i, p in ipairs(line) do
-                if i > 1 and p.new then seen = seen + 1 end
-                p.x = p.x + math.floor(free * seen / gaps + 0.5)
-            end
-        end
-        line = {}
-    end
-    for i, c in ipairs(n) do
-        at[i] = {}
-        for j = 1, c do
-            if #line == per then close() y = y + step + g end
-            local before = line[#line]
-            local p = { y = y, new = j == 1, x = before and before.x + s + (j == 1 and kind or g) or 0 }
-            line[#line + 1], at[i][j] = p, p
+--- The rows of the block: each a list of runs (buttons that stand close), each run a list of items.
+function RU.BarRows(set)
+    local first, rest = {}, {}
+    local function runs(row, items)
+        local run, part
+        for _, it in ipairs(items) do
+            if not run or it.part ~= part then run, part = {}, it.part row[#row + 1] = run end
+            run[#run + 1] = it
         end
     end
-    close()
-    return at, y + step, s, rows
+    for _, g in ipairs(set) do
+        if g.job.line and not (g.job.eats and #g.items <= RU.FEW_EATS) then
+            local row = {}
+            runs(row, g.items)
+            rest[#rest + 1] = row
+        else runs(first, g.items) end
+    end
+    if #first > 0 then table.insert(rest, 1, first) end
+    return rest
 end
---- The same with the consumes (`own[i]`) in a row of their own under the others - as long as that takes no more rows: one potion alone goes at the end.
-function RU.BarBlock(M, w, n, lines, own)
-    local at, high, s, rows = RU.BarFill(M, w, n, lines)
-    local up, down, any = {}, {}, false
-    for i, c in ipairs(n) do
-        local low = own and own[i] and c > 0
-        up[i], down[i] = low and 0 or c, low and c or 0
-        any = any or low
+--- The block: each button's place as { x, y, item }, the height, a button's size. The biggest size that needs no line more than the smallest does; every line justified: the room left over goes between its runs.
+function RU.BarBlock(M, w, rows, lines)
+    local T = RU.TIGHT
+    local function px(v, low) return math.max(low, math.floor(v * M.k + 0.5)) end
+    local g, kind = px(RU.BGAP, 2), px(T.kind, 4)
+    local least = math.min(px(T.least, 16), w)
+    local most = math.max(least, math.min(math.max(px(T.most, 16), math.floor(w / 20)), px(T.wide, 16)))
+    local function cut(s)                                      -- the lines at this size: { { item, run }, ... , wide = }
+        local out = {}
+        for _, row in ipairs(rows) do
+            local line = { wide = 0 }
+            out[#out + 1] = line
+            for i, run in ipairs(row) do
+                local whole = #run * (s + g) - g
+                if #line > 0 and whole <= w and line.wide + kind + whole > w then line = { wide = 0 } out[#out + 1] = line end      -- (a run stays together)
+                for j, it in ipairs(run) do
+                    local gap = #line == 0 and 0 or j == 1 and kind or g
+                    if #line > 0 and line.wide + gap + s > w then line, gap = { wide = 0 }, 0 out[#out + 1] = line end
+                    line[#line + 1] = { it = it, run = i, x = line.wide + gap }
+                    line.wide = line.wide + gap + s
+                end
+            end
+        end
+        return out
     end
-    if not any then return at, high, s end
-    local _, _, s1, r1 = RU.BarFill(M, w, up, lines)
-    local _, _, s2, r2 = RU.BarFill(M, w, down, lines)
-    if not r1 or r1 + (r2 or 0) > rows then return at, high, s end
-    s1 = math.min(s1, s2)
-    local a, h1 = RU.BarFill(M, w, up, lines, s1)
-    local b, h2 = RU.BarFill(M, w, down, lines, s1)
-    local g = math.max(2, math.floor(RU.BGAP * M.k + 0.5))
-    for i, list in ipairs(b) do
-        for j, p in ipairs(list) do a[i][j] = { x = p.x, y = p.y + h1 + g } end
+    if #rows == 0 then return {}, 0, least end
+    local s, cuts = least, cut(least)
+    for try = most, least + 1, -1 do
+        local c = cut(try)
+        if #c == #cuts then s, cuts = try, c break end
     end
-    return a, h1 + g + h2, s1
+    local at, step = {}, s + (lines and RU.LinePx(M) + 1 or 0)
+    for n, line in ipairs(cuts) do
+        local free, gaps, each = w - line.wide, 0, false
+        for i = 2, #line do if line[i].run ~= line[i - 1].run then gaps = gaps + 1 end end
+        if gaps == 0 and #line > 1 and free / (#line - 1) + g <= s then gaps, each = #line - 1, true end      -- (one run alone: its buttons spread, while that still reads as a row)
+        local seen = 0
+        for i, p in ipairs(line) do
+            if i > 1 and (each or p.run ~= line[i - 1].run) then seen = seen + 1 end
+            at[#at + 1] = { x = p.x + (gaps > 0 and math.floor(free * seen / gaps + 0.5) or 0), y = (n - 1) * (step + g), it = p.it, line = n }
+        end
+    end
+    return at, #cuts * (step + g) - g, s
 end
 --- WITH WORDS: where each group and button goes, in screen pixels from the bars' own corner, in a strip `w` wide: groups side by side,
 --- the next line when one does not fit; a group longer than a whole line breaks inside. `own[i]` = that group starts a line.
@@ -511,10 +515,15 @@ function RU.Bars(M, l, top, w)
     local lines = false
     for _, g in ipairs(set) do for _, it in ipairs(g.items) do if it.kind == "totem" then lines = true end end end
     local places, says, high, s
-    if words then places, says, high, s = RU.BarPlaces(M, w, n, ww, lines, own) else places, high, s = RU.BarBlock(M, w, n, lines, own) end
+    if words then places, says, high, s = RU.BarPlaces(M, w, n, ww, lines, own) else
+        local at
+        at, high, s = RU.BarBlock(M, w, RU.BarRows(set), lines)
+        places = {}
+        for _, p in ipairs(at) do places[p.it] = p end
+    end
     for i, g in ipairs(set) do
         for j, it in ipairs(g.items) do
-            local p, b = places[i][j], it.b
+            local p, b = places[it] or places[i][j], it.b
             RU.Put(b, M, l + p.x, top + p.y, l + p.x + s, top + p.y + s)
             b.swHidden = nil
             b:Show()
