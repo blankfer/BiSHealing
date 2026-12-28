@@ -368,14 +368,14 @@ local function gone(look, many, part)
         row:SetPoint("BOTTOMLEFT", h, "BOTTOMLEFT", 0, many == "all" and (i - 1) * h.h or 0)
         row:SetShown(many == "all" or i == 1)
         if part then for j, w in ipairs(row.wheels) do
-            local p = math.max(0, math.min(1, part - j * 0.25))
+            local p = math.max(0, math.min(1, part))
             local up = row.__h * RI.SLIDE * (1 - p)
             w.a:SetAlpha(p) w.a:ClearAllPoints() w.a:SetPoint("TOPLEFT", w, "TOPLEFT", 0, up) w.a:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", 0, up)
         end end
     end
 end
 SC[#SC + 1] = { "gonetile", function() gone("tile", "first") end, 3 }
-SC[#SC + 1] = { "gonepart", function() gone("tile", "first", 2) end, 3 }
+SC[#SC + 1] = { "gonepart", function() gone("tile", "first", 0.5) end, 3 }
 SC[#SC + 1] = { "goneall", function() gone("tile", "all") end, 3 }
 SC[#SC + 1] = { "gonewords", function() gone("words", "first") end, 2 }
 SC[#SC + 1] = { "gonepic", function() gone("pic", "first") end, 2 }

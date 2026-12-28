@@ -24519,25 +24519,20 @@ end)()
     RI.Set("look", "tile")
     local h = RI.host
     local row = h.rows[1]
-    ok(#row.wheels == 11 and row.word == "WATER SHIELD", "a wheel for every letter, none for the gap", #row.wheels)
-    local x0, x1 = row.wheels[1].points[1][4], row.wheels[11].points[1][4] + row.wheels[11].__w
-    ok(math.abs(x0 - (row.__w - x1)) <= 2 and x0 >= 0, "in the middle of its row", x0 .. " " .. (row.__w - x1))
-    -- ONE BAND, AND A WORD AS IT IS WRITTEN (28 Dec 2026, Arn: "look how cleaner the old one looks, the new lettters look so bad": a box a letter, a narrow font)
-    ok(row.band.__w == row.__w and row.band.__h >= row.__h - 4, "one solid band, the whole row", row.band.__w)
+    local bar = row.wheels[1]
+    -- THE WHOLE BAR IS ONE PIECE (28 Dec 2026, Arn: "look how cleaner the old one looks, the new lettters look so bad", then "dont do every letter roll the whole bar rolls as if its one letter")
+    ok(#row.wheels == 1 and row.word == "WATER SHIELD" and bar.a.text.__text == "WATER SHIELD" and bar.b == nil, "one piece, not a wheel a letter", #row.wheels)
+    ok(bar.__w == row.__w and bar.points[1][4] == 0 and bar.__h >= row.__h - 4 and bar.a.ground.__parent == bar.a, "as wide as the row, and its ground rolls with the words", bar.__w)
+    ok(bar.a.text.__fontFile == NS.SA.FONT and bar.a.text.__flags == "OUTLINE", "the old band's letters")
     do
-        local bad
-        for i, w in ipairs(row.wheels) do
-            if w.a.ground or w.a.text.__fontFile ~= NS.SA.FONT or w.a.text.__flags ~= "OUTLINE" then bad = "letter " .. i end
-            local nx = row.wheels[i + 1]
-            if nx and i ~= 5 and math.abs(nx.points[1][4] - w.points[1][4] - w.__w) > 1.01 then bad = "gap after " .. i end
-        end
-        ok(not bad, "the old band's font, letter beside letter, no box of its own", bad)
         be("PRIEST", "Power Word: Fortitude") be("PRIEST", "Power Word: Fortitude", "Shadowform")
         _G.__RULER = function(fs) return #(fs.__text or "") * (fs.__size or 10) * 0.66 end
         local long = RI.Row(RI.host, { key = "x", word = "Blessing of Sanctuary" }, { look = "tile", w = 320, h = 46, k = 1, first = true })
+        local size = long.wheels[1].a.text.__size
+        ok(size < 30 and #"Blessing of Sanctuary" * size * 0.66 <= 320 - 24, "a long name: smaller letters, inside the bar", size)
+        local thin = RI.Row(RI.host, { key = "x", word = "Aura" }, { look = "tile", w = 320, h = 46, k = 1 })
+        ok(thin.wheels[1].a.text.__flags == "" and thin.wheels[1].a.text.__size >= 28, "dark letters: no black line round them")
         _G.__RULER = nil
-        local last = long.wheels[#long.wheels]
-        ok(long.wheels[1].points[1][4] >= 0 and last.points[1][4] + last.__w <= 320 and last.a.text.__size < 31, "a long name: smaller letters, inside the band", last.points[1][4] + last.__w)
         be("SHAMAN", "Water Shield", "Lightning Shield") RI.Build()
         h = RI.host row = h.rows[1]
     end
@@ -24565,14 +24560,13 @@ end)()
         return alpha, y, all
     end
     do
-        local g = row.wheels[3]
+        local g = row.wheels[1]
         ok(#g.groups == 1 and not g.groups[1].looping, "once: one side, no loop")
-        local a0, y0 = at(g.a, 0.05)
-        local a1 = at(g.a, RI.JUMP + 2 * RI.STEP + RI.ROLL / 2)
-        local a2, y2, all = at(g.a, RI.JUMP + 2 * RI.STEP + RI.ROLL - 1e-6)
-        ok(a0 == 0 and y0 > 0 and a1 > 0.4 and a1 < 0.6 and a2 > 0.99 and math.abs(y2) < 0.01, "it waits its turn unseen, above; drops in; and stands at its place", a0 .. " " .. a1 .. " " .. a2 .. " " .. y2)
-        ok(math.abs(all - (RI.JUMP + 2 * RI.STEP + RI.ROLL)) < 1e-6 and (at(g.a, 99)) == 1, "one letter after the other, and it stays")
-        ok(at(row.wheels[1].a, RI.JUMP + RI.ROLL) == 1 and at(row.wheels[2].a, RI.JUMP + RI.ROLL) < 1, "the first is there before the second")
+        local a0, y0 = at(g.a, RI.JUMP)
+        local a1 = at(g.a, RI.JUMP + RI.ROLL / 2)
+        local a2, y2, all = at(g.a, RI.JUMP + RI.ROLL - 1e-6)
+        ok(a0 == 0 and y0 > 0 and a1 > 0.4 and a1 < 0.6 and a2 > 0.99 and math.abs(y2) < 0.01, "from above, unseen; drops in; stands at its place", a0 .. " " .. a1 .. " " .. a2 .. " " .. y2)
+        ok(math.abs(all - (RI.JUMP + RI.ROLL)) < 1e-6 and (at(g.a, 99)) == 1, "and it stays")
     end
     RI.Set("again", "keep")
     row = RI.host.rows[1]
@@ -24599,8 +24593,8 @@ end)()
     row = RI.host.rows[1]
     ok(#row.wheels == 1 and row.wheels[1].a.text.__text == "WATER SHIELD" and row.wheels[1].b.text.__text == RI.NOW, "words: the name, and what to do on its other side")
     RI.Set("look", "pic")
-    do local r = RI.host.rows[1] ok(r.band.points[#r.band.points][4] == r.wheels[2].points[1][4] and r.band.__w == r.wheels[2].__w, "the band stands under the name, beside the picture") end
-    ok(#RI.host.rows[1].wheels == 2 and not RI.host.rows[1].wheels[1].a.text, "picture: the picture and the name")
+    do local f = RI.host.rows[1].wheels[1]
+        ok(#RI.host.rows[1].wheels == 1 and f.a.icon.__parent == f.a and f.b.icon and f.a.ground.points[1][4] == f.a.icon.__w and f.a.text.__text == "WATER SHIELD", "picture: the picture, the ground beside it and the name, one piece") end
     RI.Set("look", "nonsense")
     ok(RI.Get("look") == "tile", "a word it does not know reads as the first look")
     local before = #boxes

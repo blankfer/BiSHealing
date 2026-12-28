@@ -34,11 +34,11 @@ NS.RI = RI
 RI.MOST = 4                                 -- buffs in the plan
 RI.AWAY = 8000                              -- one screen, and more than any screen
 RI.TURN = 2                                 -- seconds between two turns of a wheel that keeps rolling
-RI.ROLL, RI.STEP, RI.JUMP = 0.19, 0.045, 0.01       -- a face's roll, the next letter's delay, back up where nobody sees it
-RI.SLIDE = 0.42                             -- how far it slides, of the band's height
+RI.ROLL, RI.JUMP = 0.22, 0.01                -- the bar's roll; back up where nobody sees it
+RI.SLIDE = 0.6                              -- how far it slides, of the band's height
 RI.FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"       -- (the shield alarm's own: Arn, "look how cleaner the old one looks")
 RI.TEMPLATE = "DisableUntrustedLayoutScriptsTemplate"
-RI.LOOKS = { { "tile", "Letters", 46 }, { "words", "Words", 72 }, { "pic", "Picture", 72 } }      -- (screen pixels high, on a 1440 screen)
+RI.LOOKS = { { "tile", "Bar", 46 }, { "words", "Words", 72 }, { "pic", "Picture", 72 } }      -- (screen pixels high, on a 1440 screen)
 RI.RED, RI.AMBER = { 0.91, 0.15, 0.12 }, { 1.00, 0.69, 0.24 }       -- the first of the plan, the ones after it -- art
 RI.DARK, RI.WHITE = { 0.07, 0.09, 0.11 }, { 1, 1, 1 }       -- art
 RI.NOW = "CAST IT NOW"
@@ -202,7 +202,7 @@ end
 -- ------------------------------------------------------------------ how it looks
 --- { key, words, { { value, word, tip }, ... } }; the first one = what it starts with.
 RI.OPTS = {
-    { "look", "How it looks", { { "tile", "Letters", "A wheel for every letter, right over your boxes." }, { "words", "Words", "The biggest: the name, over your character." },
+    { "look", "How it looks", { { "tile", "Bar", "As wide as your boxes, right over them." }, { "words", "Words", "The biggest: the name, over your character." },
                                 { "pic", "Picture", "The spell's picture with its name, over your character." } } },
     { "again", "After it rolled in", { { "once", "Stand still" }, { "keep", "Keep rolling", "It rolls again every " .. RI.TURN .. " seconds until you cast it." } } },
     { "when", "When", { { "fight", "In a fight" }, { "always", "Always", "Also while you walk around." } } },
@@ -256,24 +256,27 @@ local function make(parent, level)
     if level then f:SetFrameLevel(level) end
     return f
 end
---- One side of a wheel: a letter, words, or a picture. No ground of its own: the band behind it is ONE piece.
+--- One side of the bar: its ground, the picture, the words - ONE piece ("dont do every letter roll the whole bar rolls as if its one letter", Arn, 28 Dec 2026).
 local function face(parent, d, level)
     local f = make(parent, level)
     if not f then return nil end
     f:SetAllPoints(parent)
-    if d.icon then
+    f.ground = f:CreateTexture(nil, "BACKGROUND")
+    f.ground:SetPoint("TOPLEFT", f, "TOPLEFT", d.pic or 0, 0)
+    f.ground:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)
+    f.ground:SetColorTexture(d.ground[1], d.ground[2], d.ground[3], 1)
+    if d.pic then
         f.icon = f:CreateTexture(nil, "ARTWORK")
-        f.icon:SetAllPoints(f)
+        f.icon:SetPoint("LEFT", f, "LEFT", 0, 0)
+        f.icon:SetSize(d.pic, d.pic)
         f.icon:SetTexture(d.icon)
         if f.icon.SetTexCoord then f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
     end
-    if d.text then
-        f.text = f:CreateFontString(nil, "OVERLAY")
-        f.text:SetFont(RI.FONT, d.size, d.ink == RI.DARK and "" or "OUTLINE")      -- (a black line round dark letters is a smudge)
-        f.text:SetPoint(d.at or "CENTER", f, d.at or "CENTER", 0, 0)
-        f.text:SetTextColor(d.ink[1], d.ink[2], d.ink[3], 1)
-        f.text:SetText(d.text)
-    end
+    f.text = f:CreateFontString(nil, "OVERLAY")
+    f.text:SetFont(RI.FONT, d.size, d.ink == RI.DARK and "" or "OUTLINE")      -- (a black line round dark letters is a smudge)
+    f.text:SetPoint("CENTER", f, "CENTER", (d.pic or 0) / 2, 0)
+    f.text:SetTextColor(d.ink[1], d.ink[2], d.ink[3], 1)
+    f.text:SetText(d.text)
     return f
 end
 -- A FACE'S TURNS, PLAYED BY THE CLIENT: { { wait, seconds, alpha from, alpha to (nil = as it is), slide up, rest after }, ... }, one after the other. MEASURED LIVE 28 Dec 2026: Scale steps MULTIPLY (a side
@@ -294,23 +297,23 @@ local function turns(f, list, loop)
     if loop then g:SetLooping("REPEAT") end
     return g
 end
---- A wheel `w` x `h`: `a` rolls in from the top. A wheel that keeps rolling has `b` on its other side (the same again for a letter).
-function RI.Wheel(parent, w, h, a, b, late, keep)
+--- The wheel `w` x `h`: `a` rolls in from the top. One that keeps rolling has `b` on its other side.
+function RI.Wheel(parent, w, h, a, b)
     local d = make(parent)
     if not d then return nil end
     d:SetSize(w, h)
     local base = d:GetFrameLevel()
     local T, R, J, up = RI.TURN, RI.ROLL, RI.JUMP, math.floor(h * RI.SLIDE + 0.5)
     d.groups = {}
-    local back = keep and face(d, b or a, base + 1)
+    local back = b and face(d, b, base + 1)
     d.a = face(d, a, base + 2)
-    if not d.a then return nil end
+    if not d.a or b and not back then return nil end
     d.b = back or nil
-    if keep then                                             -- in, stand, out at the bottom; the other side the other way round. Both take two turns, to the hundredth
+    if b then                                                -- in, stand, out at the bottom; the other side the other way round. Both take two turns, to the hundredth
         d.a:SetAlpha(0)
-        d.groups[1] = turns(d.a, { { 0, J, nil, nil, up }, { late, R, 0, 1, -up }, { T - R, R, 1, 0, -up, T - R - late - J } }, true)
-        d.groups[2] = turns(d.b, { { late + J, R, 1, 0, -up }, { 0, J, nil, nil, 2 * up }, { T - R - J, R, 0, 1, -up, T - R - late - J } }, true)
-    else d.groups[1] = turns(d.a, { { 0, J, 1, 0, up }, { late, R, 0, 1, -up } }) end      -- (never played = it stands there)
+        d.groups[1] = turns(d.a, { { 0, J, nil, nil, up }, { 0, R, 0, 1, -up }, { T - R, R, 1, 0, -up, T - R - J } }, true)
+        d.groups[2] = turns(d.b, { { J, R, 1, 0, -up }, { 0, J, nil, nil, 2 * up }, { T - R - J, R, 0, 1, -up, T - R - J } }, true)
+    else d.groups[1] = turns(d.a, { { 0, J, 1, 0, up }, { 0, R, 0, 1, -up } }) end      -- (never played = it stands there)
     return d
 end
 --- How wide these letters stand, in the row's own pixels. Asked on a line of its own that nobody sees: nothing below a container may be measured.
@@ -335,46 +338,26 @@ local function fit(text, size, room)
     while w > room and size > 12 do size = math.max(12, math.min(size - 1, math.floor(size * room / w))) w = RI.Wide(text, size) end
     return size, w
 end
---- One buff's row: `o` = { look, keep, w, h, k, first }. ONE solid band, as the shield alarm's, and the letters stand on it as they are written.
+--- One buff's row: `o` = { look, keep, w, h, k, first }.
 function RI.Row(parent, e, o)
     local row = make(parent)
     if not row then return nil end
     row:SetSize(o.w, o.h)
     row.wheels, row.word = {}, RI.Word(e):upper()
-    local ink, ground = o.first and RI.WHITE or RI.DARK, o.first and RI.RED or RI.AMBER
-    local tall = o.h - 3
-    local function add(x, w, a, b, late)
-        local d = RI.Wheel(row, w, tall, a, b, late, o.keep)
-        if not d then return false end
-        d:SetPoint("LEFT", row, "LEFT", x, 0)
-        row.wheels[#row.wheels + 1] = d
-        return true
+    local tall, bar = o.h - 3, o.look == "tile"
+    local pic = o.look == "pic" and tall or nil
+    local size, w = fit(row.word, math.floor(o.h * 0.66), o.w - (bar and 24 or (pic or 0) + 60))
+    local now = RI.Wide(RI.NOW, size)
+    if now > o.w - 24 then size = fit(RI.NOW, size, o.w - 24) end
+    local wide = bar and o.w or math.floor(math.max(w, now) + size + 0.5) + (pic or 0)
+    local function side(text)
+        return { text = text, size = size, pic = pic, ink = o.first and RI.WHITE or RI.DARK, ground = o.first and RI.RED or RI.AMBER,
+                 icon = pic and (ask(C_Spell and C_Spell.GetSpellTexture, (RI.Spell(e))) or (e.hand and ask(GetInventoryItemTexture, "player", 16 + e.hand)) or 136048) }
     end
-    row.band = row:CreateTexture(nil, "BACKGROUND")
-    row.band:SetColorTexture(ground[1], ground[2], ground[3], 1)
-    local function band(x, w) row.band:SetPoint("LEFT", row, "LEFT", x, 0) row.band:SetSize(w, tall) end
-    if o.look == "tile" then
-        local size, w = fit(row.word, math.floor(o.h * 0.68), o.w - 24)
-        band(0, o.w)
-        local x0, before = math.floor((o.w - w) / 2 + 0.5), ""
-        for c in row.word:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
-            local from = before == "" and 0 or RI.Wide(before .. c, size) - RI.Wide(c, size)       -- (where the game itself would write it)
-            before = before .. c
-            if c ~= " " and not add(math.floor(x0 + from + 0.5), math.ceil(RI.Wide(c, size)), { ink = ink, text = c, size = size, at = "LEFT" }, nil, #row.wheels * RI.STEP) then return nil end
-        end
-        return row
-    end
-    local pic = o.look == "pic" and tall or 0
-    local size, w = fit(row.word, math.floor(o.h * 0.66), o.w - pic - 60)
-    local wide = math.floor(math.max(w, RI.Wide(RI.NOW, size)) + size + 0.5)
-    local x = math.floor((o.w - wide - pic) / 2)
-    band(x + pic, wide)
-    if pic > 0 then
-        local name = RI.Spell(e)
-        local icon = ask(C_Spell and C_Spell.GetSpellTexture, name) or (e.hand and ask(GetInventoryItemTexture, "player", 16 + e.hand)) or 136048
-        if not add(x, pic, { icon = icon }, nil, 0) then return nil end
-    end
-    if not add(x + pic, wide, { ink = ink, text = row.word, size = size }, { ink = ink, text = RI.NOW, size = size }, pic > 0 and RI.STEP or 0) then return nil end
+    local d = RI.Wheel(row, wide, tall, side(row.word), o.keep and side(RI.NOW) or nil)
+    if not d then return nil end
+    d:SetPoint("LEFT", row, "LEFT", math.floor((o.w - wide) / 2), 0)
+    row.wheels[1] = d
     return row
 end
 function RI.Play(row, on)
