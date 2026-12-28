@@ -19205,8 +19205,6 @@ do
                             if fs:IsShown() and type(fs.__text) == "string" and fs.__text ~= "" and fs:GetAlpha() > 0 and onBox(fs, sp) then
                                 seen = seen + 1
                                 local tw = real(fs)
-                                local tag = sp.tideTag
-                                if tag and fs == tag.text and tw > tag:GetWidth() then bad[fs.__text .. " past its tag"] = math.floor(R - L) end
                                 if fs.__w then
                                     if tw > fs.__w and fs.__wrap ~= false then wrap[fs.__text] = math.floor(R - L) end
                                 elseif tw > R - L then bad[fs.__text .. " at " .. (fs.__size or 0)] = math.floor(R - L) end
@@ -19217,6 +19215,20 @@ do
             end
         end
         local function list(t) local o = {} for k, v in pairs(t) do o[#o + 1] = k .. " in " .. v end table.sort(o) return table.concat(o, "; "):sub(1, 400) end
+        do  -- the MANA TIDE / GROUNDING tag on the narrowest box that may show it
+            local sp = RD.spokes[1]
+            local keepRoom, plate = sp.room, sp.deckPlate
+            local kw = plate.GetWidth
+            sp.room = RD.BoxRoom(RD.TIER_FULL, 40)
+            plate.GetWidth = function() return RD.TIER_FULL end
+            for _, word in ipairs({ "MANA TIDE", "GROUNDING" }) do
+                local t = RD.TideTag(sp, 45, word)
+                ok(t and t:IsShown() and real(t.text) <= t:GetWidth(), word .. " with its seconds fits the narrowest box that shows it",
+                   t and math.floor(real(t.text)), t and t:GetWidth())
+                if t then t:Hide() end
+            end
+            plate.GetWidth, sp.room = kw, keepRoom
+        end
         do  -- the debuff words, one by one, from the smallest box to a wide one
             local sp, long = RD.spokes[1], {}
             local keepW = sp.deckW
