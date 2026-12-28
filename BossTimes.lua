@@ -198,6 +198,7 @@ function BT.Place()
         -- the mana strip hangs over the deck's frame, the black box under it (Arn, 27 Dec, a picture: the line lay on his mana)
         local function shown(x) return x and x.IsShown and x:IsShown() and x or h end
         local head, foot = shown(NS.EN and NS.EN.rail), shown(RD.bbRail)
+        if head == h and NS.RU and NS.RU.On() then head = shown(NS.RU.strip) end      -- (no mana strip: its row still stands there)
         local need = BT.MAX * (BT.H + BT.GAP)
         local ok, top, wide = pcall(function() return head:GetTop() * head:GetEffectiveScale(), h:GetWidth() end)
         local okS, screen = pcall(function() return UIParent:GetHeight() * UIParent:GetEffectiveScale() end)

@@ -86,12 +86,13 @@ function ST.Cast(kind)
         local u = (i == 1) and "player" or ((kind == "raid") and ("raid" .. i) or ("party" .. (i - 1)))
         units[i] = u
         local p = {}
-        for k, v in pairs(ST.PEOPLE[i]) do p[k] = v end
+        for k, v in pairs((ST.people or ST.PEOPLE)[i]) do p[k] = v end
         by[u] = p
     end
     by.target = { name = ST.FOE.name, hp = ST.FOE.hp, foe = true }
     local tank = by[units[2]]
     by.targettarget = { name = tank.name, class = tank.class, role = tank.role, hp = tank.hp, power = tank.power, maxhp = tank.maxhp }
+    by[units[2] .. "target"], by[units[2] .. "targettarget"] = by.target, by.targettarget      -- (the pyramid: the main tank's own pair)
     return units, by
 end
 
@@ -250,17 +251,17 @@ function ST.PaintCell(f, p)
 end
 
 --- The swaps every staged group shares: who is there, who they are, and the painters.
-local function pretendGroup(kind, look, extra)
+local function pretendGroup(kind, look, extra, own)
     local FG, RD, EN = NS.FG, NS.RD, NS.EN
     local units, by = ST.Cast(kind)
     ST.units, ST.by, ST.kind = units, by, kind
     local sw = {}
-    for k, v in pairs(ST.SW) do sw[k] = v end
-    if kind == "raid" then for k, v in pairs(ST.SW_RAID) do sw[k] = v end end
+    for k, v in pairs(own and {} or ST.SW) do sw[k] = v end          -- (`own` = First.lua: the switches and the order it reads now)
+    if kind == "raid" and not own then for k, v in pairs(ST.SW_RAID) do sw[k] = v end end
     for k, v in pairs(extra or {}) do sw[k] = v end              -- one shot's own switches (the kicks' cast bars, the bolt)
     ST.sw = sw
     swap(FG, "Look", function() return look end)
-    swap(RD, "DeckSort", function() return "tanks" end)      -- the tanks on top, whatever this character sorts by
+    if not own then swap(RD, "DeckSort", function() return "tanks" end) end      -- the tanks on top, whatever this character sorts by
     local realSw = realOf(RD, "Sw")
     swap(RD, "Sw", function(key) if sw[key] ~= nil then return sw[key] end return realSw(key) end)
     swap(RD, "Roster", function()
@@ -285,10 +286,10 @@ local function pretendGroup(kind, look, extra)
         return out, place, cols
     end)
     local realBoxName, realShort, realRole = realOf(RD, "BoxName"), realOf(FG, "ShortName"), realOf(RD, "Role")
-    swap(RD, "BoxName", function(unit)
+    swap(RD, "BoxName", function(unit, asIs)
         local p = ST.Who(unit)
-        if p then return upperFirst(p.name) end
-        return realBoxName(unit)
+        if p then return asIs and p.name or upperFirst(p.name) end
+        return realBoxName(unit, asIs)
     end)
     swap(FG, "ShortName", function(unit)
         local p = ST.Who(unit)
@@ -329,7 +330,7 @@ local function pretendGroup(kind, look, extra)
             if f <= RD.RED then col = RD.COL.red elseif f <= (sp.amber or RD.AMBER) then col = RD.COL.amber end
         end
         for _, e in ipairs(plate.edges) do e:SetVertexColor(col[1], col[2], col[3], col[4] or 1) end
-        if plate.edgeHold then plate.edgeHold:SetAlpha(1) end
+        if plate.edgeHold then plate.edgeHold:SetAlpha((sp.ru and col == RD.DIM) and 0 or 1) end   -- (the ruler's deck: no edge at rest)
         return col ~= RD.DIM
     end)
     local realRangeEN, realRangeFG = realOf(EN, "PaintRange"), realOf(FG, "PaintRange")
@@ -384,12 +385,12 @@ end
 
 --- The deck on screen with a pretend group. Answers the frame to crop to (the deck's whole outline). `extra` = switches
 --- this one shot wants read on or off besides ST.SW (read, never written).
-function ST.Deck(kind, extra)
+function ST.Deck(kind, extra, own)
     local RD, FG = NS.RD, NS.FG
-    if not (RD and RD.Build and RD.Arm and FG and FG.anchor) then return nil, "the deck is not built yet" end
+    if not (RD and RD.Build and RD.Arm and FG and (own or FG.anchor)) then return nil, "the deck is not built yet" end
     if fight() then return nil, "in a fight" end
     remember()
-    pretendGroup(kind, "radar", extra)
+    pretendGroup(kind, "radar", extra, own)
     RD.Build()
     RD.shownFor = true
     RD.Place()
@@ -432,7 +433,7 @@ local function kickTok(u) return (u == "player") and "target" or (u .. "target")
 function ST.KickOf(tok)
     local units = ST.units
     if not (ST.kicking and units and type(tok) == "string") then return nil end
-    for _, k in ipairs(ST.KICKS) do
+    for _, k in ipairs(ST.mineKicks or ST.KICKS) do
         local u = units[k.who]
         if u and kickTok(u) == tok then return k end
     end
@@ -440,13 +441,16 @@ function ST.KickOf(tok)
 end
 
 --- Swap the interrupt and the casts for the stage. Called BEFORE ST.Deck, so its layout arms with them.
-function ST.PretendKicks()
+function ST.PretendKicks(own)                                  -- (own: your real interrupt, one cast)
     local FG, RD, KG = NS.FG, NS.RD, NS.KG
     if not (FG and RD) then return false end
     ST.kicking = true
-    swap(FG, "KickSpell", function() return ST.KICK_SPELL end)
-    swap(FG, "KickCast", function() return ST.KICK_SPELL end)
-    swap(FG, "KickIcon", function() return ST.KICK_ICON end)
+    ST.mineKicks = own and { ST.KICKS[1] } or nil
+    if not own then
+        swap(FG, "KickSpell", function() return ST.KICK_SPELL end)
+        swap(FG, "KickCast", function() return ST.KICK_SPELL end)
+        swap(FG, "KickIcon", function() return ST.KICK_ICON end)
+    end
     swap(RD, "KickCooldown", function() return false end)      -- no sweep: the character does not own the spell
     if KG then
         local realP = realOf(KG, "Protected")
@@ -484,7 +488,7 @@ function ST.LightKicks()
     if not (ST.kicking and ST.units and RD and RD.BogeyAlpha) then return 0 end
     local n = 0
     ST.litKicks = ST.litKicks or {}
-    for _, k in ipairs(ST.KICKS) do
+    for _, k in ipairs(ST.mineKicks or ST.KICKS) do
         local sp = ST.BoxOf(ST.units[k.who])
         local b = sp and sp.bogey
         if b and b.face and sp.kick and sp.tok == kickTok(sp.unit) and RD.Sw("kicks") and b:IsShown() then

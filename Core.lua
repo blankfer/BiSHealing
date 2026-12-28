@@ -800,6 +800,13 @@ function NS.DO.give(word)
     return on
 end
 
+--- /bish setup: the deck sets itself up again, one question at a time (First.lua). What you have stays until the last press.
+function NS.DO.setup()
+    if not NS.FI then return end
+    if not (NS.RD.Picked() and NS.RU.On()) then Print("set-up is for the deck: pick it first in the options (look: deck)") return end
+    if NS.FI.Again() then Print("above your deck. Your data stays, and nothing changes until you are done.") else Print("not now: after the fight, with the deck on the screen") end
+end
+
 --- /bish ask: the deck's yes / no questions once more (Ask.lua).
 function NS.DO.ask()
     if not NS.AS then return end
@@ -2236,6 +2243,7 @@ function NS.DO.help()
     Print("  |cffb980ffauras|r  mark every debuff, to prove the markers draw")
     Print("  |cffb980ffminimap|r  hide or show the button")
     Print("  |cffb980ffmissing|r |cffb980ffpercent|r |cffb980ffnumber off|r  the number on the cells")
+    Print("  |cffb980ffsetup|r  set up my deck again: one question at a time (your data stays)")
     Print("  |cffb980ffcolour|r  bars by class, or by health")
     Print("  |cffb980ffhots|r  your heals over time on the cells, on or off")
     Print("  |cffb980ffring|r  the gold ring on |cffb980ffring me|r or on |cffb980ffring target|r")
@@ -2293,7 +2301,7 @@ SLASH_BISHEALING3 = "/bishf"
 -- reads it, so the parser has one spelling of each command and nothing in it changed.
 -- (`buff` is NOT short for `buffs`: they are two commands - the reminder on you, and the buff buttons.)
 NS.SHORT = {
-    options = "opt", mouse = "bind", center = "ctr", rescan = "rsc", auras = "aura", minimap = "mini",
+    options = "opt", setup = "set", mouse = "bind", center = "ctr", rescan = "rsc", auras = "aura", minimap = "mini",
     scale = "scl", missing = "miss", percent = "%", number = "num", colour = "clr", target = "tgt",
     targetoftarget = "tot", heals = "heal", efficiency = "hpm", range = "rng", overheal = "over",
     curve = "curv", control = "fear", holds = "hold", watch = "wtch", between = "btw",
@@ -2542,6 +2550,8 @@ SlashCmdList.BISHEALING = function(input)
         NS.DO.deck(msg:match("^deck%s+(%a+)$"))
     elseif msg == "give" or msg:match("^give%s+%a+$") then
         NS.DO.give(msg:match("^give%s+(%a+)$"))
+    elseif msg == "setup" then
+        NS.DO.setup()
     elseif msg == "ask" then
         NS.DO.ask()
     elseif msg == "vip" or msg:match("^vip%s+%a+$") then
@@ -2807,7 +2817,9 @@ function NS.Forever10(listIn)
     else
         for k, v in pairs(NS.QUIET) do db[k] = v end
         db.selfBuffs = { none = true }                      -- no buff watched: no header word, no sound
-        db.look = db.look or "classic"                      -- new installs: classic, nothing on (Arn, 11 Nov 2026)
+        -- new installs: the deck with names and health only, and it introduces itself (First.lua; Arn, 28 Dec 2026: "the
+        -- first thing they see and that's it") - classic, nothing on, from 11 Nov until then
+        if not db.look and not (NS.FI and NS.FI.Fresh(db)) then db.look = "classic" end
         was = "new"
     end
     db.forever10 = true
@@ -2820,6 +2832,7 @@ function NS.Forever10(listIn)
     end
     if NS.FG and NS.FG.HoverAll then pcall(NS.FG.HoverAll) end
     if NS.FG and NS.FG.RedressAll and NS.FG.frames then pcall(NS.FG.RedressAll) end  -- decided late: dress again
+    if listIn and db.look == "radar" and NS.RD then pcall(NS.RD.Apply) if NS.AS then NS.AS.Soon() end end
     return was
 end
 

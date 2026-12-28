@@ -254,6 +254,39 @@ local function eats(ask)
         if AS.win then AS.Draw(1) end
     end
 end
+-- the first-time set-up (First.lua): `yes` = how many steps were answered yes
+local function setup(at, yes)
+    shaman()
+    IsInGroup = function() return false end
+    local r = NSX.DB().radar
+    r.sw, r.setup, r.yours, r.asks = { bb = false }, "open", nil, nil
+    RD.Active = function() return true end
+    local FI, AS = NSX.FI, NSX.AS
+    if FI.on then FI.Pause() end
+    FI.trial, FI.step, FI.asked, FI.waits = nil, nil, {}, nil
+    NSX.FG.KickSpell = function() return "Earth Shock" end
+    NSX.FG.KickCast = NSX.FG.KickSpell
+    FI.Timed = function() return "Riptide" end
+    RD.Arm()
+    AS.Look()
+    local function press(word) for _, b in ipairs(AS.win.f.btn) do if b:IsShown() and b.word == word then b.fn() return true end end print("NO BUTTON", word) end
+    if at then
+        press("Show me more")
+        for _ = 1, 9 do
+            local s = FI.STEPS[FI.step]
+            if not s or s.key == at then break end
+            press(s.key == "arr" and "Keep" or yes and "Yes" or "No")
+        end
+        if yes == "try" then press("Try it") end
+    end
+    for _ = 1, 4 do NSX.RO.SmallTick(1) end
+    AS.Draw(1)
+end
+SC[#SC + 1] = { "first", function() setup() end, 4 }
+SC[#SC + 1] = { "firstkick", function() setup("kick", "try") end, 4 }
+SC[#SC + 1] = { "firsttime", function() setup("time", "try") end, 4 }
+SC[#SC + 1] = { "firstarr", function() setup("arr", true) NSX.AS.win.f.btn[2].fn() NSX.AS.Draw(1) end, 3 }
+SC[#SC + 1] = { "firstend", function() setup("end", true) end, 4 }
 local function yours(set, n)
     if n then raid(n) else party() end
     RD.SetSw("bb", false)

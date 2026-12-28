@@ -577,6 +577,13 @@ function CFG.DressRow()
       set = function(_, on) if NS.DO.dress then NS.DO.dress(on) end end }
 end
 
+--- The deck sets itself up again (First.lua).
+function CFG.SetupRow()
+    return { key = "setup", kind = "button", label = "set up my deck again", button = "SET UP",
+      help = "One question at a time, above the deck. Your data stays: nothing changes until the last press.",
+      action = function() if NS.DO.setup then NS.DO.setup() end end }
+end
+
 --- A VIP: somebody you want up with the tanks, whatever they are (27 Dec 2026; RD.IsVip).
 function CFG.VipRow()
     return { key = "vip", kind = "button", label = "make my target a VIP", button = "VIP",
@@ -599,6 +606,7 @@ function CFG.Entries()
     end
     o.dress = CFG.DressRow()
     o.vip = CFG.VipRow()
+    o.setup = CFG.SetupRow()
     local function pick(...)
         local out = {}
         for _, k in ipairs({ ... }) do if o[k] then out[#out + 1] = o[k] end end
@@ -640,8 +648,8 @@ function CFG.Entries()
           usage = "/bish look deck|classic  -  /bish number  -  /bish colour  -  /bish ring me|target  -  /bish hover  -  /bish dim 40  -  /bish markers 12" },
         { key = "layout", title = "layout",
           desc = "How the groups sit: a column each, a row each, or tanks on top. PvP mode adds, beside everyone, whoever they are targeting, to click - in whichever of those shapes you picked.",
-          options = pick("layout", "vip", "pvp", "kickfx"), db = db,
-          usage = "/bish layout columns|across|pyramid  -  /bish pvpmode off|bg|on  -  /bish vip" },
+          options = pick("setup", "layout", "vip", "pvp", "kickfx"), db = db,
+          usage = "/bish layout columns|across|pyramid  -  /bish pvpmode off|bg|on  -  /bish vip  -  /bish setup" },
         { key = "cells", title = "target & pets",
           desc = "Extra cells beside the grid - your target, its target, the other healers' mana - and where pets go.",
           options = extra, db = db,

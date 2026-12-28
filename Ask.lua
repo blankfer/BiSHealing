@@ -70,9 +70,16 @@ AS.LIST = {
 --- The next question for you, or nil. Second answer: its pictures.
 function AS.Next()
     if combat() or not (RU.On() and RD.Active()) then return nil end
+    local FI = NS.FI                                          -- (the set-up goes first: First.lua)
+    if FI and FI.Wants() then
+        if FI.on or FI.Begin() then return FI.Question(), {} end
+        return nil
+    end
     local kept = AS.Kept()
     for _, q in ipairs(AS.LIST) do
-        if kept[q.key] == nil and untouched(q.key) and (not q.open or q.open()) then
+        if q.free then
+            if q.free() then return q, q.icons() end
+        elseif kept[q.key] == nil and untouched(q.key) and (not q.open or q.open()) then
             local icons = q.icons()
             if #icons > 0 then return q, icons end
         end
@@ -80,21 +87,28 @@ function AS.Next()
     return nil
 end
 
-local function button(f, word, col, yes)
+local function button(f)
     local b = CreateFrame("Button", nil, f)
     b.bg = b:CreateTexture(nil, "BACKGROUND")
     b.bg:SetAllPoints(b)
-    b.bg:SetColorTexture(col[1], col[2], col[3], yes and 1 or 0.22)
     b.text = b:CreateFontString(nil, "OVERLAY")
     b.text:SetPoint("CENTER", b, "CENTER", 0, 0)
-    b.word = word
-    local dark = yes and RU.GROUND or RU.INK
-    b.text:SetTextColor(dark[1], dark[2], dark[3], 1)
     b:SetScript("OnEnter", function() b:SetAlpha(0.8) end)
     b:SetScript("OnLeave", function() b:SetAlpha(1) end)
-    b:SetScript("OnClick", function() AS.Answer(yes) end)
+    b:SetScript("OnClick", function() if b.fn and not combat() then b.fn() end end)
     return b
 end
+--- A button's word and look: `def` = { word, what it does, the one to press (green), on = picked now }.
+local function dress(b, def)
+    local yes, on = def[3], def.on
+    local c = yes and AS.YES or RU.SOFT
+    b.fn, b.word = def[2], def[1]
+    b.bg:SetColorTexture(c[1], c[2], c[3], yes and 1 or on and 0.5 or 0.22)
+    local dark = yes and RU.GROUND or RU.INK
+    b.text:SetTextColor(dark[1], dark[2], dark[3], 1)
+    b.text:SetText(b.word)
+end
+AS.YESNO = { { "Yes", function() AS.Answer(true) end, true }, { "No", function() AS.Answer(false) end } }
 function AS.Build()
     if AS.win then return AS.win end
     local w = CreateFrame("Frame", nil, UIParent)
@@ -108,7 +122,9 @@ function AS.Build()
     f.text = f:CreateFontString(nil, "OVERLAY")
     f.text:SetTextColor(RU.INK[1], RU.INK[2], RU.INK[3], 1)
     f.pics = {}
-    f.no, f.yes = button(f, "No", RU.SOFT, false), button(f, "Yes", AS.YES, true)
+    f.tip = f:CreateFontString(nil, "OVERLAY")
+    f.tip:SetTextColor(RU.SOFT[1], RU.SOFT[2], RU.SOFT[3], 1)
+    f.btn = {}
     w.f = f
     w:SetScript("OnUpdate", function(_, dt) AS.Tick(dt) end)
     AS.win = w
@@ -126,12 +142,27 @@ function AS.Show(q, icons)
     local at = NS.BT.win
     w:SetScale(at:GetScale())
     RU.Letters(f.text, M, M.name)
-    f.text:SetText(q.words())
-    local ok, long = pcall(f.text.GetStringWidth, f.text)
-    long = ok and type(long) == "number" and long / u or 200
+    f.text:SetText(q.text or q.words())
+    local function width(fs)
+        local ok, long = pcall(fs.GetStringWidth, fs)
+        return ok and type(long) == "number" and math.ceil(long / u) or 200
+    end
+    local long = width(f.text)
+    RU.Letters(f.tip, M, M.name)
+    f.tip:SetText(#icons == 0 and q.tip or "")
+    local btns, bw, all = q.buttons or AS.YESNO, {}, 0
+    for i, def in ipairs(btns) do                            -- from the right end leftwards, the green one first
+        local b = f.btn[i] or button(f)
+        f.btn[i] = b
+        RU.Letters(b.text, M, M.name)
+        dress(b, def)
+        bw[i] = math.max(34, math.floor(36 * M.k + 0.5), width(b.text) + 14)
+        all = all + bw[i] + 4
+    end
+    for i, b in ipairs(f.btn) do b:SetShown(btns[i] ~= nil) end
+    f.yes, f.no = f.btn[1], f.btn[2]
     local n = math.min(#icons, AS.ICONS)
-    local bw = math.max(34, math.floor(36 * M.k + 0.5))
-    local wide = math.ceil(math.max(long + 2 * pad, n * (s + 2) + 2 * bw + 4 * pad))
+    local wide = math.ceil(math.max(long + 2 * pad, math.max(n * (s + 2), #icons == 0 and q.tip and width(f.tip) + 4 or 0) + all + 3 * pad))
     local tall = line + s + 2 * pad
     w:SetSize(wide * u, tall * u)
     f:SetSize(wide * u, tall * u)
@@ -152,13 +183,16 @@ function AS.Show(q, icons)
             t:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", (pad + (i - 1) * (s + 2)) * u, pad * u)
         end
     end
-    for i, b in ipairs({ f.yes, f.no }) do
-        RU.Letters(b.text, M, M.name)
-        b.text:SetText(b.word)
-        b:SetSize(bw * u, s * u)
+    f.tip:ClearAllPoints()
+    f.tip:SetPoint("LEFT", f, "BOTTOMLEFT", pad * u, (pad + s / 2) * u)
+    local x = pad
+    for i = 1, #btns do
+        local b = f.btn[i]
+        b:SetSize(bw[i] * u, s * u)
         b:SetAlpha(1)
         b:ClearAllPoints()
-        b:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -(pad + (i - 1) * (bw + 4)) * u, pad * u)
+        b:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -x * u, pad * u)
+        x = x + bw[i] + 4
     end
     w:ClearAllPoints()
     if NS.BT.under then w:SetPoint("TOPLEFT", at, "TOPLEFT", 0, 0) else w:SetPoint("BOTTOMLEFT", at, "BOTTOMLEFT", 0, 0) end
@@ -194,8 +228,15 @@ end
 function AS.Answer(yes)
     local q = AS.q
     if not q or combat() then return false end
-    AS.Kept()[q.key] = yes and "yes" or "no"
     AS.Hide()
+    if q.done then
+        if NS.RO then NS.RO.fresh = yes or nil end
+        q.done(yes)
+        if NS.RO then NS.RO.fresh = nil end
+        AS.Look()
+        return true
+    end
+    AS.Kept()[q.key] = yes and "yes" or "no"
     if yes then
         if NS.RO then NS.RO.fresh = true end              -- (what comes now is new: it rolls in)
         RD.SetSw(q.key, true)

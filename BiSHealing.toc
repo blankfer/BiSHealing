@@ -110,6 +110,8 @@ Eats.lua
 Ask.lua
 # BiS Studio's shot list (BiSHealingAPI.StudioShots): the deck and the cells staged with a pretend group, shown never saved
 Studio.lua
+# the first time: names and health, and then one question at a time on a pretend party
+First.lua
 # last before the UI-only files: BiSHealingAPI, for other addons (playbook 5a)
 API.lua
 

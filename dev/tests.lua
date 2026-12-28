@@ -11265,7 +11265,26 @@ do
         noMacro()
         FK.read = true
         d = login(nil, nil)
-        ok(d.look == "classic" and FG.Look() == "classic", "a new install starts in classic, nothing on (Arn, 11 Nov 2026)", tostring(d.look))
+        ok(d.look == "classic" and FG.Look() == "classic", "with the old deck a new install starts in classic, nothing on (Arn, 11 Nov 2026)", tostring(d.look))
+        do      -- THE NEW DECK: names and health, and it introduces itself (28 Dec 2026)
+            local RU, RD, CU = NS.RU, NS.RD, NS.CU
+            local old, apply, soon, applied, asked = RU.old, RD.Apply, NS.AS.Soon, 0, 0
+            RU.old = nil
+            d = login(nil, nil)
+            ok(d.look == "radar" and FG.Look() == "radar" and RD.Picked(), "a new install starts on the deck", tostring(d.look))
+            ok(d.radar.setup == "open" and NS.FI.Wants() and d.radar.sw.names and d.radar.sw.fuel == false, "with names and health, and its first question")
+            CU.Stamp()
+            local on = 0
+            for _, q in ipairs(CU.LIST) do if CU.DB().on[q.key] == true then on = on + 1 end end
+            ok(on == 0, "a new player's cues stay off: the bare switches are no old deck", on)
+            FK.read = false                          -- the macro list comes late: decided then, and laid out then
+            RD.Apply, NS.AS.Soon = function() applied = applied + 1 end, function() asked = asked + 1 end
+            d = login(nil, nil)
+            ok(d.look == nil and applied == 0, "nothing is decided before the macros are in")
+            fire(NS.events, "UPDATE_MACROS")
+            ok(d.look == "radar" and applied == 1 and asked == 1, "decided late: the deck is laid out then", applied)
+            RD.Apply, NS.AS.Soon, FK.read, RU.old = apply, soon, true, old
+        end
         d = login({ dbver = 1, owner = NS.Me(), savedAt = 1, shown = true }, nil)
         ok(d.look == "classic", "an existing save from before 1.0 keeps classic", tostring(d.look))
         -- THE COUSIN: stamped at 1.0.0, never picked a look, 1.0.3 read his nil as the cockpit
@@ -20258,6 +20277,147 @@ do
             if classicWas.text == nil then d.text = nil end
             _G.UnitIsUnit, _G.UnitExists, _G.UnitHealthPercent, _G.UnitHealthMissing = keep.is, keep.ex, keep.pct, keep.miss
             YO.Again()
+        end)()
+        -- THE DECK INTRODUCES ITSELF (28 Dec 2026; First.lua): names and health, then one question at a time
+        ;(function()
+            local FI, AS, ST, FG2, EN, say = NS.FI, NS.AS, NS.Studio, NS.FG, NS.EN, SlashCmdList.BISHEALING
+            local r = NS.DB().radar
+            local keep = { sw = r.sw, asks = r.asks, sort = r.deckSort, act = RD.Active, ig = _G.IsInGroup, kick = FG2.KickSpell, cast = FG2.KickCast, look = NS.DB().look, tm = _G.C_Timer, inst = STATE.instance, yours = r.yours }
+            local GROUP, KICK = false, "Earth Shock"
+            _G.IsInGroup = function() return GROUP end
+            FG2.KickSpell = function() return KICK end
+            FG2.KickCast = FG2.KickSpell
+            RD.Active = function() return true end
+            STATE.instance, STATE.inCombat, RD.inFight, r.yours = nil, false, nil, nil
+            r.asks, r.setup, r.later, r.deckSort = nil, nil, nil, "group"
+            party()
+            local MINE = { names = true, kicks = true, timeline = false, bb = false, pets = true, fuel = true, target = true, cbtns = false, ctimers = false, eats = false, learn = false, barwords = true }      -- (the words under the bars count their own days)
+            r.sw = {} for a, b in pairs(MINE) do r.sw[a] = b end
+            RD.Arm()
+            local realSw, realSort, realRoster, realPaint = RD.Sw, RD.DeckSort, RD.Roster, EN.Paint
+            local function mine() for a, b in pairs(MINE) do if r.sw[a] ~= b then return false, a end end for a in pairs(r.sw) do if MINE[a] == nil then return false, a end end return r.deckSort == "group" end
+            local function real() return RD.Sw == realSw and RD.DeckSort == realSort and RD.Roster == realRoster and EN.Paint == realPaint and ST.by == nil and ST.people == nil end
+            local function btn(word) for _, b in ipairs(AS.win and AS.win.f.btn or {}) do if b:IsShown() and b.word == word then return b end end end
+            local function press(word) local b = btn(word) if not b then ok(false, "a button that says " .. word, AS.win and AS.win.f.text.__text) return end b:GetScript("OnClick")(b) end
+            local function box(u) for _, sp in ipairs(RD.spokes) do if sp.unit == u and not sp.pair and sp.deckPlate and sp.deckPlate:IsShown() then return sp end end end
+            local function reads() return AS.win and AS.win:IsShown() and AS.win.f.text.__text or nil end
+
+            ok(AS.Look() == false and not FI.on, "somebody who has a deck is never asked by itself")
+            say("setup")
+            ok(FI.on and reads() == "Names and health. Click somebody to heal them." and AS.win.f.tip.__text == "These people are pretend.", "/bish setup: the first screen", reads())
+            ok(btn("Keep it simple") and btn("Show me more") and btn("Leave it as it was"), "stop here, go on, or never mind")
+            ok(box("party1") and box("party1").deckTag.text.__text == "Gorrim" and box("party4") and #RD.units == 5, "five pretend people, by name", box("party1") and box("party1").deckTag.text.__text)
+            ok(box("party1").en.bar.__value == 62 and box("party1").deckPlate.edgeHold.__alpha == 0, "with made-up health and no edge")
+            local n = 0 for _, sp in ipairs(RD.spokes) do if sp.pair and sp.deckPlate and sp.deckPlate:IsShown() then n = n + 1 end end
+            ok(n == 0 and not (RU.strip.rail and RU.strip.rail:IsShown()) and #RU.Buttons() == 0 and not RD.SwIcons(), "names and health: no target, no mana, no bars, no row", n)
+            ok(mine(), "and not one switch of yours is touched", (select(2, mine())))
+
+            -- NEVER MIND
+            press("Leave it as it was")
+            ok(not FI.on and real() and mine() and reads() == nil, "never mind: everything as it was, the real people back")
+            for _, sp in ipairs(RD.spokes) do if sp.unit == "party1" then ok(sp.deckTag.text.__text ~= "Gorrim", "no pretend name stays") end end
+
+            -- ONE AT A TIME
+            say("setup") press("Show me more")
+            ok(reads() == "Their mana, rage or energy under the health?" and FI.step == 1, "the first question", reads())
+            press("Try it")
+            ok(RD.Sw("resbar") and box("party1").foot:IsShown() and reads() == "Like this. Keep it?" and mine(), "try it: it stands there, saved nowhere")
+            press("Take it off")
+            ok(not RD.Sw("resbar") and FI.step == 2 and FI.asked.pow, "take it off: gone, and on to the next")
+            ok(reads():find("ick") ~= nil, "the kick and the cures", reads())
+            press("Yes")
+            local lit = box("party1")
+            ok(RD.Sw("kicks") and RD.Sw("cures") and ST.kicking and ST.litKicks and ST.litKicks[lit], "yes: a pretend cast lights your interrupt")
+            local lights = 0 for _ in pairs(ST.litKicks or {}) do lights = lights + 1 end
+            ok(lights == 1, "one of them", lights)
+            local after = {}
+            _G.C_Timer = { After = function(s2, f) after[#after + 1] = { s2, f } end }
+            -- A PULL IN THE MIDDLE
+            local at = FI.step
+            fire(RD.events, "PLAYER_REGEN_DISABLED")
+            ok(not FI.on and real() and mine() and RD.inFight and not ST.kicking and reads() == nil, "a pull: the real people, your own switches, no pretend light")
+            local tokens = true for _, sp in ipairs(RD.spokes) do if sp.unit and sp.deckTag and sp.deckTag.text.__text == "Gorrim" then tokens = false end end
+            ok(tokens, "nobody pretend is left to heal in a fight")
+            STATE.inCombat = true
+            ok(AS.Look() == false and not FI.on and FI.Again() == false, "nothing comes back in the fight")
+            STATE.inCombat = false
+            fire(RD.events, "PLAYER_REGEN_ENABLED") RD.inFight = nil
+            AS.Look()
+            ok(FI.on and FI.step == at and RD.Sw("kicks") and box("party1").deckTag.text.__text == "Gorrim", "after it: on with the same question, the answers kept", FI.step)
+            FI.events:GetScript("OnEvent")(FI.events, "READY_CHECK")
+            ok(not FI.on and real() and mine(), "a ready check: out of the way too")
+            AS.Look()
+            -- THE REST
+            while FI.STEPS[FI.step] and FI.STEPS[FI.step].key ~= "arr" do press("No") end
+            ok(FI.step ~= at and RD.raid and #RD.units == 20 and reads() == "How should a raid stand?", "how people stand: shown on a pretend raid", #RD.units)
+            press("Smart")
+            ok(RD.DeckSort() == "smart" and btn("Smart") and reads() == "How should a raid stand?" and r.deckSort == "group", "press and watch: smart, not saved")
+            press("Columns")
+            ok(RD.Sw("cols") and RD.DeckSort() == "tanks", "columns")
+            press("Smart") press("Keep")
+            local bars = FI.STEPS[FI.step]
+            if bars then
+                ok(bars.key == "mini" and #RU.Buttons() == 0, "the mini action bars last", bars.key)
+                press("Yes")
+            end
+            ok(reads() == "That is your deck." and mine() and #RD.units == 5, "the end: still nothing saved", reads())
+            press("Done")
+            ok(not FI.on and real() and r.setup == "done", "done: the pretend party leaves")
+            ok(r.sw.kicks and r.sw.cures and r.sw.cast and r.sw.resbar == false and r.sw.fuel == false and r.sw.target == false and r.deckSort == "smart" and r.sw.cols == false, "your answers are your switches now")
+            ok(r.sw.pets == true and r.sw.bb == false and r.sw.learn == false, "what nobody asked about stays as you had it")
+            if bars then ok(r.sw.tools and r.sw.cbtns and AS.Kept().cbtns == "yes", "the bars: on, and not asked about twice") end
+            ok(not FI.Wants(), "and it never comes by itself")
+
+            -- A FRESH INSTALL
+            local d2 = {}
+            ok(FI.Fresh(d2) and d2.look == "radar" and d2.radar.setup == "open" and d2.radar.sw.names and d2.radar.sw.fuel == false and d2.radar.sw.sort == nil, "a new install: the deck with names and health")
+            RU.old = true
+            ok(FI.Fresh({}) == false, "with the old deck: classic, as before")
+            RU.old = false
+            r.setup, r.sw, r.asks, r.deckSort, KICK = "open", d2.radar.sw, nil, nil, nil
+            local cu = NS.FA.Cures
+            NS.FA.Cures = function() return {} end
+            ok(AS.Look() and FI.on and btn("Leave it as it was") == nil, "it introduces itself; there is nothing to go back to")
+            press("Show me more") press("Yes")
+            ok(FI.STEPS[FI.step].key ~= "kick", "no interrupt and no cure yet: not asked")
+            for _ = 1, 12 do if not FI.STEPS[FI.step] then break end press(FI.STEPS[FI.step].key == "arr" and "Keep" or "No") end
+            press("Done")
+            ok(r.later and r.later.kick and r.sw.kicks == false and r.sw.resbar, "it will ask when there is one")
+            AS.Look()
+            ok(reads() == nil or not reads():find("ick"), "not before")
+            KICK = "Earth Shock"
+            ok(AS.Look() and reads() == "A kick button under the health?", "you learned it: now it asks", reads())
+            press("Yes")
+            ok(r.sw.kicks and not (r.later and r.later.kick) and not (reads() or ""):find("kick button"), "yes: on, once")
+            NS.FA.Cures = cu
+
+            -- KEEP IT SIMPLE
+            r.setup, r.asks = "open", nil
+            AS.Look() press("Keep it simple")
+            ok(r.setup == "done" and r.sw.names and r.sw.kicks == false and r.sw.fuel == false and r.sw.eats == false and r.later == nil, "simple: names and health")
+            STATE.instance = "raid"
+            ok(AS.Look() == false, "and nobody asks anything again, not in a raid either")
+            STATE.instance = nil
+
+            -- IN A GROUP: the real people
+            GROUP = true
+            say("setup")
+            ok(FI.on and ST.by == nil and AS.win.f.tip.__text == "This is your group." and RD.Roster == realRoster, "in a group it shows your own people")
+            press("Show me more") press("Yes")
+            ok(RD.Sw("resbar") and r.sw.resbar == false and ST.by == nil, "the same questions")
+            GROUP = false
+            FI.events:GetScript("OnEvent")(FI.events, "GROUP_ROSTER_UPDATE")
+            ok(not FI.on and FI.waits, "you left the group: it starts over from there")
+            AS.Look()
+            ok(FI.on and ST.by ~= nil and RD.Sw("resbar"), "with the pretend party")
+            FI.Stop()
+            ok(real(), "all real again")
+
+            _G.IsInGroup, FG2.KickSpell, FG2.KickCast, RD.Active, _G.C_Timer = keep.ig, keep.kick, keep.cast, keep.act, keep.tm
+            r.sw, r.asks, r.deckSort, r.setup, r.later, r.yours = keep.sw, keep.asks, keep.sort, nil, nil, keep.yours
+            NS.DB().look, STATE.instance = keep.look, keep.inst
+            AS.Hide()
+            RD.Arm()
         end)()
         -- THE BOXES ROLL (28 Dec 2026; Roll.lua): the order changed, the places that change roll over like a digit
         do

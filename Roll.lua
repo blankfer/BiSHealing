@@ -44,6 +44,8 @@ function RO.Look(sp)
     if not (c and unit) or sp.pair or not sp.heal:IsShown() then return nil end
     local ok, who = pcall(UnitGUID, unit)
     who = ok and NS.Plain(who) or nil
+    local pretend = NS.Studio and NS.Studio.Who(unit)                 -- (the pretend party has no ids)
+    if pretend then who = pretend.name end
     if not who then return nil end
     local t = sp.deckTag
     local tag = t and t.hold and t:IsShown() and t

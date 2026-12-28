@@ -9642,6 +9642,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
         return
     end
     if event == "PLAYER_REGEN_DISABLED" then
+        if NS.FI then NS.FI.Pause() end    -- (the set-up's pretend party goes, while boxes may still be laid)
         -- a fight: the drag ends first (before the lockdown takes the mouse), then everything goes quiet
         if RD.frame then endDrag(RD.frame) end
         RD.EndGrip()                       -- and a resize by the corner grip, the same way
