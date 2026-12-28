@@ -331,6 +331,80 @@ end
   `blocks` = how many spots each block holds (a number each, 5 at most). Pure: numbers in, rectangles out. ]]
 FG.BLOCK_GAP = 6
 FG.BOX_MIN_W = 22
+
+--[[ THE PYRAMID (27 Dec 2026, Arn: "I want my smart arrangement where tanks always go up top ... it would auto collapse the
+  grid so there was no empty spaces"). RD.SmartOrder says who, this says where:
+    the TOP ROW   the main tank, half the width and the tallest box, beside your target and its target (switched off: the
+                  whole width; narrower than FG.TOP_SPLIT: the pair on its own row under it)
+    then ROWS     every other tank or VIP two shares wide, everybody else one. A row holds as many shares as fit at
+                  m.cell; what does not divide goes to the LOWER rows, so boxes only get narrower going down. Every row
+                  runs the whole width: nobody missing leaves a hole.
+  `nTanks` counts the main tank. Pure: numbers in, rectangles out, whole pixels. ]]
+FG.SMART_TOP = 1.5                                 -- the main tank's box: so many times a person's row
+function FG.SmartRows(shares, per)
+    local total = 0
+    for _, s in ipairs(shares) do total = total + math.min(s, per) end
+    if #shares == 0 then return {} end
+    for k = math.max(1, math.ceil(total / per)), #shares do
+        local rows, i, left, fits = {}, 1, total, true
+        for y = 1, k do
+            local want, row, sum = math.floor(left / (k - y + 1)), {}, 0
+            while shares[i] and (#row == 0 or y == k or sum + math.min(shares[i], per) <= want) do
+                local s = math.min(shares[i], per)
+                row[#row + 1], sum, i = s, sum + s, i + 1
+            end
+            if #row > 0 then rows[#rows + 1] = { shares = row, sum = sum } end
+            left = left - sum
+            if sum > per then fits = false end
+        end
+        if fits then return rows end
+    end
+    local rows = {}                                -- (one to a row always fits)
+    for i, s in ipairs(shares) do rows[i] = { shares = { math.min(s, per) }, sum = math.min(s, per) } end
+    return rows
+end
+function FG.DeckSmart(nTanks, nRest, m, W, noTarget)
+    m = m or FG.DECK_SIZES
+    local P = m.gap
+    W = W or (5 * m.cell + 4 * P)
+    local topH = math.max(m.tank, math.floor(m.row * FG.SMART_TOP + 0.5))
+    local tanks, rest, y = {}, {}, 0
+    local target, tot, box = nil, nil, { x = 0, y = 0, w = 0, h = 0 }
+    local beside = not noTarget and W >= FG.TOP_SPLIT
+    if nTanks > 0 then
+        local w = beside and math.floor((W - P) / 2) or W
+        tanks[1] = { x = 0, y = 0, w = w, h = topH }
+        y = topH + P
+    end
+    if not noTarget then
+        local side = beside and nTanks > 0
+        local x, h = side and tanks[1].w + P or 0, side and topH or (m.pair or m.row)
+        local ty = side and 0 or y
+        local tw = math.floor((W - x - P) / 2)
+        target = { x = x, y = ty, w = tw, h = h }
+        tot = { x = x + tw + P, y = ty, w = W - x - tw - P, h = h }
+        box = { x = x, y = ty, w = W - x, h = h }
+        if not side then y = y + h + P end
+    end
+    local shares = {}
+    for k = 2, nTanks do shares[#shares + 1] = 2 end
+    for _ = 1, nRest do shares[#shares + 1] = 1 end
+    local per = math.max(1, math.floor((W + P) / (m.cell + P)))
+    local n = 0
+    for _, row in ipairs(FG.SmartRows(shares, per)) do
+        local at = 0
+        for _, s in ipairs(row.shares) do
+            local l = math.floor(at * (W + P) / row.sum + 0.5)
+            at = at + s
+            local r = math.floor(at * (W + P) / row.sum + 0.5) - P
+            local b = { x = l, y = y, w = r - l, h = m.row }
+            n = n + 1
+            if n < nTanks then tanks[n + 1] = b else rest[#rest + 1] = b end
+        end
+        y = y + m.row + P
+    end
+    return { tanks = tanks, rest = rest, box = box, target = target, tot = tot, w = W, h = math.max(0, y - P) }
+end
 function FG.DeckBlocks(nTanks, blocks, m, W, noTarget, cols, noTankRow)
     m = m or FG.DECK_SIZES
     local P = m.gap

@@ -1917,9 +1917,11 @@ end
     tanks  the tanks lifted into the top row, then everyone by raid group (today's deck, the default)
     group  nobody lifted, everyone by raid group
     class  by class (the order of RD.CLASS_ORDER), then group; in a raid the groups scatter (the G2 tag still says)
-    maxhp  the biggest max health first, read plain out of a fight; who cannot be read goes after, by group ]]
-RD.SORTS = { "tanks", "group", "class", "maxhp" }
-RD.SORT_WORD = { tanks = "Tanks, then groups", group = "By group", class = "By class", maxhp = "By max health" }
+    maxhp  the biggest max health first, read plain out of a fight; who cannot be read goes after, by group
+    smart  THE PYRAMID (27 Dec 2026): the main tank biggest on top, other tanks and VIPs double, then melee, ranged,
+           healers last; inside each the most health first; no holes (RD.SmartOrder, FG.DeckSmart) ]]
+RD.SORTS = { "tanks", "smart", "group", "class", "maxhp" }
+RD.SORT_WORD = { tanks = "Tanks, then groups", smart = "Smart: tanks on top", group = "By group", class = "By class", maxhp = "By max health" }
 RD.CLASS_ORDER = { WARRIOR = 1, PALADIN = 2, DRUID = 3, SHAMAN = 4, PRIEST = 5, ROGUE = 6, HUNTER = 7, MAGE = 8, WARLOCK = 9 }
 function RD.DeckSort()
     local v = db().deckSort
@@ -3046,6 +3048,16 @@ function RD.DeckClear()
     end
 end
 
+RD.SMART_BAND = { tank = 0, melee = 1, ranged = 2, heal = 3 }
+--- A FIGHT TAUGHT US SOMETHING (27 Dec 2026): out of a fight, is somebody else the main tank now (Beats.lua counted the
+--- hits)? Then the deck is laid out again before the next pull. Only the top box may move people: nothing else reshuffles.
+function RD.NewMain()
+    local s = RD.deckSorted
+    if not (RD.Deck() and RD.units and RD.deckN and RD.conOrder and (s == "smart" or s == "tanks")) then return false end
+    local order, nT = RD.DeckOrder(RD.units, RD.deckN, s, RD.raid)
+    return nT > 0 and (RD.deckTanks or 0) > 0 and order[1] ~= RD.conOrder[1]
+end
+
 --- The deck's order: the tanks first (the radar's own answer, RD.LogicBand; nobody named = one guessed, RD.GuessTank),
 --- then everyone else in place order (a raid's place is its group and spot), the empty places last. Answers the order
 --- and how many of it are tanks.
@@ -3057,6 +3069,28 @@ end
 function RD.DeckOrder(units, n, sort, raid)
     sort = RD.SORT_WORD[sort] and sort or RD.DeckSort()
     if raid == nil then raid = RD.raid end
+    if sort == "smart" then
+        -- THE PYRAMID: the tanks as "tanks" has them (the main one first), then by who gets hurt: the ones standing with
+        -- the tanks, the ones behind, the healers. No blocks: the rows close up (FG.DeckSmart)
+        local order, nT = RD.DeckOrder(units, n, "tanks", false)
+        local band, hp, place = {}, {}, {}
+        for k, i in ipairs(order) do
+            place[i] = k
+            local u = units[i]
+            if u then
+                band[i] = k <= nT and 0 or RD.SMART_BAND[RD.LogicBand(u)] or 2
+                local ok, mx = pcall(UnitHealthMax, u)
+                mx = ok and plain(mx) or nil
+                hp[i] = type(mx) == "number" and mx or -1
+            else band[i], hp[i] = 9, -1 end
+        end
+        table.sort(order, function(a, b)
+            if band[a] ~= band[b] then return band[a] < band[b] end
+            if band[a] > 0 and hp[a] ~= hp[b] then return hp[a] > hp[b] end
+            return place[a] < place[b]
+        end)
+        return order, nT, nil
+    end
     local tanks, rest, empty, present = {}, {}, {}, {}
     for i = 1, n do if units[i] then present[i] = true end end
     for i = 1, n do
@@ -3272,6 +3306,7 @@ function RD.DeckLayout(T, order)
     for k = 1, RD.deckPets or 0 do crew[#crew + 1] = T.n + 2 + k end     -- the pets: after the people, never a tank
     local place
     local dw = RD.DeckWidth()
+    local smart = RD.deckSorted == "smart"
     local noTankRow = (RD.deckSorted or "tanks") ~= "tanks"          -- a sort that lifts nobody: no tank row
     -- A RAID AS FIXED BLOCKS (21 Nov 2026, sheet 6): each raid group five spots, an empty spot where someone is missing
     -- (lifted to the tank row, or never there); the pets a block of their own after the people
@@ -3291,6 +3326,8 @@ function RD.DeckLayout(T, order)
         local counts = {}
         for b = 1, #blocks do counts[b] = 5 end
         place = NS.FG.DeckBlocks(nT, counts, M, dw, not SW("target"), SW("cols"), noTankRow)
+    elseif smart then
+        place = NS.FG.DeckSmart(nT, #crew, M, dw, not SW("target"))
     else
         place = NS.FG.DeckPlace(nT, #crew, not RD.raid, M, dw, not SW("target"), noTankRow)
     end
@@ -3426,7 +3463,7 @@ function RD.DeckLayout(T, order)
         end
     else
         for r, i in ipairs(crew) do
-            put(i, place.rest[r], r < firstPet, nil, r >= firstPet)
+            put(i, place.rest[r], r < firstPet, smart and r < firstPet and groupOf(i) or nil, r >= firstPet)
             local sp = RD.spokes[i]
             RD.DeckPaw(sp, r >= firstPet and RD.BoxHas(sp, "tags"))
         end
@@ -8445,6 +8482,7 @@ function RD.Arm()
         if RD.Deck() then
             -- (the sort is read HERE, out of a fight only: frozen for the fight - RD.DeckSort)
             RD.deckSorted = RD.DeckSort()
+            RD.deckN = T.n
             order, RD.deckTanks, RD.deckBlocks = RD.DeckOrder(units, T.n, RD.deckSorted, raid)
             RD.conOrder = order
             local pets = RD.Sw("pets") and RD.DeckPets(units, T.n) or {}
@@ -9387,6 +9425,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
         elseif RD.Active() then
             RD.ArmTools()                  -- the numbers are plain again: each tool re-learns where it lights
             RD.PaintQuiet() RD.PaintShield() RD.PickFuel() RD.PaintFuel()
+            if not combat() and RD.NewMain() then RD.Arm() end       -- the hits named another main tank
         end
         RD.LearnTimers()                   -- a totem swapped in the fight: its box learns it now
         RD.CueSeed()                       -- the heal cues: the truth off every box, now it is plain again

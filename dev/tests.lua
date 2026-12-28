@@ -18716,8 +18716,8 @@ do
     ok(RD.SetDeckSort("group") == "now" and d.radar.deckSort == "group" and RD.DeckSort() == "group", "the sort saved per character")
     ok(RD.Deck() and RD.deckTanks == 0, "by group: nobody lifted into a tank row")
     local seq = {}
-    for k = 1, 4 do local _, nx = RD.NextSort() seq[k] = nx end
-    ok(table.concat(seq, ",") == "class,maxhp,tanks,group", "a click moves to the next sort, round and round", table.concat(seq, ","))
+    for k = 1, 5 do local _, nx = RD.NextSort() seq[k] = nx end
+    ok(table.concat(seq, ",") == "class,maxhp,tanks,smart,group", "a click moves to the next sort, round and round", table.concat(seq, ","))
     ok(RD.SetDeckSort("tanks") and d.radar.deckSort == nil, "tanks, then groups is the default: nothing kept for it")
     ok(RD.SetDeckSort("nonsense") == nil and RD.DeckSort() == "tanks", "an unknown sort: nothing")
     RD.SetRaidSettings({ gtag = true, cols = true, sort = "class", junk = 1 })
@@ -18735,7 +18735,7 @@ do
     ok(p.sortRow and p.sortRow.text.__text == "Sort: Tanks, then groups", "the panel's sort row says the sort now",
        p.sortRow and p.sortRow.text.__text)
     p.sortRow:GetScript("OnClick")(p.sortRow)
-    ok(RD.DeckSort() == "group" and p.sortRow.text.__text == "Sort: By group", "a click: the next sort, and the row says so")
+    ok(RD.DeckSort() == "smart" and p.sortRow.text.__text == "Sort: Smart: tanks on top", "a click: the next sort, and the row says so")
     local gRow
     for _, row in ipairs(p.rows) do if row.key == "gtag" then gRow = row end end
     ok(gRow and not gRow.box.fill:IsShown(), "the group tag row, unticked")
@@ -19023,6 +19023,65 @@ do
     sweep("a raid of 40 by class (groups scatter)", function() raid(40, even) end, false, false)
     RD.SetDeckSort("maxhp")
     sweep("a raid of 25 by max health, columns", function() raid(25, even) end, false, true)
+    -- THE PYRAMID (27 Dec 2026)
+    RD.SetDeckSort("smart")
+    sweep("smart, a party of 5", party, false, false)
+    sweep("smart, a raid of 10", function() raid(10, even) end, false, false)
+    sweep("smart, a raid of 20", function() raid(20, even) end, false, false)
+    sweep("smart, a raid of 40 with pets", function() raid(40, even, 3) end, false, false)
+    do
+        raid(20, even)
+        local kMax, kName, kHits, kMT, kGrp = _G.UnitHealthMax, _G.GetUnitName, NS.BE.hits, _G.GetPartyAssignment, _G.IsInGroup
+        _G.GetPartyAssignment = nil
+        _G.IsInGroup = function() return true end
+        _G.GetUnitName = function(u) return "Name " .. tostring(u) end
+        local cls = { "WARRIOR", "MAGE", "ROGUE", "HUNTER", "PRIEST" }
+        STATE.roles = { raid7 = "TANK", raid12 = "TANK", raid5 = "HEALER", raid10 = "HEALER", raid15 = "HEALER", raid20 = "HEALER" }
+        for i = 1, 20 do STATE.classes["raid" .. i] = cls[(i - 1) % 5 + 1] end
+        STATE.classes.raid7, STATE.classes.raid12 = "WARRIOR", "WARRIOR"
+        _G.UnitHealthMax = function(u) local i = tonumber(tostring(u):match("^raid(%d+)$")) return i == 7 and 9000 or i == 12 and 8000 or i == 13 and 6000 or 3000 + (i or 0) end
+        RD.Arm()
+        local function box(u) local sp = spOf(u) return sp and sp.deckPlate end
+        local function names(a, b) local o = {} for k = a, b do o[#o + 1] = tostring(RD.units[RD.conOrder[k]]):gsub("raid", "") end return table.concat(o, " ") end
+        ok(names(1, 2) == "7 12", "smart: the tank with the most health first, the other tank next", names(1, 2))
+        ok(names(3, 9) == "13 18 16 11 8 6 3", "then the ones who stand with them, the most health first", names(3, 9))
+        ok(names(17, 20) == "20 15 10 5", "the healers at the very bottom", names(17, 20))
+        local main, off, one, low = box("raid7"), box("raid12"), box("raid13"), box("raid5")
+        ok(main.__h > off.__h and main.__w >= RD.deckInnerW / 2 - 3, "the main tank: the tallest box, half the window", main.__w .. " x " .. main.__h)
+        ok(off.__w > 1.8 * low.__w and off.__h == low.__h, "the other tank as wide as two people", off.__w .. " / " .. low.__w)
+        ok(one.__w >= low.__w, "nobody lower down has a wider box")
+        ok(RD.spokes[7].raidGroup == 2 and RD.spokes[13].raidGroup == 3, "everybody still knows their own group")
+        -- somebody else takes the hits: on top before the next pull, not in the fight
+        STATE.inCombat = true
+        fire(RD.events, "PLAYER_REGEN_DISABLED")
+        NS.BE.hits = { ["Name raid12"] = 90, ["Name raid7"] = 20 }
+        fire(RD.events, "UNIT_HEALTH", "raid12")
+        ok(names(1, 2) == "7 12", "in the fight nobody moves")
+        STATE.inCombat = false
+        fire(RD.events, "PLAYER_REGEN_ENABLED")
+        ok(names(1, 2) == "12 7" and box("raid12").__h > box("raid7").__h, "the fight over: the one who took the hits has the big box", names(1, 2))
+        local arms, kArm = 0, RD.Arm
+        RD.Arm = function(...) arms = arms + 1 return kArm(...) end
+        fire(RD.events, "PLAYER_REGEN_ENABLED")
+        ok(arms == 0, "the next fight says the same: nothing is laid out again", arms)
+        RD.SetDeckSort("group")
+        arms = 0
+        fire(RD.events, "PLAYER_REGEN_ENABLED")
+        ok(arms == 0 and not RD.NewMain(), "by group nobody is lifted: the hits move nobody")
+        RD.Arm = kArm
+        RD.SetDeckSort("smart")
+        -- somebody missing: the rows close up
+        STATE.units.raid13 = nil
+        RD.Arm()
+        local top, bottom = math.huge, 0
+        local area, W = 0, RD.deckInnerW
+        for _, sp in ipairs(RD.spokes) do
+            local pl = sp.unit and sp.deckPlate
+            if pl and pl:IsShown() then local _, t, _, b = rect(pl) top, bottom, area = math.min(top, t), math.max(bottom, b), area + (pl.__w + 3) * (pl.__h + 3) end
+        end
+        ok(math.abs(area - (W + 3) * (bottom - top + 3)) < 2, "one left the raid: no hole anywhere", area .. " / " .. (W + 3) * (bottom - top + 3))
+        _G.UnitHealthMax, _G.GetUnitName, NS.BE.hits, _G.GetPartyAssignment, _G.IsInGroup = kMax, kName, kHits, kMT, kGrp
+    end
     RD.SetDeckSort("tanks")
 
     -- THE TIERS, by hand: what each keeps
