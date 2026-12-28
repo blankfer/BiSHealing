@@ -174,24 +174,24 @@ function CFG.Sections()
             { key = "number", kind = "seg", label = "number", help = "The number on each cell: lost - the health they still need after heals on the way; % - their health; off - none.",
               values = { "lost", "%", "off" },
               get = function(db)
-                  local m = db.text
+                  local m = NS.YO.View(db).text
                   return (m == "percent" and "%") or (m == "off" and "off") or "lost"
               end,
               set = function(_, v)
                   if DO.number then DO.number((v == "%" and "percent") or (v == "off" and "off") or "missing") end
               end },
             { key = "colour", kind = "toggle", label = "bar colour by health", help = "Colour health bars green to red by how hurt they are, instead of by class.",
-              get = function(db) return db.color == "health" end,
+              get = function(db) return NS.YO.View(db).color == "health" end,
               set = function(_, on) if DO.colour then DO.colour(on) end end },
             -- a player's two asks, 7 Oct: "a toggle highlight self or highlight target", and "a
             -- slider for how much it dims out of range" - a stepper, like the cell size
             { key = "ring", kind = "seg", label = "gold ring", help = "The gold ring marks a cell: me - your own; target - whoever you have targeted.",
               values = { "me", "target" },
-              get = function(db) return db.ring == "target" and "target" or "me" end,
+              get = function(db) local r = NS.YO.View(db).ring return r == "target" and "target" or r ~= "off" and "me" or "" end,
               set = function(_, v) if DO.ring then DO.ring(v) end end },
             -- 7 Oct, Arn's cousin's idea: light up the cell of whoever the mouse is on
             { key = "hover", kind = "toggle", label = "mouse crosshair", help = "Light up the cell of whoever your mouse is on, anywhere on screen.",
-              get = function(db) return db.hover ~= false end,
+              get = function(db) return NS.YO.View(db).hover ~= false end,
               set = function(_, on) if DO.hover then DO.hover(on) end end },
             { key = "dim", kind = "step", label = "out of range", help = "How far a cell dims when that player is out of your healing range.",
               min = 0.2, max = 0.9, step = 0.05,

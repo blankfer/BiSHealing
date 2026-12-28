@@ -100,6 +100,8 @@ Pump.lua
 # the order changed: the boxes that change roll over like a number (switch "Boxes roll to a new order", 28 Dec)
 Roll.lua
 # Water Walking, Unending Breath: press and press, each press the next player nearby without it (28 Dec)
+# the number, the colours, the gold name and the mouse light on the deck (28 Dec)
+Yours.lua
 Gifts.lua
 # what each way of playing likes, for who has no raid list (28 Dec), and the consumes row under the mini action bars
 Weights.lua

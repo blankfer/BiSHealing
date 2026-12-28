@@ -3242,7 +3242,7 @@ function RD.PaintDeckBox()
         if sp.unit and sp.slot and sp.slot.box then
             RD.PaintHeal(sp)
             if sp.pair and NS.FA then NS.FA.Again(sp) end                      -- somebody else in the same box
-            if sp.deckTag then sp.deckTag.text:SetText(RD.DeckName(sp)) end    -- the new target's callsign, or the box's word
+            if sp.deckTag and not (sp.ru and NS.RU.Name(sp)) then sp.deckTag.text:SetText(RD.DeckName(sp)) end    -- the new target's callsign, or the box's word
         end
     end
     return true

@@ -175,9 +175,11 @@ function RU.Name(sp)
     if not g then return false end
     local room = sp.room
     local name = (room and room.name == false) and "" or RD.BoxName(sp.unit, true)
-    RU.Cut(t.text, name, g.room)
+    local YO = NS.YO
+    RU.Cut(t.text, name, YO and g.room - YO.Room(g.m) * g.m.u or g.room)
     local none = not (NS.Secret and NS.Secret(name)) and (name == nil or name == "")
     t.back:SetShown((not none and t.text:IsShown()) or g.lead > 0)
+    if YO then YO.Tag(sp, t, g.m) end                      -- (your own number and colours)
     return true
 end
 
@@ -225,8 +227,9 @@ function RU.Tag(sp, M, c, group, paw)
     t.back:SetPoint("TOPLEFT", t.hold, "TOPLEFT", 0, 0)
     if names then t.back:SetPoint("BOTTOMRIGHT", t.text, "BOTTOMRIGHT", 4 * u, -M.tag * u)
     else t.back:SetPoint("BOTTOMRIGHT", t.hold, "BOTTOMLEFT", (lead + 6) * u, 0) end
-    RU.Name(sp)
+    t.numOn = nil
     t:SetShown(names or lead > 0)
+    RU.Name(sp)
     return t
 end
 

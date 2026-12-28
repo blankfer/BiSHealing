@@ -1759,13 +1759,19 @@ function EN.Paint(sp)
     end
     local c = (FG and FG.CLASS_COLOR and FG.CLASS_COLOR[cls or ""]) or EN.FALLBACK
     if type(unit) == "string" and unit:find("pet", 1, true) then c = EN.PET end     -- a pet: never its owner's class
+    local gone = false
     if UnitIsDeadOrGhost then
         local okD, dead = pcall(UnitIsDeadOrGhost, unit)
-        if okD and plain(dead) == true then c = (FG and FG.DEAD_COLOR) or { 0.35, 0.10, 0.10 } end
+        if okD and plain(dead) == true then c = (FG and FG.DEAD_COLOR) or { 0.35, 0.10, 0.10 } gone = true end
     end
+    local YO = sp.ru and NS.YO or nil                              -- your own colours and number, the new deck (Yours.lua)
+    local mine = YO and not gone and YO.Colour(sp, e, c == EN.PET)
+    if YO then YO.Num(sp, gone) end
+    if type(mine) == "table" then c = mine end
     local pair = sp.pair
     if pair == nil then pair = NS.FA and NS.FA.PairOf(sp) end      -- a target box: "target" / "tot", yours or the main tank's
-    if not cls and pair == "tot" then
+    if mine == true then                                            -- (the client painted it by their health)
+    elseif not cls and pair == "tot" then
         local r, g, b = EN.FoldClass(unit, c)              -- the game hid its class: find it among the group
         pcall(e.bar.SetStatusBarColor, e.bar, r, g, b, 1)
         c = { r, g, b }                                    -- and the enemy check's "friendly" colour is that one

@@ -20090,6 +20090,175 @@ do
         ok(lit == 0, "no edge round the dead", lit)
         STATE.dead = {}
         RD.PaintHeal(p1)
+        -- THE FRAMES YOUR OWN (28 Dec 2026; Yours.lua): the number, the colours, the gold name, the mouse light
+        ;(function()
+            local YO, EN, FG2, say = NS.YO, NS.EN, NS.FG, SlashCmdList.BISHEALING
+            local RU = NS.RU
+            local d, classicWas = NS.DB(), {}
+            for _, k in ipairs({ "text", "color", "ring", "hover" }) do classicWas[k] = d[k] end
+            local keep = { is = _G.UnitIsUnit, ex = _G.UnitExists, pct = _G.UnitHealthPercent, miss = _G.UnitHealthMissing, trunc = C_StringUtil and C_StringUtil.TruncateWhenZero, by = FG2.PaintByHealth, act = RD.Active }
+            d.radar.yours = nil
+            party()
+            RD.Arm()
+            local function box(u) for _, sp in ipairs(RD.spokes) do if sp.unit == u and sp.ru and not sp.pair then return sp end end end
+            local sp, meBox = box("party1"), box("player")
+            local INK, CC = RU.INK, FG2.CLASS_COLOR
+            local function col(o) local c = o.__color or {} return ("%.2f %.2f %.2f"):format(tonumber(c[1]) or -1, tonumber(c[2]) or -1, tonumber(c[3]) or -1) end
+            local function is(o, c) return col(o) == ("%.2f %.2f %.2f"):format(c[1], c[2], c[3]) end
+            ok(sp and YO.Here() and sp.deckTag.num == nil and is(sp.deckTag.text, INK), "nothing picked: no number, white names", sp and col(sp.deckTag.text))
+            local plain = sp.deckTag.back.points[2][2]
+            ok(plain == sp.deckTag.text, "and the dark ground ends with the name")
+
+            -- THE NUMBER
+            say("number")
+            ok(YO.Get("num") == "lost" and sp.deckTag.num:IsShown(), "/bish number: beside the name")
+            ok(d.text == classicWas.text, "classic's own number is left alone", d.text)
+            local n = sp.deckTag.num
+            ok(n.points[1][2] == sp.deckTag.text and n.points[1][3] == "RIGHT" and sp.deckTag.back.points[2][2] == n, "on the tag, right behind the name, the dark ground under it")
+            ok(n.__size == sp.deckTag.text.__size and n.__size >= RU.LEAST * RU.sizes.u, "as big as the name")
+            say("number") ok(YO.Get("num") == "pct", "again: %")
+            local asked, given = nil, secret()
+            _G.UnitHealthPercent = function(u, _, c) asked = u return given end
+            if not _G.CurveConstants then _G.CurveConstants = { ScaleTo100 = "to100" } end
+            local put
+            n.SetText = function(_, v) put = v end
+            EN.Paint(sp)
+            ok(asked == "party1" and put ~= nil and put ~= "", "a hidden health is handed over untouched", tostring(put))
+            STATE.dead.party1 = true EN.Paint(sp)
+            ok(put == "", "a dead one has no number", tostring(put))
+            STATE.dead.party1 = nil
+            n.SetText = nil
+            _G.UnitHealthPercent = keep.pct
+            RD.Arm()
+            ok(sp.deckTag.back.points[2][2] == n and #sp.deckTag.back.points == 2, "laid out again: still there, once")
+            say("number off")
+            ok(YO.Get("num") == nil and not n:IsShown() and sp.deckTag.back.points[2][2] == sp.deckTag.text, "off: the tag is as it was")
+            do      -- the name gives way to it, whole letters only
+                local cut, was = nil, RU.Cut
+                RU.Cut = function(fs, name, room) cut = room return was(fs, name, room) end
+                RU.Name(sp) local wide = cut
+                say("number lost") RU.Name(sp)
+                ok(math.abs(wide - cut - YO.Room(RU.sizes) * RU.sizes.u) < 0.01 and YO.Room(RU.sizes) >= 2.5 * RU.sizes.name, "the name gives the number its room", wide - cut)
+                RU.Cut = was
+                put = nil n.SetText = function(_, v) put = v end
+                local pm = FG2.PaintMissing
+                FG2.PaintMissing = function(fs) fs:SetText("1.2k") return true end
+                EN.Paint(sp) ok(put == "1.2k", "the health they still need")
+                STATE.dead.party1 = true EN.Paint(sp) ok(put == "", "dead: none") STATE.dead.party1 = nil
+                FG2.PaintMissing, n.SetText = pm, nil
+                say("number off")
+            end
+            RD.SetSw("names", false) say("number %")
+            ok(sp.deckTag:IsShown() and n.points[1][2] == sp.deckTag.hold and sp.deckTag.back:IsShown(), "no names: the number alone, on its dark ground")
+            RD.SetSw("names", true) say("number off")
+            for _, raidN in ipairs({ 10, 40 }) do
+                raid(raidN) say("number lost")
+                local worst = 0
+                for _, s2 in ipairs(RD.spokes) do if s2.unit and s2.ru and s2.deckTag and s2.deckTag:IsShown() then
+                    worst = math.max(worst, (s2.deckTag.hold.__w or 0) / (s2.ru.w * RU.sizes.u)) end end
+                ok(worst <= RU.NAME_SHARE + 0.001, raidN .. " people: the tag never reaches the health's right end", worst)
+                say("number off")
+            end
+            party() RD.Arm()
+            sp, meBox = box("party1"), box("player")
+
+            -- THE COLOUR
+            local byHealth
+            FG2.PaintByHealth = function(f) byHealth = f.unit f.bar:SetStatusBarColor(0.1, 0.9, 0.1) return true end
+            say("colour")
+            ok(YO.Get("colour") == "health" and byHealth ~= nil and is(sp.en.bar, { 0.1, 0.9, 0.1 }), "/bish colour: by health, painted by the client", col(sp.en.bar))
+            local cls = CC[STATE.classes.party1 or ""]
+            if cls then ok(is(sp.deckTag.text, YO.Ink(cls)), "the names take the class", col(sp.deckTag.text)) end
+            for c, rgb in pairs(CC) do local i = YO.Ink(rgb) ok(0.2126 * i[1] + 0.7152 * i[2] + 0.0722 * i[3] >= YO.READS - 0.001, c .. ": its letters can be read on the dark tag") end
+            ok(YO.Ink(CC.ROGUE) == CC.ROGUE and YO.Ink(nil) == nil, "a light one is left as it is")
+            byHealth = nil YO.Colour({ unit = "partypet1" }, sp.en, true)
+            ok(byHealth == nil, "a pet keeps its own colour")
+            byHealth = nil STATE.dead.party1 = true EN.Paint(sp)
+            ok(byHealth == nil and is(sp.en.bar, FG2.DEAD_COLOR), "a dead one stays dead red", col(sp.en.bar))
+            STATE.dead.party1 = nil
+            FG2.PaintByHealth = function() return false end EN.Paint(sp)
+            ok(not is(sp.en.bar, FG2.DEAD_COLOR) and (not cls or is(sp.en.bar, cls)), "the game will not say: the class's colour", col(sp.en.bar))
+            FG2.PaintByHealth = keep.by
+            ok(YO.Set("colour", "own") == nil, "your own colour with none picked: the class")
+            ok(YO.Set("colour", "own", { 0.2, 0.4, 0.6 }) == "own" and is(sp.en.bar, { 0.2, 0.4, 0.6 }), "your own colour, every bar", col(sp.en.bar))
+            YO.Set("colour", "own", { "x", 0 / 0, 9 })
+            ok(YO.Own() == nil and is(sp.en.bar, cls or CC.PRIEST), "a broken one: the class", col(sp.en.bar))
+            YO.Set("colour", nil)
+            ok(is(sp.deckTag.text, INK), "back: white names")
+
+            -- THE GOLD NAME
+            local TARGET = "party1"
+            _G.UnitIsUnit = function(a, b) if b == "target" then a, b = a, TARGET end return a == b end
+            say("ring target")
+            ok(YO.Get("ring") == "target" and is(sp.deckTag.text, YO.GOLD) and is(meBox.deckTag.text, INK), "your target's name in gold, nobody else's", col(sp.deckTag.text))
+            do
+                local p = { unit = "party1", pair = "target", deckTag = { text = sp.deckTag.text } }
+                ok(YO.Mark(p) == INK, "the target's own box needs no gold: it is always your target") YO.Mark(sp)
+                STATE.units.target = STATE.units.target or "Darkmaster"
+                local tb for _, x in ipairs(RD.spokes) do if x.slot and x.slot.box and x.unit and x.ru and x.deckTag then tb = tb or x end end
+                local boxName = RD.BoxName RD.BoxName = function() return "Mirelda" end
+                RU.Name(tb) RD.PaintDeckBox() RD.BoxName = boxName
+                ok(tb.slot.box and tb.deckTag.text.__text == "Mirelda", "a new target's name is written like every other, not in capitals", tostring(tb.slot.box) .. " " .. tostring(tb.deckTag.text.__text))
+            end
+            TARGET = "player" YO.events:GetScript("OnEvent")(YO.events, "PLAYER_TARGET_CHANGED")
+            ok(is(sp.deckTag.text, INK) and is(meBox.deckTag.text, YO.GOLD), "another target: the gold goes with it")
+            local got, pickWas = {}, C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean
+            _G.C_CurveUtil = _G.C_CurveUtil or {}
+            C_CurveUtil.EvaluateColorValueFromBoolean = function(b, yes, no) got[#got + 1] = yes .. "/" .. no return yes end
+            _G.UnitIsUnit = function() return secret() end
+            ok(YO.Mark(sp) == "secret" and #got == 3 and is(sp.deckTag.text, YO.GOLD), "a hidden answer: the client picks between gold and white", #got)
+            C_CurveUtil.EvaluateColorValueFromBoolean = pickWas
+            _G.UnitIsUnit = function(a, b) return a == b end
+            say("ring me")
+            ok(is(meBox.deckTag.text, YO.GOLD) and is(sp.deckTag.text, INK) and YO.Marks() == 0, "me: your own name, and a new target asks nothing")
+            say("ring off")
+            ok(is(meBox.deckTag.text, INK), "off: white")
+            ok(d.ring == classicWas.ring and d.color == classicWas.color, "classic's own settings were never touched")
+
+            -- THE MOUSE
+            local OVER = "party1"
+            _G.UnitExists = function(u) if u == "mouseover" then return OVER ~= nil end return keep.ex(u) end
+            _G.UnitIsUnit = function(a, b) if b == "mouseover" then b = OVER end return a == b end
+            FG2.HoverAll()
+            ok(sp.deckPlate.light == nil, "off: no light is ever made")
+            say("hover")
+            ok(sp.deckPlate.light and sp.deckPlate.light:IsShown() and not (meBox.deckPlate.light and meBox.deckPlate.light:IsShown()), "the box of whoever the mouse is on is lit")
+            ok(sp.deckPlate.light.__mouse == false, "and it takes no click")
+            OVER = nil FG2.HoverAll()
+            ok(not sp.deckPlate.light:IsShown(), "the mouse leaves: dark")
+            local calls = dofile("../_bisdev/dev/cost.lua").Count(function() FG2.HoverAll() end)
+            OVER = "party1" _G.UnitIsUnit = function(_, b) if b == "mouseover" then return secret() end return false end
+            sp.deckPlate.light.SetAlphaFromBoolean = function(s2, _, yes, no) s2.__handed = yes .. "/" .. no end
+            FG2.HoverAll() ok(YO.Hover(sp, true) == "secret" and sp.deckPlate.light.__handed == "1/0", "a hidden answer: the client lights it")
+            sp.deckPlate.light.SetAlphaFromBoolean = nil
+            say("hover off")
+            ok(YO.Get("hover") == nil and not sp.deckPlate.light:IsShown(), "off: gone")
+            ok(d.hover == classicWas.hover, "classic's crosshair kept its own setting")
+
+            -- CLASSIC'S CHOICES, for the day they move over; and the way back
+            YO.Reset()
+            local moved = YO.FromClassic({ text = "percent", color = "health", ring = "target", hover = false })
+            ok(moved.num == "pct" and moved.colour == "health" and moved.ring == "target" and moved.hover == nil, "a classic player's choices come along")
+            YO.FromClassic({ text = "missing", color = "class", ring = "me", hover = true })
+            ok(YO.Get("num") == "pct" and YO.Get("ring") == "target", "never over one made here")
+            local v = YO.View(d)
+            ok(v ~= d and v.text == "percent" and v.color == "health" and v.ring == "target", "the options' rows show the deck's")
+            YO.Reset()
+            ok(d.radar.yours == nil and YO.Get("num") == nil and is(sp.deckTag.text, INK), "all back to the deck's own way")
+            d.radar.yours = { num = "huge", colour = 5, ring = {}, hover = "yes" }
+            ok(YO.Get("num") == nil and YO.Get("colour") == nil and YO.Get("ring") == nil and YO.Get("hover") == nil, "a broken save: the deck's own way")
+            d.radar.yours = nil
+            local look = FG2.Look
+            FG2.Look = function() return "classic" end
+            ok(YO.View(d) == d and not YO.Here(), "on classic: classic's")
+            say("number %")
+            ok(d.text == "percent" and d.radar.yours == nil, "and the command changes classic's cells", d.text)
+            FG2.Look = look
+            for k, x in pairs(classicWas) do d[k] = x end
+            if classicWas.text == nil then d.text = nil end
+            _G.UnitIsUnit, _G.UnitExists, _G.UnitHealthPercent, _G.UnitHealthMissing = keep.is, keep.ex, keep.pct, keep.miss
+            YO.Again()
+        end)()
         -- THE BOXES ROLL (28 Dec 2026; Roll.lua): the order changed, the places that change roll over like a digit
         do
             local RO, kGUID, kSort = NS.RO, _G.UnitGUID, d.radar.deckSort

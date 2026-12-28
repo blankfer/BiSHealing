@@ -254,6 +254,19 @@ local function eats(ask)
         if AS.win then AS.Draw(1) end
     end
 end
+local function yours(set, n)
+    if n then raid(n) else party() end
+    RD.SetSw("bb", false)
+    local d = NSX.DB()
+    d.radar.yours = set
+    NSX.FG.PaintPercent = function(fs, u) fs:SetText(({ "64%", "82%", "100%", "31%", "9%" })[(#u + (tonumber(u:match("%d+")) or 0)) % 5 + 1]) return true end
+    NSX.FG.PaintByHealth = function(f) local v = tonumber(f.__value) or 1 local h = v / (tonumber(f.__max) or 1) local c = h > .7 and { .2, .75, .35 } or h > .35 and { 1, .69, .24 } or { 1, .25, .22 } f:SetStatusBarColor(c[1], c[2], c[3]) return true end
+    RD.Arm()
+    NSX.YO.Again()
+    for _, sp in ipairs(RD.spokes) do if sp.unit == "party2" or sp.unit == "raid4" then sp.deckTag.text:SetTextColor(1, .82, .29, 1) end end
+end
+SC[#SC + 1] = { "yours", function() yours({ num = "pct", colour = "health", ring = "target" }) end, 4 }
+SC[#SC + 1] = { "yours40", function() yours({ num = "pct" }, 40) end, 3 }
 SC[#SC + 1] = { "eats", function() eats(false) end, 6 }
 SC[#SC + 1] = { "ask", function() eats(true) end, 6 }
 SC[#SC + 1] = { "barsfight", function()

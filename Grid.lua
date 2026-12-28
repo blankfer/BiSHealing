@@ -2152,6 +2152,7 @@ local function paintPercent(label, unit)
     return pcall(label.SetText, label, pct) and true or false
 end
 
+FG.PaintMissing, FG.PaintPercent = paintMissing, paintPercent      -- (the deck's number too: Yours.lua)
 --- Which text the cells carry: "missing", "percent" or "off".
 function FG.TextMode()
     local d = NS.DB and NS.DB()
