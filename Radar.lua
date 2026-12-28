@@ -306,15 +306,16 @@ end
 --- the pip's own amber), the dim edge above. A step curve the CLIENT evaluates on their health (UnitHealthPercent with a
 --- curve): nothing here reads a number, so it holds in a fight.
 RD.outlineCurves = {}
-function RD.OutlineCurve(amber)
+function RD.OutlineCurve(amber, bare)
     amber = math.max(RD.RED + 0.02, math.min(amber or RD.AMBER, RD.GREEN - 0.01))
-    local key = math.floor(amber * 100 + 0.5)
+    local key = math.floor(amber * 100 + 0.5) + (bare and 1000 or 0)
     if RD.outlineCurves[key] then return RD.outlineCurves[key] end
     if not (C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor) then return nil end
     local ok, c = pcall(C_CurveUtil.CreateColorCurve)
     if not ok or not c or not c.AddPoint then return nil end
     if c.SetType and Enum and Enum.LuaCurveType and Enum.LuaCurveType.Linear then pcall(c.SetType, c, Enum.LuaCurveType.Linear) end
     local R, A, D = RD.COL.red, RD.COL.amber, RD.DIM
+    if bare then D = { A[1], A[2], A[3], 0 } end                 -- the ruler's boxes: no edge while nothing is wrong
     local function at(x, col) pcall(c.AddPoint, c, x, CreateColor(col[1], col[2], col[3], col[4] or 1)) end
     at(0.00, R) at(RD.RED, R)
     at(RD.RED + 0.0001, A) at(amber, A)
@@ -400,7 +401,7 @@ function RD.PaintOutline(sp)
     local D = RD.DIM
     local hold = p.edgeHold
     local function dim()
-        for _, e in ipairs(p.edges) do e:SetVertexColor(D[1], D[2], D[3], D[4]) end
+        for _, e in ipairs(p.edges) do e:SetVertexColor(D[1], D[2], D[3], sp.ru and 0 or D[4]) end    -- (the ruler's: nothing to say, no edge)
         if hold then hold:SetAlpha(1) end
         return false
     end
@@ -422,7 +423,7 @@ function RD.PaintOutline(sp)
     if okE and plain(there) == false then return dim() end
     local okD, dead = pcall(UnitIsDeadOrGhost, sp.unit)
     if okD and plain(dead) == true then return dim() end
-    local curve = RD.OutlineCurve(sp.amber)
+    local curve = RD.OutlineCurve(sp.amber, sp.ru ~= nil)
     local ok, col = false, nil
     if curve and UnitHealthPercent then ok, col = pcall(UnitHealthPercent, sp.unit, true, curve) end
     if not (ok and paint(p.edges, col)) then return dim() end
@@ -2775,8 +2776,8 @@ RD.BOX_WORD = { target = "TARGET", targettarget = "ITS TARGET" }   -- the name l
 RD.TANK_WORD = "TANK'S TARGET"                     -- the same, when the box is the main tank's target (the pyramid)
 
 --- A target-pair box's name line: the real name (a hidden one handed over untouched), else what the box is for.
-function RD.BoxName(unit)
-    local cs = RD.Callsign(unit)
+function RD.BoxName(unit, asIs)
+    local cs = RD.Callsign(unit, asIs)
     if NS.Secret and NS.Secret(cs) then return cs end
     if cs == nil or cs == "" then
         local kind = NS.FA and NS.FA.PairKind(unit)
@@ -2881,13 +2882,14 @@ RD.DECK_NAME_BAND = 9                              -- the top line the name owns
 --- A HIDDEN NAME IS STILL SHOWN (Arn, 15 Nov, the target box empty of names: "names here too"): in a dungeon the game hides
 --- an enemy's name - a secret - and a secret may not be cut or put in capitals, but a font string takes it untouched, so it
 --- is handed over as it is (the game writes it whole). Only a plain name becomes the first-word capitals callsign.
-function RD.Callsign(unit)
+function RD.Callsign(unit, asIs)
     if type(unit) ~= "string" then return "" end
     local ok, n = pcall(GetUnitName, unit, false)
     if not ok or n == nil then return "" end
     if NS.Secret and NS.Secret(n) then return n end
     if type(n) ~= "string" or n == "" then return "" end
-    return ((n:match("^(%S+)")) or n):upper()
+    n = n:match("^(%S+)") or n
+    return asIs and n or n:upper()
 end
 --- The name a box shows: the callsign, cut to RD.NAME_CUT letters while its tier says so (a plain name only - a hidden one
 --- may not be cut, it is handed whole and the label's width cuts it); "" while the tier has no room for a name.
@@ -2907,7 +2909,7 @@ function RD.PaintDeckNames()
     local n = 0
     for _, sp in ipairs(RD.spokes or {}) do
         if sp.deckTag and sp.deckTag.text and sp.unit then
-            sp.deckTag.text:SetText(RD.DeckName(sp))
+            if not (sp.ru and NS.RU.Name(sp)) then sp.deckTag.text:SetText(RD.DeckName(sp)) end
             n = n + 1
         end
     end
@@ -3315,7 +3317,7 @@ function RD.DeckPaw(sp, on)
     local plate = sp and sp.deckPlate
     if not plate then return false end
     local p = sp.deckPaw
-    if not on then if p then p:Hide() end return false end
+    if not on or (sp.ru and p) then if sp.ru then return NS.RU.Paw(sp, on) end if p then p:Hide() end return false end
     if not p then
         p = plate:CreateTexture(nil, "OVERLAY", nil, 6)
         local tex
@@ -3328,6 +3330,10 @@ function RD.DeckPaw(sp, on)
         p:SetSize(RD.DECK_NAME_BAND + 2, RD.DECK_NAME_BAND + 2)
         p:SetPoint("TOPLEFT", plate, "TOPLEFT", 2, -1)
         sp.deckPaw = p
+    end
+    if sp.ru then
+        if sp.deckTag then p:SetParent(sp.deckTag.hold) end
+        return NS.RU.Paw(sp, on)
     end
     p:Show()
     return true
@@ -3369,7 +3375,8 @@ function RD.DeckUnits(units, n, pets, main)
 end
 
 function RD.DeckLayout(T, order)
-    local f, C, M = RD.frame, RD.CON, RD.DeckSized(RD.DeckM())
+    local RU = NS.RU and NS.RU.On() and NS.RU or nil             -- the deck: laid by the ruler, in whole screen pixels
+    local f, C, M = RD.frame, RD.CON, RU and RU.Sizes(RD.raid) or RD.DeckSized(RD.DeckM())
     local SW = RD.Sw
     local nT = math.min(RD.deckTanks or 0, T.n)
     local crew = {}
@@ -3381,6 +3388,7 @@ function RD.DeckLayout(T, order)
     for k = 1, RD.deckPets or 0 do crew[#crew + 1] = T.n + 2 + k end     -- the pets: after the people, never a tank
     local place
     local dw = RD.DeckWidth()
+    if RU then dw = dw and math.floor(dw * M.k + 0.5) or M.dw end
     local smart = RD.deckSorted == "smart"
     local noTankRow = (RD.deckSorted or "tanks") ~= "tanks"          -- a sort that lifts nobody: no tank row
     -- A RAID AS FIXED BLOCKS (21 Nov 2026, sheet 6): each raid group five spots, an empty spot where someone is missing
@@ -3419,6 +3427,8 @@ function RD.DeckLayout(T, order)
     local ic = RD.IconPx(minW)
     RD.deckIcon = ic
     RD.deckMates = {}
+    local px = RU and M.u or 1                       -- one of the places' units, in the window's
+    if RU then for k in pairs(place) do if k == "w" or k == "h" then place[k] = place[k] * px end end end
     local W = C.pad * 2 + place.w                    -- the tools wrap and the totems stack to fit (RD.DeckTools / DeckTotemRow)
     RD.deckInnerW = place.w
     -- under the deck's taller alert strip; when the target pair sits in the top row, a band for its header line too (Arn,
@@ -3426,8 +3436,11 @@ function RD.DeckLayout(T, order)
     local band = (RD.DECK_HEADER and place.target and place.target.y == 0) and RD.DECK_LABEL_H or 0
     -- THE SHIELD ALARM'S BAND (ShieldAlarm.lua, 15 Dec 2026): over the boxes, under the alert strip, the boxes' width
     local alarm = RD.ShieldBandH and RD.ShieldBandH() or 0
-    local x0, y0 = (W - place.w) / 2, C.pad + RD.DeckHead() + band + alarm
-    if RD.ShieldBand then RD.ShieldBand(x0, C.pad + RD.DeckHead() + band, place.w) end
+    local head = RU and 0 or RD.DeckHead()                       -- (the ruler's: your own strip says it, nothing between)
+    local x0, y0 = (W - place.w) / 2, C.pad + head + band + alarm
+    if RD.ShieldBand then RD.ShieldBand(x0, C.pad + head + band, place.w) end
+    local ox, oy = 0, 0
+    if RU then ox, oy = math.floor(x0 * M.k + 0.5), math.floor(y0 * M.k + 0.5) x0, y0 = ox * px, oy * px end
     local placed = {}
     -- THE ICONS UNDER THE BAR (15 Nov 2026). The kick and the cures are secure buttons that keep their click while unseen
     -- (a secure button's mouse may not change in a fight) - laid over the bar they ate the heal (Arn: "the middle part of
@@ -3440,6 +3453,18 @@ function RD.DeckLayout(T, order)
     local function put(i, r, kick, group, pet)
         local sp = RD.spokes[i]
         if not (sp and r) then return end
+        if RU then
+            placed[i] = r
+            sp.raidGroup = (RD.raid and group) or nil
+            if sp.raidGroup then
+                RD.deckMates[group] = RD.deckMates[group] or {}
+                table.insert(RD.deckMates[group], sp)
+            end
+            RU.Lay(sp, M, r, ox, oy, kick, group, pet)
+            settle(sp)
+            return
+        end
+        if NS.RU then NS.RU.Drop(sp) end
         local cy, left, right = y0 + r.y + r.h / 2, x0 + r.x, x0 + r.x + r.w
         local plate = RD.DeckPlate(sp)
         plate:SetSize(r.w, r.h)
@@ -3582,8 +3607,8 @@ function RD.DeckLayout(T, order)
     box.line:Hide()
     box.label:Hide()
     box:ClearAllPoints()
-    box:SetPoint("TOPLEFT", f, "TOPLEFT", x0 + place.box.x, -(y0 + place.box.y))
-    box:SetSize(place.box.w, place.box.h)
+    box:SetPoint("TOPLEFT", f, "TOPLEFT", x0 + place.box.x * px, -(y0 + place.box.y * px))
+    box:SetSize(place.box.w * px, place.box.h * px)
     box:Show()
     if place.target then
         put(T.n + 1, place.target, false)
@@ -3600,12 +3625,14 @@ function RD.DeckLayout(T, order)
         end
     end
     -- the deck of buttons under the crew: the tools (wrapped to fit), then the totems and their timers (stacked to fit)
-    local y = y0 + place.h + C.gap
+    local y = y0 + place.h + (RU and RU.UNDER or C.gap)
     if SW("tools") then y = y + RD.DeckTools(W, y) else RD.HideTools() end
     y = y + RD.DeckTotemRow(W, y)
     if RD.DeckClassRow then y = y + RD.DeckClassRow(W, y) end   -- the healers' class row (ClassRow.lua), under the totems
     local H = y - C.gap + C.pad
     f:SetSize(W, H)
+    if NS.RU then NS.RU.Window(RU ~= nil, W, y0, place.h, H) end
+    if RU then RU.Snap() end
     return { W = W, H = H, tier = T, placed = placed, place = place, deck = true, rows = { tools = yt } }
 end
 

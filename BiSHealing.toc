@@ -40,6 +40,8 @@ Heals.lua
 Radar.lua
 # the radar's OVER word (more than half the heal wasted), on hover and on the click
 Overheal.lua
+# one ruler for the deck: every part of a box on whole screen pixels
+Ruler.lua
 # the engineer's boxes as health bars (class colour, range dim, the heal ghost)
 Engineer.lua
 # the class effects on the deck (Light's Vigil burst, Prayer of Mending hops, Prayer of Healing pulse, Wild Growth bloom), off by default

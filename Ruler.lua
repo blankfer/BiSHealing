@@ -1,0 +1,384 @@
+--[[
+  BiSHealing / Forever :: Ruler.lua - ONE RULER FOR THE DECK (27 Dec 2026).
+
+  Arn, 27 Dec: "i want you to rebuild everything so there are no little things like that" - a mana bar a pixel longer than
+  the health over it, a picture taller than its row, smudged letters - "you can lose the black background and start fresh".
+  Their pick of three sketches: B, "Name on the health".
+
+  A BOX, top to bottom, every part from the same left edge to the same right edge:
+      the health       the whole of it heals; its right third stays empty (that is where the missing health shows)
+        the name       on a dark tag in its top left corner, the raid group's number before it
+        under it       the heal cue, DEAD, or your heals over time - each on its own solid dark ground
+      the gap          their time line runs in it (dark only while one does); a click there still heals
+      the bar          their mana, rage or energy; it says the news, takes the kick and the cures
+  No window behind it, no frame round anything: an edge means "look here" and stands OUTSIDE the box.
+
+  THE RULE: this file works in whole SCREEN PIXELS and hands every part numbers from the same list, so two parts that
+  should line up have the same number, at every size. Letters are never under RU.LEAST screen pixels; what does not fit is
+  left out, never drawn over something else. The old ways (the engineer's view, the radar) do not come through here.
+]]
+local ADDON, NS = ...
+NS = NS or {}
+
+local RU = {}
+NS.RU = RU
+
+RU.GROUND = { 0.071, 0.094, 0.106 }                -- art (the dark under every word)
+RU.LOST = { 0.165, 0.082, 0.090 }                  -- art (health that is gone)
+RU.DEAD = { 0.137, 0.157, 0.169 }                  -- art
+RU.FOOT = { 0.086, 0.106, 0.169 }                  -- art (the bar where the power is gone)
+RU.INK, RU.SOFT, RU.GONE = { 1, 1, 1 }, { 0.66, 0.71, 0.73 }, { 0.84, 0.87, 0.88 }    -- art
+RU.FONT = "Fonts\\ARIALN.TTF"
+RU.LEAST = 11                                      -- screen pixels: letters under this cannot be read
+RU.PAD = 8                                         -- the window's margin round the boxes (RD.CON.pad): takes no click
+RU.TOP = 6                                         -- between your own strip and the boxes
+RU.UNDER = 8                                       -- between the boxes and the buttons
+RU.NAME_SHARE = 0.86                               -- a name's tag, at most this much of the box
+RU.CLEAR = 0.70                                    -- words and pictures stay left of this
+--- A box at 100%, for people up to 5 and for a raid: `w` the narrowest, `dw` the whole deck's width when nobody dragged it.
+RU.NOM = {
+    party = { w = 100, dw = 418, h = 62, tank = 70, row = 16, name = 13 },
+    raid = { w = 72, dw = 440, h = 47, tank = 56, row = 13, name = 11 },
+}
+RU.GAP, RU.BREAK, RU.EDGE = 5, 4, 2                -- between boxes / between a health and its bar / an edge's thickness
+
+local function plain(v) if v == nil or (NS.Secret and NS.Secret(v)) then return nil end return v end
+local function num(v) v = plain(v) return type(v) == "number" and v or nil end
+
+--- Does this ruler lay the deck? (The engineer's short boxes and the old radar keep their own ways.)
+function RU.On()
+    local RD = NS.RD
+    return RD and RD.Deck and RD.Deck() and not RD.Compact() or false
+end
+
+--- How many screen pixels one of the window's units is.
+function RU.Per()
+    local f = NS.RD and NS.RD.frame
+    local k = f and f.GetEffectiveScale and num(f:GetEffectiveScale()) or 1
+    local tall
+    if GetPhysicalScreenSize then
+        local ok, _, h = pcall(GetPhysicalScreenSize)
+        tall = ok and num(h)
+    end
+    return math.max(0.05, k * ((tall and tall > 0) and tall or 768) / 768)
+end
+
+--- The sizes now, in screen pixels: the same table until the window's size, the group or a switch changes.
+function RU.Sizes(raid)
+    local RD, k = NS.RD, RU.Per()
+    local row, tall = RD.SwIcons(), RD.BoxHeight()
+    local key = ("%s %.4f %s %d"):format(raid and "raid" or "party", k, row and "row" or "bare", tall)
+    if RU.key == key then return RU.sizes end
+    local N = raid and RU.NOM.raid or RU.NOM.party
+    local function px(v, least) return math.max(least or 1, math.floor(v * k + 0.5)) end
+    local M = { k = k, u = 1 / k, raid = raid and true or false, cell = px(N.w), dw = px(N.dw), gap = px(RU.GAP, 5),
+                edge = px(RU.EDGE, 2), brk = row and px(RU.BREAK, 4) or 0, foot = row and px(N.row, 13) or 0,
+                name = px(N.name, RU.LEAST), pad = px(RU.PAD), icon = px(16) }
+    M.tag = M.name + 3
+    local function high(h)
+        return math.max(M.tag, math.floor((h - N.row - RU.BREAK) * k * tall / 100 + 0.5)) + M.brk + M.foot
+    end
+    M.row, M.tank = high(N.h), high(N.tank)
+    M.icons, M.kick, M.chip = M.brk + M.foot, M.foot, M.foot
+    RU.key, RU.sizes = key, M
+    return M
+end
+
+--- One box's cuts, in screen pixels from the window's top left: `w` x `h` at `l`, `t`.
+--- { l, t, r, b,  life = the health's foot,  row = { l, t, r, b } or nil }
+function RU.Cuts(M, l, t, w, h)
+    local c = { l = l, t = t, r = l + w, b = t + h, w = w }
+    c.life = c.b - M.brk - M.foot
+    if M.foot == 0 or c.life - t < M.tag + 8 then      -- too low for both: the health takes it all
+        c.life = c.b
+    else
+        c.row = { c.l, c.b - M.foot, c.r, c.b }
+    end
+    c.high = c.life - t
+    c.under = c.high - M.tag                            -- the room under the name
+    c.tight = c.under < M.name + 3                      -- a word stands over the name there
+    return c
+end
+
+--- What a box this wide has room for (the old tiers' shape: RD.BoxRoom).
+function RU.Room(M, c)
+    local w = c.w
+    local cures = (not c.row and 0) or (w >= 5 * M.foot and 2) or (w >= 3 * M.foot and 1) or 0
+    local name = w >= 3 * M.name and "full" or false
+    local wide = w >= 5 * M.name
+    return { tier = wide and "full" or name and "one" or "floor", cures = cures, name = name, tags = wide, extras = wide }
+end
+
+--- Lays `fr` on whole pixels of the window. Out of a fight for secure ones.
+function RU.Put(fr, M, l, t, r, b)
+    fr:ClearAllPoints()
+    fr:SetPoint("TOPLEFT", NS.RD.frame, "TOPLEFT", l * M.u, -t * M.u)
+    fr:SetSize((r - l) * M.u, (b - t) * M.u)
+end
+
+--- One line's letters: no black round them, they stand on solid ground. `px` = screen pixels.
+function RU.Letters(fs, M, px)
+    fs:SetFont(RU.FONT, px * M.u, "")
+    if fs.SetShadowOffset then fs:SetShadowOffset(0, 0) end
+end
+function RU.Fill(t, c, a) t:SetColorTexture(c[1], c[2], c[3], a or 1) end
+
+-- ------------------------------------------------------------------ the parts of a box
+
+--- The edge that says "look here": round the whole box, outside it, seen only while it has something to say.
+function RU.Edge(sp, M)
+    local p, e = sp.deckPlate, M.edge * M.u
+    p.bg:Hide()
+    p.edgeHold:ClearAllPoints()
+    p.edgeHold:SetPoint("TOPLEFT", p, "TOPLEFT", -e, e)
+    p.edgeHold:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", e, -e)
+    for i, t in ipairs(p.edges) do if i <= 2 then t:SetHeight(e) else t:SetWidth(e) end end
+end
+
+--- A name cut to whole letters that fit `room` (units); a hidden one is handed over whole, the tag cuts it.
+function RU.Cut(fs, name, room)
+    fs:SetText(name)
+    if type(name) ~= "string" or (NS.Secret and NS.Secret(name)) then return end
+    for _ = 1, 24 do
+        local ok, w = pcall(fs.GetStringWidth, fs)
+        w = ok and num(w)
+        if not w or w <= room or #name <= 2 then return end
+        name = name:gsub("[%z\1-\127\194-\244][\128-\191]*$", "")
+        fs:SetText(name)
+    end
+end
+
+--- The name again on its tag (somebody left mid-fight: another person holds the box now).
+function RU.Name(sp)
+    local RD, t = NS.RD, sp.deckTag
+    local g = t and t.ru
+    if not g then return false end
+    local room = sp.room
+    local name = (room and room.name == false) and "" or RD.BoxName(sp.unit, true)
+    RU.Cut(t.text, name, g.room)
+    local none = not (NS.Secret and NS.Secret(name)) and (name == nil or name == "")
+    t.back:SetShown((not none and t.text:IsShown()) or g.lead > 0)
+    return true
+end
+
+--- The tag in the health's corner: the raid group's number or a pet's paw, then the name.
+function RU.Tag(sp, M, c, group, paw)
+    local RD, t = NS.RD, sp.deckTag
+    if not t then
+        t = CreateFrame("Frame", nil, sp.deckPlate)        -- the whole box; the small icons hang on it too. Takes no click.
+        t:SetAllPoints(sp.deckPlate)
+        t.hold = CreateFrame("Frame", nil, t)               -- the tag cuts what is longer than it
+        t.hold:SetClipsChildren(true)
+        t.text = t.hold:CreateFontString(nil, "OVERLAY")
+        t.text:SetJustifyH("LEFT")
+        if t.text.SetWordWrap then t.text:SetWordWrap(false) end
+        t.text:SetTextColor(RU.INK[1], RU.INK[2], RU.INK[3], 1)
+        t.back = t.hold:CreateTexture(nil, "BACKGROUND")
+        RU.Fill(t.back, RU.GROUND)
+        t.group = t.hold:CreateFontString(nil, "OVERLAY")
+        t.group:SetJustifyH("LEFT")
+        local g = RD.GTAG.col
+        t.group:SetTextColor(g[1], g[2], g[3], 1)
+        sp.deckTag = t
+    end
+    local u, lvl = M.u, sp.heal:GetFrameLevel()
+    t:SetFrameLevel(lvl + 5)
+    t.hold:SetFrameLevel(lvl + 5)
+    local wide = math.floor(c.w * RU.NAME_SHARE)
+    RU.Put(t.hold, M, c.l, c.t, c.l + wide, c.t + M.tag)
+    RU.Letters(t.text, M, M.name)
+    RU.Letters(t.group, M, M.name)
+    local names = RD.Sw("names")
+    local lead = 0
+    if paw then lead = M.tag - 1 elseif group then lead = math.ceil(M.name * 0.62) + 2 end
+    t.ru = { lead = lead, room = (wide - 8 - lead) * u, m = M, high = c.high, under = c.under }
+    t.group:SetText(group and tostring(group) or "")
+    t.group:SetShown(group ~= nil and not paw)
+    t.group:ClearAllPoints()
+    t.group:SetPoint("LEFT", t.hold, "LEFT", 4 * u, 0)
+    t.nameX = (4 + lead) * u
+    t.text:ClearAllPoints()
+    t.text:SetPoint("LEFT", t.hold, "LEFT", t.nameX, 0)
+    t.text:SetShown(names)
+    t.back:ClearAllPoints()
+    t.back:SetPoint("TOPLEFT", t.hold, "TOPLEFT", 0, 0)
+    if names then t.back:SetPoint("BOTTOMRIGHT", t.text, "BOTTOMRIGHT", 4 * u, -M.tag * u)
+    else t.back:SetPoint("BOTTOMRIGHT", t.hold, "BOTTOMLEFT", (lead + 6) * u, 0) end
+    RU.Name(sp)
+    t:SetShown(names or lead > 0)
+    return t
+end
+
+--- A pet's paw, in the tag before its name.
+function RU.Paw(sp, on)
+    local p, t = sp.deckPaw, sp.deckTag
+    if not (on and t and t.ru and t.ru.lead > 0) then if p then p:Hide() end return false end
+    local M = t.ru.m
+    p:ClearAllPoints()
+    p:SetPoint("LEFT", t.hold, "LEFT", 2 * M.u, 0)
+    p:SetSize((M.tag - 2) * M.u, (M.tag - 2) * M.u)
+    p:Show()
+    return true
+end
+
+--- The kick, the cures and a druid's Rebirth on the bar: together the whole of it, no gap to hunt for.
+function RU.Row(sp, M, c, kick, lvl)
+    local RD, row = NS.RD, c.row
+    local shown = {}
+    for n, q in ipairs(sp.cures or {}) do
+        q.placed = row and RD.Sw("cures") and n <= sp.room.cures or false
+        if not q.placed then
+            if q.box:IsShown() then q.swHidden = true q.box:Hide() end
+            if q.container and q.container.Hide then q.container:Hide() end
+        else
+            if q.swHidden then
+                q.swHidden = nil
+                q.box:Show()
+                if q.container and q.container.Show then q.container:Show() end
+            end
+            shown[#shown + 1] = q
+        end
+    end
+    kick = kick and row and RD.Sw("kicks") and sp.bogey or nil
+    if sp.bogey and not kick then sp.bogey:Hide() end
+    local rb = NS.DM and NS.DM.RowButton(sp, row and M.foot * M.u or nil, lvl) or nil
+    if not row then return end
+    local s, L, R = M.foot, row[1], row[3]
+    local cut = R
+    if #shown > 0 then
+        cut = R - math.max(#shown * s, math.floor(c.w * RD.FOOT_CURE + 0.5))
+        cut = kick and math.max(cut, L + s) or L
+    end
+    local kr, cl = cut, cut
+    if rb then
+        local mid = math.max(L + (kick and s or 0), math.min(R - #shown * s - s, cut - math.floor(s / 2)))
+        RU.Put(rb, M, mid, row[2], mid + s, row[4])
+        rb.icon:ClearAllPoints()
+        rb.icon:SetPoint("CENTER", rb, "CENTER", 0, 0)
+        rb.icon:SetSize(s * M.u, s * M.u)
+        kr, cl = mid, mid + s
+    end
+    if kick then
+        RU.Put(kick, M, L, row[2], kr, row[4])
+        kick:SetFrameLevel(lvl + RD.ROW_UP + 1)
+        RD.DeckKick(sp)
+        RD.KickFace(kick, s * M.u, 0)
+    end
+    local edge = R
+    for n, q in ipairs(shown) do
+        local l = n == #shown and cl or R - math.floor(n * (R - cl) / #shown + 0.5)
+        RU.Put(q.box, M, l, row[2], edge, row[4])
+        q.box:SetFrameLevel(lvl + RD.ROW_UP + 1)
+        if q.holder then q.holder:SetFrameLevel(lvl + RD.ROW_UP + 2) end
+        RD.CurePic(q, s * M.u, 0)
+        edge = l
+    end
+end
+
+--- ONE BOX: `r` its place among the boxes and `ox`, `oy` the boxes' corner, all in screen pixels. Out of a fight.
+function RU.Lay(sp, M, r, ox, oy, kick, group, pet)
+    local RD, EN = NS.RD, NS.EN
+    local c = RU.Cuts(M, ox + r.x, oy + r.y, r.w, r.h)
+    local plate = RD.DeckPlate(sp)
+    RU.Put(plate, M, c.l, c.t, c.r, c.b)
+    RU.Edge(sp, M)
+    plate:Show()
+    sp.ru, sp.room = c, RU.Room(M, c)
+    if plate.mate then plate.mate:Hide() end
+    RU.Put(sp.heal, M, c.l, c.t, c.r, c.life)
+    -- the gap under the health heals too: no dead strip between the two
+    if sp.heal.SetHitRectInsets then sp.heal:SetHitRectInsets(0, 0, 0, c.row and -M.brk * M.u or 0) end
+    sp.heal:Show()
+    local lvl = sp.heal:GetFrameLevel()
+    if plate.mateHold then plate.mateHold:SetFrameLevel(lvl + 6) end
+    if EN and EN.Box and EN.Box(sp) then
+        sp.en.box:ClearAllPoints()
+        sp.en.box:SetAllPoints(sp.heal)
+        sp.en.inset = 0
+    end
+    RD.MakeCastStrip(sp)
+    local u = M.u
+    local row = c.row and { c.row[1] * u, c.row[2] * u, c.row[3] * u, c.row[4] * u } or nil
+    if EN and EN.PlaceFoot then EN.PlaceFoot(sp, RD.Sw("resbar") and row or nil, 0, M) end
+    RD.PlaceCastStrip(sp, row)
+    if EN and EN.PlaceLine then EN.PlaceLine(sp, nil, M, c) end
+    RU.Row(sp, M, c, kick, lvl)
+    sp.deckW = c.w * u
+    RU.Tag(sp, M, c, (group and RD.Sw("gtag") and not pet and sp.room.name) and group or nil, pet and sp.room.tags)
+    if not sp.room.extras and sp.tideTag then sp.tideTag:Hide() end
+    if NS.SG then NS.SG.Forget(sp) end
+    RD.CueSpot(sp)
+    if EN and EN.HeadMana and sp.en then EN.HeadMana(sp) end
+    return c
+end
+
+--- Back to the old ways (the radar, the engineer's view): what only the ruler sets, put back.
+function RU.Drop(sp)
+    if not sp.ru then return false end
+    sp.ru = nil
+    if sp.heal.SetHitRectInsets then sp.heal:SetHitRectInsets(0, 0, 0, 0) end
+    if sp.en then
+        local b = sp.en.box
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", sp.heal, "TOPLEFT", 1, -1)
+        b:SetPoint("BOTTOMRIGHT", sp.heal, "BOTTOMRIGHT", -1, 1)
+        sp.en.inset = nil
+    end
+    return true
+end
+
+-- ------------------------------------------------------------------ what stands on a health
+
+--- The room under the name, or the whole health where there is none: its middle, from the health's middle, in units.
+function RU.Mid(sp)
+    local c, M = sp.ru, RU.sizes
+    if not (c and M) then return 0 end
+    return c.tight and 0 or -(M.tag / 2) * M.u
+end
+--- Letters for a word there: the biggest first, in units, and the smallest that may be.
+function RU.Word(sp)
+    local c, M = sp.ru, RU.sizes
+    local room = (c.tight and c.high or c.under) - 3
+    local top = c.w >= 7 * M.name and M.name or RU.LEAST
+    return math.max(RU.LEAST, math.min(top, room)) * M.u, RU.LEAST * M.u
+end
+--- The small icons bottom left: how big (screen pixels, their dark square included), 0 = no room.
+function RU.Small(sp)
+    local c, M = sp.ru, RU.sizes
+    if not (c and M) then return 0 end
+    local s = math.min(M.icon, c.under - 2)
+    return s >= 12 and s or 0
+end
+
+-- ------------------------------------------------------------------ the window
+
+--- The window's own corner on a whole pixel, so nothing in it can fall between two. Out of a fight.
+function RU.Snap()
+    local f = NS.RD.frame
+    if not (f and f.GetLeft) or (InCombatLockdown and InCombatLockdown()) then return false end
+    local k = RU.Per()
+    local l, t = num(f:GetLeft()), num(f:GetTop())
+    local ok, p, rel, rp, x, y = pcall(f.GetPoint, f)
+    x, y = num(x), num(y)
+    if not (l and t and ok and type(p) == "string" and x and y) then return false end
+    local dx, dy = math.floor(l * k + 0.5) - l * k, math.floor(t * k + 0.5) - t * k
+    if math.abs(dx) < 0.01 and math.abs(dy) < 0.01 then return false end
+    f:ClearAllPoints()
+    f:SetPoint(p, rel, rp, x + dx / k, y + dy / k)
+    return true
+end
+
+--- Nothing behind the boxes, and nothing unseen that takes a click: the window's mouse is only where the boxes are (a gap
+--- between two of them is nobody, so a wheel or a click there heals no one and picks nobody up). `y0`, `h`, `H` in units.
+function RU.Window(on, W, y0, h, H)
+    local RD = NS.RD
+    local f = RD.frame
+    if not f then return end
+    if f.SetHitRectInsets then
+        if on then f:SetHitRectInsets(RU.PAD, RU.PAD, y0, math.max(0, H - y0 - h)) else f:SetHitRectInsets(0, 0, 0, 0) end
+    end
+    if RD.hull then RD.hull:SetShown(not on) end
+    for _, ring in ipairs(RD.edges or {}) do
+        for _, side in ipairs({ "top", "bottom", "left", "right" }) do ring[side]:SetShown(not on) end
+    end
+end

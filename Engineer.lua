@@ -378,6 +378,7 @@ function EN.HeadH()
     return math.floor(EN.HEAD_H * k + 0.5)
 end
 function EN.HeadOn(sp)
+    if sp and sp.ru then return false end                      -- the ruler's box: the name stands on the health, no band
     local b = sp and sp.heal
     local h = b and b.GetHeight and b:GetHeight()
     local RD = NS.RD
@@ -488,7 +489,7 @@ EN.FOOT_BG = { 0.03, 0.02, 0.05, 0.95 }                   -- art
 EN.FOOT_A = { [0] = 0.50, [1] = 0.38, [3] = 0.42 }        -- dimmer than the header's: never a second health bar; rage dimmest (a cast is red)
 function EN.HasFoot(sp) return sp and sp.foot and sp.foot.placed and true or false end
 --- Lays the bar on the row { left, top, right, bottom } (the window's px from its top-left), nil = none. Out of a fight.
-function EN.PlaceFoot(sp, row)
+function EN.PlaceFoot(sp, row, gap, M)
     local pip, f = sp and sp.heal, NS.RD and NS.RD.frame
     local b = sp and sp.foot
     if not (row and pip and f) then
@@ -516,11 +517,19 @@ function EN.PlaceFoot(sp, row)
         sp.foot = b
     end
     b:ClearAllPoints()
-    b:SetPoint("TOPLEFT", f, "TOPLEFT", row[1], -(row[2] + EN.FOOT_GAP))
+    gap = gap or EN.FOOT_GAP
+    b:SetPoint("TOPLEFT", f, "TOPLEFT", row[1], -(row[2] + gap))
     b:SetPoint("BOTTOMRIGHT", f, "TOPLEFT", row[3], -row[4])
     local lvl = pip.GetFrameLevel and pip:GetFrameLevel()
     if type(lvl) == "number" then b:SetFrameLevel(lvl + 1) end    -- under the signs, the cast, the kick and the cures (RD.ROW_UP)
-    local w, h = row[3] - row[1], row[4] - row[2] - EN.FOOT_GAP
+    local w, h = row[3] - row[1], row[4] - row[2] - gap
+    if M then                                                     -- the ruler's: the number at the left end, on solid colours
+        NS.RU.Fill(b.bg, NS.RU.FOOT)
+        NS.RU.Letters(b.pct, M, math.min(M.name, M.foot - 2))
+        b.pct:ClearAllPoints()
+        b.pct:SetPoint("LEFT", b, "LEFT", 5 * M.u, 0)
+    end
+    b.solid = M and true or nil
     if not b.placed or b.rowW ~= w or b.rowH ~= h then
         b.isRow, b.rowW, b.rowH = true, w, h                      -- the notification row (Signs.lua, SG.Row)
         b.placed = true
@@ -571,6 +580,11 @@ function EN.FootDress(sp, ptype, cls)
     if not ptype then b:SetValue(0) return false end
     if b.lit then b:SetStatusBarColor(EN.FOOT_LIT[1], EN.FOOT_LIT[2], EN.FOOT_LIT[3], 1) return true end
     local c = EN.PowerColor(ptype, cls)
+    if b.solid then                                                  -- the ruler's: the same colour, dimmed on its own dark, solid
+        local a, d = c[4] or 1, NS.RU.FOOT
+        b:SetStatusBarColor(c[1] * a + d[1] * (1 - a), c[2] * a + d[2] * (1 - a), c[3] * a + d[3] * (1 - a), 1)
+        return true
+    end
     b:SetStatusBarColor(c[1], c[2], c[3], EN.FOOT_A[ptype] or EN.FOOT_A[0])
     return true
 end
@@ -590,7 +604,7 @@ EN.LINE_COL = { rip = { 0.24, 1.00, 0.75, 1 }, vigil = { 0.62, 0.80, 1.00, 1 }, 
                 swift = { 0.62, 1.00, 0.42, 1 } }                                                                   -- art
 EN.lines = {}                                             -- the boxes whose line is up
 --- Where a box's line runs: in the gap over `row`, nil = on the health's foot. Out of a fight.
-function EN.PlaceLine(sp, row)
+function EN.PlaceLine(sp, row, M, c)
     local pip, f = sp and sp.heal, NS.RD and NS.RD.frame
     if not (pip and f) then return false end
     local t = sp.line
@@ -605,14 +619,29 @@ function EN.PlaceLine(sp, row)
     end
     t:ClearAllPoints()
     local w = pip:GetWidth()
-    if row then
+    t.high = nil
+    if M then                                                  -- the ruler's: in the gap, on its own dark, edge to edge
+        if not t.bg then
+            t.bg = t:CreateTexture(nil, "BACKGROUND")
+            t.bg:SetAllPoints(t)
+            NS.RU.Fill(t.bg, NS.RU.GROUND)
+        end
+        local thick = c.row and M.brk or M.edge + 1
+        local top = c.row and c.life or c.life - thick
+        NS.RU.Put(t, M, c.l, top, c.r, top + thick)
+        t.full, t.high = c.w * M.u, thick * M.u
+        local inn = math.floor((thick - M.edge) / 2) * M.u
+        t.tex:ClearAllPoints()
+        t.tex:SetPoint("TOPLEFT", t, "TOPLEFT", 0, -inn)
+        t.tex:SetHeight(M.edge * M.u)
+    elseif row then
         t:SetPoint("TOPLEFT", f, "TOPLEFT", row[1], -row[2])
         t.full = row[3] - row[1]
     else
         t:SetPoint("BOTTOMLEFT", pip, "BOTTOMLEFT", 1, 1)
         t.full = math.floor((type(w) == "number" and w or 30) * 2 / 3)
     end
-    t:SetSize(t.full, EN.LINE_H)
+    if not t.high then t:SetSize(t.full, EN.LINE_H) end
     local lvl = pip.GetFrameLevel and pip:GetFrameLevel()
     if type(lvl) == "number" then t:SetFrameLevel(lvl + 7) end
     return true
@@ -759,13 +788,13 @@ function EN.Size(sp)
     local e, b = sp.en, sp.heal
     if not (e and b and b.GetWidth) then return end
     local hh = EN.Head(sp)
-    local w = b:GetWidth()
-    if type(w) == "number" and w > 2 then e.inc:SetWidth(w - 2) e.ghost:SetWidth(w - 2) end
+    local w, two = b:GetWidth(), 2 * (e.inset or 1)            -- (the ruler's box: the bar is the whole health)
+    if type(w) == "number" and w > 2 then e.inc:SetWidth(w - two) e.ghost:SetWidth(w - two) end
     local h = b.GetHeight and b:GetHeight()
     if type(w) == "number" and w > 2 and type(h) == "number" and h > 2 then
-        e.over:SetSize(w - 2, h - 2 - hh)
-        e.habs:SetSize(w - 2, h - 2 - hh)
-        e.overHover:SetSize(w - 2, h - 2 - hh)
+        e.over:SetSize(w - two, h - two - hh)
+        e.habs:SetSize(w - two, h - two - hh)
+        e.overHover:SetSize(w - two, h - two - hh)
     end
 end
 
