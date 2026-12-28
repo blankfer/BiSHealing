@@ -1744,17 +1744,18 @@ function EN.PaintStatus(sp)
     local fs = e.status
     -- THE WORD FITS ITS BAR (27 Dec 2026, the first raid picture: "FFLIN", cut at both ends): as tall as the health bar
     -- allows, then as wide as the box, measured again when either changes
-    local bw, bh = e.box:GetWidth(), e.bar:GetHeight()
+    local bw, bh = sp.deckW or e.box:GetWidth(), e.bar:GetHeight()
     if fs.word ~= word or (word and (fs.forW ~= bw or fs.forH ~= bh)) then
         fs.word, fs.forW, fs.forH = word, bw, bh
         fs:SetText(word or "")
         if word then
-            local S = EN.STATUS
+            local S, RD = EN.STATUS, NS.RD
             local px = math.floor(math.max(S.min, math.min(S.max, (type(bh) == "number" and bh > 0 and bh or 20) * S.size)))
-            fs:SetFont("Fonts\\ARIALN.TTF", px, "THICKOUTLINE")
-            local tw = fs:GetStringWidth()
-            if type(tw) == "number" and type(bw) == "number" and bw > 0 and tw > bw - S.pad then
-                fs:SetFont("Fonts\\ARIALN.TTF", math.max(S.floor, math.floor(px * (bw - S.pad) / tw)), "OUTLINE")
+            local room = type(bw) == "number" and bw > 0 and bw - S.pad or nil
+            local _, fits = RD.FitLetters(fs, "Fonts\\ARIALN.TTF", px, S.floor, room)
+            if not fits and word == "OFFLINE" then          -- the smallest raid box: the short word
+                fs:SetText("OFF")
+                RD.FitLetters(fs, "Fonts\\ARIALN.TTF", px, S.floor, room)
             end
         end
         local c = word and EN.STATUS[word]

@@ -186,32 +186,40 @@ function DC.Word(parent, sp, text, col, rank)
     w:SetAllPoints(bar)
     local hl = bar.GetFrameLevel and bar:GetFrameLevel()
     if type(hl) == "number" then w:SetFrameLevel(hl + 7 + rank) end
-    local bw = bar.GetWidth and bar:GetWidth()
-    bw = (type(bw) == "number" and bw > 0) and bw or 80
     local plate = w:CreateTexture(nil, "ARTWORK")
     plate:SetColorTexture(DC.PLATE[1], DC.PLATE[2], DC.PLATE[3], DC.PLATE[4])
-    -- a thin bar (a party's): a smaller word on a plate no taller than the bar (Radar.lua's RD.WordSize, 24 Nov)
-    local RD = NS.RD
+    plate:SetPoint("CENTER", bar, "CENTER", 0, 0)
+    local fs = w:CreateFontString(nil, "OVERLAY")
+    if fs.SetFont then fs:SetFont(DC.FONT, DC.SIZE, "OUTLINE") end
+    fs:SetPoint("CENTER", bar, "CENTER", 0, 0)
+    fs:SetTextColor(col[1], col[2], col[3], 1)
+    fs:SetText(text)
+    w.plate, w.text = plate, fs
+    DC.FitWord(w, sp)
+    return w
+end
+
+DC.SHORT = { ["MIND CONTROL"] = "MC", ["NO CURE"] = "NO", ["NO HEAL"] = "0%", ["HEAL PAST"] = "PAST" }
+--- The word and its plate at this box's size (Arn's shot, 24 Nov 17:58: "MIND CONTROL" ran past Chucky's bar): smaller till
+--- it fits, no taller than a thin bar. Asked again when the box's width changes (27 Dec 2026: it was sized once, for ever).
+function DC.FitWord(w, sp)
+    local bar, RD = DC.Bar(sp), NS.RD
+    local bw = sp.deckW or (bar.GetWidth and bar:GetWidth())
+    bw = (type(bw) == "number" and bw > 0) and bw or 80
+    w.forW = sp.deckW
     local size = (RD and RD.WordSize) and RD.WordSize(bar, DC.SIZE, 1) or DC.SIZE
     local bh = bar.GetHeight and bar:GetHeight()
     local ph = DC.SIZE + 5
     if type(bh) == "number" and bh > 0 then ph = math.min(ph, math.max(size + 2, bh)) end
-    plate:SetSize(math.max(30, math.min(120, bw - 8)), ph)        -- one width for every word: the top one covers all
-    plate:SetPoint("CENTER", bar, "CENTER", 0, 0)
-    local fs = w:CreateFontString(nil, "OVERLAY")
-    if fs.SetFont then fs:SetFont(DC.FONT, size, "OUTLINE") end
-    fs:SetPoint("CENTER", bar, "CENTER", 0, 0)
-    fs:SetTextColor(col[1], col[2], col[3], 1)
-    fs:SetText(text)
-    -- a long word on a narrow box (Arn's shot, 24 Nov 17:58: "MIND CONTROL" ran past Chucky's bar): smaller till it fits
-    local pw = math.max(30, math.min(120, bw - 8)) - 4
-    for s = size - 1, 7, -1 do
-        local okW, sw = pcall(fs.GetStringWidth, fs)
-        if not (okW and type(sw) == "number" and sw > pw) then break end
-        if fs.SetFont then fs:SetFont(DC.FONT, s, "OUTLINE") end
-    end
-    w.plate, w.text = plate, fs
-    return w
+    local pw = math.max(20, math.min(120, bw - 8))
+    w.plate:SetSize(pw, ph)                               -- one width for every word: the top one covers all
+    if not (RD and RD.FitLetters) then return end
+    w.full = w.full or w.text:GetText()
+    w.text:SetText(w.full)
+    local _, fits = RD.FitLetters(w.text, DC.FONT, size, 7, pw - 2)
+    if fits then return end
+    if DC.SHORT[w.full] then w.text:SetText(DC.SHORT[w.full]) end      -- the smallest raid boxes: the short word
+    RD.FitLetters(w.text, DC.FONT, size, 5, pw - 2)
 end
 
 --- One box's containers, for its unit and the kinds on now (made again when the kinds change, out of a fight).
@@ -292,6 +300,10 @@ function DC.Arm(sp)
             for _, c in ipairs({ d.row, d.words }) do if c then pcall(c.SetUnit, c, sp.unit) end end
             d.unit = sp.unit
             if d.row then d.where = DC.PlaceRow(sp, d.row) end
+        end
+        if d.forW ~= sp.deckW and not inFight then          -- a new width: the words measured again
+            d.forW = sp.deckW
+            for _, w in ipairs(d.fits or {}) do pcall(DC.FitWord, w, sp) end
         end
         for _, c in ipairs({ d.row, d.words }) do if c and c.SetEnabled then pcall(c.SetEnabled, c, true) end end
         return true
@@ -380,7 +392,11 @@ function DC.Arm(sp)
                     if button.GetRegions then
                         for _, r in ipairs({ button:GetRegions() }) do if r.Hide then pcall(r.Hide, r) end end
                     end
-                    pcall(function() button.dcWord = DC.Word(button, sp, text, col, rank) end)
+                    pcall(function()
+                        button.dcWord = DC.Word(button, sp, text, col, rank)
+                        d.fits = d.fits or {}
+                        d.fits[#d.fits + 1] = button.dcWord
+                    end)
                 end, 1, "CENTER", DC.Bar(sp), 0, 0),
             }, nil, key)
             d.wordSlots[key] = s
@@ -414,6 +430,7 @@ function DC.PaintMC(sp)
     local mcOn = on("mc") and sp.heal and sp.unit and not DC.NOT_MC[sp.unit] and not tostring(sp.unit):find("pet", 1, true)
     local m = sp.dcMC
     if not mcOn then if m then m:SetAlpha(0) end return end
+    if m and m.forW ~= sp.deckW then DC.FitWord(m, sp) end
     if not m then
         local mc = DC.WORDS[1]
         m = DC.Word(sp.deckPlate or sp.heal, sp, mc.word, mc.col, mc.rank)

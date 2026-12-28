@@ -6469,7 +6469,7 @@ function RD.TideTag(sp, secs, word)
         t:SetPoint("TOPLEFT", sp.deckPlate, "TOPLEFT", RD.DECK_TAG.x, RD.DECK_TAG.y - RD.DECK_TAG.size - 3)
         t:SetSize(80, 11)
         t.text = t:CreateFontString(nil, "OVERLAY")
-        t.text:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 8, "OUTLINE")
+        t.text:SetFont(RD.DECK_TAG.font, 8, "OUTLINE")          -- (narrow letters: "MANA TIDE 10" ran past a raid box)
         t.text:SetPoint("LEFT", t, "LEFT", 0, 0)
         t.text:SetJustifyH("LEFT")
         local c = RD.TIDE_COL
@@ -6749,6 +6749,16 @@ function RD.WordSize(bar, max, pad)
     if not (okH and type(h) == "number" and h > 0) then return max end
     return math.max(7, math.min(max, math.floor(h - 2 * (pad or RD.CUE_WORD.padY) - 2)))
 end
+--- A WORD NEVER WIDER THAN ITS ROOM (27 Dec 2026, the first raid picture): the biggest letters from `size` down to `floor`
+--- that fit `room` px. Answers the size, and false when even the floor is too wide. Measured by the client.
+function RD.FitLetters(fs, font, size, floor, room, flags)
+    for s = size, floor, -1 do
+        fs:SetFont(font, s, flags or "OUTLINE")
+        local ok, w = pcall(fs.GetStringWidth, fs)
+        if not (ok and type(w) == "number" and type(room) == "number") or (NS.Secret and NS.Secret(w)) or w <= room then return s, true end
+    end
+    return floor, false
+end
 --[[ THE CUE MAKES ROOM FOR A TAG (23 Nov 2026, Arn's shot: "MANA TIDE" ran into the box's "Chain Heal" - "1"): while a tag
   shows on the line under the name, the cue (its word, its icon) goes UNDER that line when the bar is tall enough. On a
   thin bar it stays in the middle and the tag's words wait while it shows (27 Dec 2026: it used to go to the right end,
@@ -6796,16 +6806,19 @@ function RD.CueShow(sp, on)
     if on and not icon and not model then
         local W = RD.CUE_WORD
         local size = RD.WordSize(q.bar, W.size, W.padY)
-        if q.size ~= size then
-            q.size = size
-            pcall(q.word.SetFont, q.word, W.font, size, "OUTLINE")
+        if q.size ~= size or q.forW ~= sp.deckW or q.forText ~= q.text then
+            q.size, q.forW, q.forText = size, sp.deckW, q.text
+            local fits
+            size, fits = RD.FitLetters(q.word, W.font, size, 6, sp.deckW and sp.deckW - 2 * W.padX - 2)
+            q.tooWide = not fits
             local pad = (size < W.size) and 0 or W.padY                 -- (a thin bar: the box hugs the word)
             q.back:ClearAllPoints()
             q.back:SetPoint("TOPLEFT", q.word, "TOPLEFT", -W.padX, pad)
             q.back:SetPoint("BOTTOMRIGHT", q.word, "BOTTOMRIGHT", W.padX, -pad)
         end
-        q.word:Show() q.back:Show()
-    else q.word:Hide() q.back:Hide() end
+        if q.tooWide and q.tex then icon = true else q.word:Show() q.back:Show() end    -- a box too small for the word: its icon
+    end
+    if icon or model or not on then q.word:Hide() q.back:Hide() end
     if icon then q.icon:Show() q.edge:Show() else q.icon:Hide() q.edge:Hide() end
 end
 

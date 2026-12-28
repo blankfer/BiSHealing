@@ -501,6 +501,7 @@ local function newFrame(kind, name, parent)
             end,
             -- a width, as the client always gives one: ~5px a character at the small font
             GetStringWidth = function(self2)
+                if _G.__RULER then return _G.__RULER(self2) end      -- (a truer ruler while a check wants one)
                 return type(self2.__text) == "string" and #self2.__text * 5 or 0
             end,
             SetPoint = function(self2, ...) self2.points = self2.points or {}
@@ -17921,20 +17922,26 @@ do
                     ok(fs:IsShown() and fs:GetText() == "OFFLINE" and fs.__color[1] == EN.STATUS.OFFLINE[1], "offline: OFFLINE in grey")
                     -- the first raid picture (27 Dec): the word was cut at both ends of a small box
                     do
-                        local box, bar = tsp.en.box, tsp.en.bar
-                        local kw, kh, ks = box.GetWidth, bar.GetHeight, fs.GetStringWidth
+                        local bar = tsp.en.bar
+                        local kw, kh, ks = tsp.deckW, bar.GetHeight, fs.GetStringWidth
                         fs.GetStringWidth = function(s) return #(s.__text or "") * s.__size * 0.6 end
-                        box.GetWidth = function() return 72 end
+                        tsp.deckW = 72
                         bar.GetHeight = function() return 40 end
                         EN.Paint(tsp)
                         ok(fs:GetStringWidth() <= 72 and fs.__size >= 14, "OFFLINE fits a raid box, as big as it can be", fs.__size)
-                        box.GetWidth = function() return 200 end
+                        tsp.deckW = 200
                         EN.Paint(tsp)
                         ok(fs.__size == EN.STATUS.max, "a wide box: the full size again", fs.__size)
                         bar.GetHeight = function() return 18 end
                         EN.Paint(tsp)
                         ok(fs.__size == 12, "a thin bar: no taller than the bar", fs.__size)
-                        box.GetWidth, bar.GetHeight, fs.GetStringWidth = kw, kh, ks
+                        bar.GetHeight = function() return 40 end
+                        tsp.deckW = 22
+                        EN.Paint(tsp)
+                        ok(fs:GetText() == "OFF" and fs:GetStringWidth() <= 22, "the smallest box: the short word", fs:GetText())
+                        tsp.deckW, bar.GetHeight, fs.GetStringWidth = kw, kh, ks
+                        fs.word = nil
+                        EN.Paint(tsp)
                     end
                     STATE.dead[u] = true
                     EN.Paint(tsp)
@@ -19139,6 +19146,103 @@ do
         _G.UnitHealthMax, _G.GetUnitName, NS.BE.hits, _G.GetPartyAssignment, _G.IsInGroup = kMax, kName, kHits, kMT, kGrp
     end
     RD.SetDeckSort("tanks")
+
+    --[[ EVERY WORD FITS ITS BOX (27 Dec 2026, Arn's first raid picture: long names hung on the health, "FFLIN" cut at both
+      ends - "all that gotta be caught"). The suite's own ruler gives every letter 5 px whatever its size, so nothing was ever
+      too wide. Here every label standing on a deck box is measured by its letters and its size, at raid widths and heights,
+      while everyone is offline, dead or away, with a cue and a tag up:
+        1 a label with a width of its own and longer words is kept on one line (the client wraps it, and it sits lower)
+        2 any other label is no wider than its box
+      (out of range the health and the resource bar dim together: the resource bar's own tests) ]]
+    do
+        local function real(fs)
+            local t, w = type(fs.__text) == "string" and fs.__text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") or "", 0
+            local wide = tostring(fs.__fontFile):find("ARIALN", 1, true) and 0.82 or 1
+            for ch in t:gmatch(".") do w = w + (ch:find("[%u%d%%]") and 0.68 or ch:find("[ .,:il]") and 0.32 or 0.55) end
+            return w * wide * (fs.__size or 10)
+        end
+        local function onBox(fs, sp)
+            local p = fs.__parent
+            for _ = 1, 8 do
+                if not p or not p:IsShown() or p:GetAlpha() == 0 then return false end
+                if p == sp.deckPlate or p == sp.heal or (sp.en and p == sp.en.box) then return true end
+                p = p.GetParent and p:GetParent()
+            end
+        end
+        local keepC, keepA = _G.UnitIsConnected, _G.UnitIsAFK
+        local seen, bad, wrap = 0, {}, {}
+        local keepAtt = _G.UnitCanAttack
+        raid(20, even)
+        _G.__RULER = real
+        _G.UnitCanAttack = function() return true end        -- (everybody mind controlled)
+        NS.CU.SetOn("mc", true)
+        RD.SetSw("gtag", true)
+        for _, w in ipairs({ RD.FloorInner(), 300, 382, 460, 700 }) do
+            for _, state in ipairs({ "OFFLINE", "DEAD", "AFK" }) do
+                _G.UnitIsConnected = function() return state ~= "OFFLINE" end
+                _G.UnitIsAFK = function() return state == "AFK" end
+                for i = 1, 20 do STATE.dead["raid" .. i] = state == "DEAD" or nil end
+                RD.SetDeckWidth(w)
+                RD.ConsoleLayout()
+                do
+                    for _, sp in ipairs(RD.spokes) do
+                        if sp.unit and sp.deckPlate and sp.deckPlate:IsShown() then
+                            RD.PaintHeal(sp)
+                            NS.EN.PaintStatus(sp)
+                            RD.TideTag(sp, 12)
+                            NS.DC.PaintMC(sp)
+                            local q = RD.CueMark(sp)
+                            q.word:SetText("Chain Heal")
+                            q.text, q.tex = "Chain Heal", 136037
+                            RD.CueShow(sp, true)
+                        end
+                    end
+                end
+                for _, sp in ipairs(RD.spokes) do
+                    if sp.unit and sp.deckPlate and sp.deckPlate:IsShown() then
+                        local L, _, R = rect(sp.deckPlate)
+                        for _, fs in ipairs(LABELS) do
+                            if fs:IsShown() and type(fs.__text) == "string" and fs.__text ~= "" and fs:GetAlpha() > 0 and onBox(fs, sp) then
+                                seen = seen + 1
+                                local tw = real(fs)
+                                if fs.__w then
+                                    if tw > fs.__w and fs.__wrap ~= false then wrap[fs.__text] = math.floor(R - L) end
+                                elseif tw > R - L then bad[fs.__text .. " at " .. (fs.__size or 0)] = math.floor(R - L) end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        local function list(t) local o = {} for k, v in pairs(t) do o[#o + 1] = k .. " in " .. v end table.sort(o) return table.concat(o, "; "):sub(1, 400) end
+        do  -- the debuff words, one by one, from the smallest box to a wide one
+            local sp, long = RD.spokes[1], {}
+            local keepW = sp.deckW
+            for _, w in ipairs(NS.DC.WORDS) do
+                local m = NS.DC.Word(sp.deckPlate, sp, w.word:format(50), w.col, w.rank)
+                for _, bw in ipairs({ 22, 40, 57, 74, 140 }) do
+                    sp.deckW = bw
+                    NS.DC.FitWord(m, sp)
+                    if real(m.text) > bw or m.plate:GetWidth() > bw then long[#long + 1] = m.text:GetText() .. " in " .. bw end
+                end
+                ok(m.text:GetText() == w.word:format(50), "a wide box: the whole word again", m.text:GetText())
+                m:Hide()
+            end
+            sp.deckW = keepW
+            ok(#long == 0, "every debuff word fits every box", table.concat(long, "; "))
+        end
+        ok(seen > 500, "the check really read the boxes' words", seen)
+        ok(next(wrap) == nil, "no word wraps onto a second line", list(wrap))
+        ok(next(bad) == nil, "no word is wider than its box", list(bad))
+        _G.__RULER, _G.UnitCanAttack = nil, keepAtt
+        NS.CU.SetOn("mc", false)
+        for i = 1, 20 do STATE.dead["raid" .. i] = nil end
+        _G.UnitIsConnected, _G.UnitIsAFK = keepC, keepA
+        for _, sp in ipairs(RD.spokes) do if sp.tideTag then sp.tideTag:Hide() end if sp.cue then RD.CueShow(sp, false) end end
+        RD.SetSw("gtag", false)
+        RD.SetDeckWidth(nil)
+        RD.Arm()
+    end
 
     -- THE TIERS, by hand: what each keeps
     local full, one, kick, floor = RD.BoxRoom(80, 33, 22), RD.BoxRoom(60, 33, 22), RD.BoxRoom(36, 33, 16), RD.BoxRoom(22, 33, 16)
