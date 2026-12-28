@@ -47,7 +47,6 @@ DC.ROW = { "armor", "reduce", "cure", "nocure", "noheal", "past" }
 DC.PLATE = { 0.05, 0.06, 0.07, 0.92 }
 DC.FONT, DC.SIZE = "Fonts\\ARIALN.TTF", 11
 DC.GAP = 2
-DC.NOT_MC = { target = true, targettarget = true }
 
 local function secret(v) return NS.Secret and NS.Secret(v) end
 local function on(key) local CU = NS.CU return CU and CU.On and CU.On(key) or false end
@@ -427,7 +426,7 @@ end
 
 --- MIND CONTROL: a friend you could attack. The client's own answer drives the word's alpha.
 function DC.PaintMC(sp)
-    local mcOn = on("mc") and sp.heal and sp.unit and not DC.NOT_MC[sp.unit] and not tostring(sp.unit):find("pet", 1, true)
+    local mcOn = on("mc") and sp.heal and sp.unit and not (NS.FA and NS.FA.PairKind(sp.unit)) and not tostring(sp.unit):find("pet", 1, true)
     local m = sp.dcMC
     if not mcOn then if m then m:SetAlpha(0) end return end
     if m and m.forW ~= sp.deckW then DC.FitWord(m, sp) end

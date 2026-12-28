@@ -209,7 +209,7 @@ end
 --- one you can help (FA.DRIVE). Pets keep the old pip.
 function FA.CureUnit(unit)
     if type(unit) ~= "string" then return false end
-    return unit == "player" or FA.DRIVE[unit] ~= nil or unit:match("^party%d+$") ~= nil
+    return unit == "player" or FA.Drive(unit) ~= nil or unit:match("^party%d+$") ~= nil
         or unit:match("^raid%d+$") ~= nil
 end
 
@@ -219,6 +219,30 @@ FA.DRIVE = {
     target = "[@target,help] show; hide",
     targettarget = "[@targettarget,help] show; hide",
 }
+--- The same for a unit somebody else points at ("raid3target", the main tank's): its own condition, made once and kept.
+--- nil for a person of the group - never a foe.
+function FA.Drive(unit)
+    if type(unit) ~= "string" then return nil end
+    local cond = FA.DRIVE[unit]
+    if not cond and FA.PairKind(unit) then
+        cond = "[@" .. unit .. ",help] show; hide"
+        FA.DRIVE[unit] = cond
+    end
+    return cond
+end
+--- WHAT A TARGET BOX HOLDS (27 Dec 2026: the box beside the main tank is THEIR target, not yours): "target" - somebody's
+--- target, "tot" - who that one is on; nil for a person. Yours, or any group member's ("party2target").
+function FA.PairKind(unit)
+    if type(unit) ~= "string" or (NS.Secret and NS.Secret(unit)) then return nil end
+    if unit:find("targettarget$") then return "tot" end
+    return unit:find("target$") and "target" or nil
+end
+--- A box's own kind, written when it is armed (`sp.pair`, false = a person): forty boxes ask on every look.
+function FA.PairOf(sp)
+    local p = sp.pair
+    if p == nil then p = FA.PairKind(sp.unit) or false end
+    return p
+end
 
 --- Where box `i` sits on a cell, and how big it is: the marker's size plus a 2 px frame for the outline.
 --- A COLUMN DOWN THE LEFT EDGE (Arn, 17 Oct: "use the left side as the debuff window"): box 1 at the
@@ -395,7 +419,7 @@ function FA.Boxes(cell, cures, unit)
                 end
                 b:SetAttribute("spell", c.name)
                 b.cure = c.name
-                local cond = FA.DRIVE[unit or ""]
+                local cond = FA.Drive(unit)
                 drive(b, cond)
                 if not cond then b:Show() end
             else

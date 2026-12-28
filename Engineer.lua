@@ -1679,7 +1679,9 @@ function EN.Paint(sp)
         local okD, dead = pcall(UnitIsDeadOrGhost, unit)
         if okD and plain(dead) == true then c = (FG and FG.DEAD_COLOR) or { 0.35, 0.10, 0.10 } end
     end
-    if not cls and unit == "targettarget" then
+    local pair = sp.pair
+    if pair == nil then pair = NS.FA and NS.FA.PairOf(sp) end      -- a target box: "target" / "tot", yours or the main tank's
+    if not cls and pair == "tot" then
         local r, g, b = EN.FoldClass(unit, c)              -- the game hid its class: find it among the group
         pcall(e.bar.SetStatusBarColor, e.bar, r, g, b, 1)
         c = { r, g, b }                                    -- and the enemy check's "friendly" colour is that one
@@ -1688,7 +1690,7 @@ function EN.Paint(sp)
     end
     -- AN ENEMY IS RED (Arn: "enemies in target and target of target showing up with green health bars"): only the
     -- target box's two units can be a foe; the grid's own road, a secret answer goes through the client's curve
-    if (unit == "target" or unit == "targettarget") and FG and FG.PaintHostile then FG.PaintHostile(e, unit, c) end
+    if pair and FG and FG.PaintHostile then FG.PaintHostile(e, unit, c) end
     e.box:Show()
     EN.PaintStatus(sp)
     return true
@@ -1839,12 +1841,14 @@ function EN.PaintRange(sp, unit)
     -- bright blue bar was left - it read as their health)
     local foot = EN.HasFoot(sp) and sp.foot or nil
     box.dimToo = foot
-    if unit == "target" then
+    local pair = sp.pair
+    if pair == nil then pair = NS.FA and NS.FA.PairKind(unit) end
+    if pair == "target" then
         box:SetAlpha(1)
         if foot then foot:SetAlpha(1) end
         return 1
     end
-    box.mayBeHostile = (unit == "targettarget") or nil
+    box.mayBeHostile = (pair == "tot") or nil
     local ok, a = pcall(FG.PaintRange, box, unit)
     return ok and a or nil
 end

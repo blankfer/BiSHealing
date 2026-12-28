@@ -409,9 +409,11 @@ function RD.PaintOutline(sp)
     -- NO WARNING EDGE ON AN ENEMY (16 Nov 2026, Arn: "the enemy bar gets a health out line which makes me think i need to
     -- heal it"): your target box never warns (a mob, most of the time); its target warns unless it is an enemy - a plain
     -- answer decides, a secret one goes to the client (each edge's alpha from the boolean: enemy = no warning colour)
-    if sp.unit == "target" then return dim() end
+    local pair = sp.pair
+    if pair == nil then pair = NS.FA and NS.FA.PairOf(sp) end
+    if pair == "target" then return dim() end
     local foe
-    if sp.unit == "targettarget" and UnitCanAttack then
+    if pair == "tot" and UnitCanAttack then
         local okH, h = pcall(UnitCanAttack, "player", sp.unit)
         if okH then foe = h end
         if foe ~= nil and not (NS.Secret and NS.Secret(foe)) and foe == true then return dim() end
@@ -2768,11 +2770,17 @@ RD.DECK_LABEL_H = 12                                -- the band the header and i
 RD.DECK_HEADER = false                              -- the header is gone: the boxes' own names say it (RD.BoxName)
 RD.BOX_WORD = { target = "TARGET", targettarget = "ITS TARGET" }   -- the name line while nobody is there
 
+RD.TANK_WORD = "TANK'S TARGET"                     -- the same, when the box is the main tank's target (the pyramid)
+
 --- A target-pair box's name line: the real name (a hidden one handed over untouched), else what the box is for.
 function RD.BoxName(unit)
     local cs = RD.Callsign(unit)
     if NS.Secret and NS.Secret(cs) then return cs end
-    if (cs == nil or cs == "") and RD.BOX_WORD[unit] then return RD.BOX_WORD[unit] end
+    if cs == nil or cs == "" then
+        local kind = NS.FA and NS.FA.PairKind(unit)
+        if kind == "target" and unit ~= "target" then return RD.TANK_WORD end
+        if kind then return kind == "tot" and RD.BOX_WORD.targettarget or RD.BOX_WORD.target end
+    end
     return cs
 end
 RD.DECK_HEAD = 26                                   -- the deck's alert strip (LOS / RANGE / OVER/H boxes 22 tall)
@@ -3297,11 +3305,36 @@ function RD.DeckPaw(sp, on)
     return true
 end
 
---- The units the deck's places hold: the crew's own (a copy - RD.units stays the group), then "target" and "targettarget".
-function RD.DeckUnits(units, n, pets)
+--[[ WHOSE TARGET STANDS BESIDE THE MAIN TANK (27 Dec 2026, Arn's pyramid: "tanks always go up top" with THEIR target beside
+  them). In the smart sort the two boxes are the main tank's target and who that one is on, so what you are healing against
+  stays up while you target anyone; every other sort keeps your own target. Set out of a fight with the layout: the client
+  re-points "raid3target" by itself. ]]
+function RD.PairUnits(main)
+    if type(main) ~= "string" or main == "player" then return "target", "targettarget" end
+    return main .. "target", main .. "targettarget"
+end
+--- THE GAME SENDS NO HEALTH NEWS FOR SOMEBODY ELSE'S TARGET ("targettarget", "raid3target"): only the unit itself gets
+--- events. The grid paints its own such cell every tick (Grid.lua, FG.tot); the deck painted these two only when a target
+--- changed, so "ITS TARGET" could stand at an old health all fight. On the deck's half second tick, those boxes only.
+function RD.PairTick()
+    if not RD.Deck() then return 0 end
+    local n = 0
+    for _, sp in ipairs(RD.pairBoxes or {}) do
+        if sp.unit and sp.unit ~= "target" and sp.slot and sp.slot.box then
+            RD.PaintHeal(sp)
+            if NS.EN and NS.EN.HeadMana and sp.en then NS.EN.HeadMana(sp) end
+            if sp.deckTag then sp.deckTag.text:SetText(RD.DeckName(sp)) end
+            n = n + 1
+        end
+    end
+    return n
+end
+--- The units the deck's places hold: the crew's own (a copy - RD.units stays the group), then the target pair (`main`: the
+--- main tank whose target it is; nil = yours).
+function RD.DeckUnits(units, n, pets, main)
     local out = {}
     for i = 1, n do out[i] = units[i] end
-    out[n + 1], out[n + 2] = "target", "targettarget"
+    out[n + 1], out[n + 2] = RD.PairUnits(main)
     for k, p in ipairs(pets or {}) do out[n + 2 + k] = p end
     return out
 end
@@ -5868,7 +5901,7 @@ end
 --- marker's holder too - only while that token is someone you can help, a state driver that works in a fight. Any other
 --- unit: the driver comes off and both show as before.
 function RD.DriveCure(c, unit)
-    local cond = NS.FA and NS.FA.DRIVE and NS.FA.DRIVE[unit or ""] or nil
+    local cond = NS.FA and NS.FA.Drive and NS.FA.Drive(unit) or nil
     if c.driven == cond then return end
     for _, fr in ipairs({ c.box, c.holder }) do
         if fr then
@@ -8515,7 +8548,9 @@ function RD.Arm()
             local pets = RD.Sw("pets") and RD.DeckPets(units, T.n) or {}
             RD.deckPets = #pets
             slots = RD.DeckSlots(T, #pets)
-            units = RD.DeckUnits(units, T.n, pets)
+            local main = RD.deckSorted == "smart" and (RD.deckTanks or 0) > 0 and units[order[1]] or nil
+            RD.pairMain = main
+            units = RD.DeckUnits(units, T.n, pets, main)
         end
         RD.slots = slots
         RD.ApplyShip(RD.SHIPS[T.ship] or RD.ShipFor(T.n))
@@ -8524,9 +8559,14 @@ function RD.Arm()
         local sp = RD.Spoke(i)
         local unit = units[i]
         sp.unit = unit
+        sp.pair = NS.FA and NS.FA.PairKind(unit) or false
         if sp.cd then
             sp.cd.active = unit and true or false
             if not unit and sp.cd.Clear then pcall(sp.cd.Clear, sp.cd) end
+        end
+        if s.box then
+            RD.pairBoxes = RD.pairBoxes or {}
+            RD.pairBoxes[i - (RD.deckN or 0)] = sp
         end
         RD.PlaceSpoke(sp, s, rim)
         sp.heal:Show()
@@ -8552,7 +8592,7 @@ function RD.Arm()
     -- spokes beyond this layout (a raid became a party): off, out of the way
     for i = #slots + 1, #RD.spokes do
         local sp = RD.spokes[i]
-        sp.unit, sp.kick, sp.paintTex = nil, nil, nil
+        sp.unit, sp.kick, sp.paintTex, sp.pair = nil, nil, nil, nil
         sp.heal:SetAttribute("unit", nil) sp.heal:SetAttribute("type1", nil) sp.heal:EnableMouse(false) sp.heal:Hide()
         sp.bogey:SetAttribute("unit", nil) sp.bogey:EnableMouse(false) sp.bogey:Hide()
         armCures(sp, nil)
@@ -9209,6 +9249,7 @@ local function startTicker()
     RD.ticker = C_Timer.NewTicker(RD.TICK, function()
         if not RD.Active() then return end
         RD.Look()
+        RD.PairTick()                       -- somebody else's target: no event ever comes for it
         RD.PaintRegen()                     -- the five second rule runs out on a clock, not an event
         -- the reserve tank opens on a clock too (a cooldown running out): repainted only when its gate turns
         if RD.reserve and RD.reserve.macro then
@@ -9514,6 +9555,8 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
             if combat() then RD.pending = true elseif RD.Deck() then RD.Arm() else RD.ArmTrinkets() end
         end
     elseif event == "UNIT_TARGET" then
+        if NS.Secret and NS.Secret(a1) then return end
+        if a1 ~= nil and a1 == RD.pairMain then RD.PaintDeckBox() RD.RipMarks() end     -- the main tank picked another target
         if a1 == "target" then RD.PaintCross() RD.PaintDeckBox() RD.RipMarks() end   -- your target picked someone else: the amber mark moves, the cues follow
     elseif event == "PLAYER_TARGET_CHANGED" then
         RD.PaintCross()

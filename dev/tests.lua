@@ -19111,15 +19111,59 @@ do
         ok(#rows == 3, "three wide boxes, room for three people a row: a row each, never squeezed", #rows)
         ok(one.__w >= low.__w, "nobody lower down has a wider box")
         ok(RD.spokes[7].raidGroup == 2 and RD.spokes[13].raidGroup == 3, "everybody still knows their own group")
+        -- THE MAIN TANK'S TARGET beside them, not yours
+        local tb, on = spOf("raid7target"), spOf("raid7targettarget")
+        ok(tb and on and not spOf("target") and not spOf("targettarget"), "beside the main tank: their target and who it is on")
+        ok(tb.deckPlate.points[#tb.deckPlate.points] and select(2, rect(tb.deckPlate)) == select(2, rect(main)), "on the main tank's own row")
+        ok(tb.heal:GetAttribute("unit") == "raid7target" and on.heal:GetAttribute("unit") == "raid7targettarget", "a click there is for them",
+           tostring(tb.heal:GetAttribute("unit")))
+        ok(RD.BoxName("raid7target"):find("^NAME") and tb.pair == "target" and on.pair == "tot" and spOf("raid7").pair == false, "each box knows its kind")
+        do
+            local EN, FA = NS.EN, NS.FA
+            local kG = _G.GetUnitName
+            _G.GetUnitName = function() return nil end
+            ok(RD.DeckName(tb) == "TANK'S TARGET" and RD.DeckName(on) == "ITS TARGET", "nobody there: the boxes say what they are for", RD.DeckName(tb))
+            _G.GetUnitName = kG
+            ok(FA.Drive("raid7targettarget") == "[@raid7targettarget,help] show; hide" and FA.Drive("raid7") == nil and FA.Drive("raid7pet") == nil,
+               "the cure shows only while that one is a friend; a person has no such rule")
+            -- the game says nothing about their health: the deck's own tick asks
+            local kH, hp, asked = _G.UnitHealth, 900, {}
+            _G.UnitHealth = function(u) asked[u] = (asked[u] or 0) + 1 return hp end
+            STATE.units.raid7target, STATE.units.raid7targettarget = true, true
+            RD.PairTick()
+            local before = on.en.bar.__value
+            hp = 250
+            ok(RD.PairTick() == 2 and before == 900 and on.en.bar.__value == 250 and tb.en.bar.__value == 250, "their health is fresh every tick",
+               tostring(before) .. " -> " .. tostring(on.en.bar.__value))
+            local others = 0
+            for u in pairs(asked) do if not u:find("target") then others = others + 1 end end
+            ok(others == 0, "and nobody else is asked for it", others)
+            local n = Cost.Count(function() RD.PairTick() end)
+            print(("   cost: the target pair's tick = %d calls"):format(n))
+            ok(n <= 80, "the pair's tick stays small", n)
+            hp = 700
+            fire(RD.events, "UNIT_TARGET", "raid12")
+            ok(on.en.bar.__value == 250, "somebody else's new target: not this box")
+            fire(RD.events, "UNIT_TARGET", "raid7")
+            ok(tb.en.bar.__value == 700, "the main tank picks another: at once")
+            fire(RD.events, "UNIT_TARGET", secret())
+            _G.UnitHealth = kH
+            STATE.units.raid7target, STATE.units.raid7targettarget = nil, nil
+            -- an enemy is never "heal me": no warning edge, always bright
+            on.en.box:SetAlpha(0.3) tb.en.box:SetAlpha(0.3)
+            ok(EN.PaintRange(tb) == 1 and tb.en.box:GetAlpha() == 1, "the tank's target: always bright")
+        end
         -- somebody else takes the hits: on top before the next pull, not in the fight
         STATE.inCombat = true
         fire(RD.events, "PLAYER_REGEN_DISABLED")
         NS.BE.hits = { ["Name raid12"] = 90, ["Name raid7"] = 20 }
         fire(RD.events, "UNIT_HEALTH", "raid12")
         ok(names(1, 2) == "7 12", "in the fight nobody moves")
+        ok(spOf("raid7target") and not spOf("raid12target"), "nor does the target box")
         STATE.inCombat = false
         fire(RD.events, "PLAYER_REGEN_ENABLED")
         ok(names(1, 2) == "12 7" and box("raid12").__h > box("raid7").__h, "the fight over: the one who took the hits has the big box", names(1, 2))
+        ok(spOf("raid12target") and not spOf("raid7target"), "and their target beside them")
         local arms, kArm = 0, RD.Arm
         RD.Arm = function(...) arms = arms + 1 return kArm(...) end
         fire(RD.events, "PLAYER_REGEN_ENABLED")
@@ -19146,6 +19190,19 @@ do
         _G.UnitHealthMax, _G.GetUnitName, NS.BE.hits, _G.GetPartyAssignment, _G.IsInGroup = kMax, kName, kHits, kMT, kGrp
     end
     RD.SetDeckSort("tanks")
+    ok(spOf("target") and spOf("targettarget") and not RD.pairMain, "every other sort: your own target, as before")
+    do
+        STATE.units.target, STATE.units.targettarget = true, true
+        local kH, hp = _G.UnitHealth, 900
+        _G.UnitHealth = function() return hp end
+        fire(RD.events, "PLAYER_TARGET_CHANGED")
+        hp = 250
+        ok(RD.PairTick() == 1 and spOf("targettarget").en.bar.__value == 250, "ITS TARGET is fresh every tick too (it stood still between target changes)")
+        _G.UnitHealth = kH
+        STATE.units.target, STATE.units.targettarget = nil, nil
+        local a, b = RD.PairUnits("player")
+        ok(a == "target" and b == "targettarget", "you are the main tank: your own target")
+    end
 
     --[[ EVERY WORD FITS ITS BOX (27 Dec 2026, Arn's first raid picture: long names hung on the health, "FFLIN" cut at both
       ends - "all that gotta be caught"). The suite's own ruler gives every letter 5 px whatever its size, so nothing was ever
