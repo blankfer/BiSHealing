@@ -17711,6 +17711,13 @@ do
                         cast = { secret(), "", 1, secret(), secret() }
                         fire(RD.castEv, "UNIT_SPELLCAST_START", "player")
                         ok(FM.CastSecs("Chain Heal") == 1.8, "a hidden cast bar: nothing learned, nothing compared")
+                        -- timed with 25% haste on, and the haste gone since: longer again
+                        cast, hidden = { "Chain Heal", "", 1, 20000, 22000 }, false
+                        _G.UnitSpellHaste = function() return 25 end
+                        fire(RD.castEv, "UNIT_SPELLCAST_START", "player")
+                        ok(FM.CastSecs("Chain Heal") == 2, "timed with haste on: as it was cast")
+                        _G.UnitSpellHaste = function() return 0 end
+                        ok(math.abs(FM.CastSecs("Chain Heal") - 2.5) < 0.001, "the haste gone: 2.5 s again", FM.CastSecs("Chain Heal"))
                         _G.UnitCastingInfo, _G.UnitSpellHaste, FM.timed = kI, kH, {}
                         for k, c in pairs(EN.LINE_COL) do ok(not (c[1] > .95 and c[3] < .5), "no line is yellow or red of itself: " .. k) end
                     end
