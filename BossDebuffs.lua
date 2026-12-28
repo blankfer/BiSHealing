@@ -13,11 +13,11 @@
   ForeverAuras says the game's "important" classification is empty on Forever, so the other two roads (`boss` =
   isBossAura, `prio` = isPriorityAura) are only there to try live: `/bish bossdebuff boss|prio|npc`.
 
-  WHERE: centred on the health bar, the bar's height less 4 (BD.PX_MIN..BD.PX_MAX), a thin red edge. Under the cue words
-  (CURE, HEAL PAST ... sit over it - an instruction wins), over the dead mark. Nothing on it takes a click: a click on
-  the box still heals. Only inside a dungeon or a raid (BD.WHERE) - the open world's Dazed and Sunder Armor stay off.
+  WHERE (27 Dec 2026, Arn's pick "picture first"): the signs' own spot, big, at the health's left (Signs.lua: SG.Geo, SG.Dress),
+  a grey edge, under every sign that says what to do. Nothing on it takes a click: a click on the box still heals. Only
+  inside a dungeon or a raid (BD.WHERE) - the open world's Dazed and Sunder Armor stay off.
 
-  SWITCH: "Boss debuffs" (bossdebuff, group BOSS), off until ticked. Off = no container is even built.
+  SWITCH: "Boss debuffs" (bossdebuff, group BOSS), on to start since then. Off = no container is even built.
   COST: one container per box, built once (and again only when the bar's size or the road changes, out of a fight); a
   repaint of a built box = a handful of calls. Two zone events, always on (they only set BD.inside).
   UNTESTED LIVE: that `false` in a candidate filter means "not from a player" (ForeverAuras passes it that way), that the
@@ -28,8 +28,6 @@ if not (RD and EN) then return end
 local BD = {}
 NS.BD = BD
 
-BD.PX_MIN, BD.PX_MAX = 12, 24       -- the icon's size: the bar's height less 4, kept inside these
-BD.EDGE = RD.ATTN_RED or { 1.00, 0.15, 0.15, 1 }     -- the deck's red -- art
 BD.WHERE = { party = true, raid = true }             -- IsInInstance's kinds it draws in
 BD.ROADS = {                                         -- the candidate filter each road hands the client
     npc  = { isFromPlayerOrPlayerPet = false },      -- not cast by a player: a boss's, a mob's (the Fojji packs' road)
@@ -42,10 +40,8 @@ table.insert(RD.SW, (function()
     local at
     for i, s in ipairs(RD.SW) do if s.key == "bosswarn" or s.group == "DEAD" or s.group == "CLASS ROW" then at = i end end
     return (at or #RD.SW) + 1
-end)(), { key = "bossdebuff", group = "BOSS", name = "Boss debuffs", off = true,
-    tip = "In a dungeon or a raid, a debuff a boss or a mob put on someone shows as one big icon in the middle of their bar (the newest one), with the game's own countdown. No list to keep up: the game picks it." })
-RD.SW_OFF = RD.SW_OFF or {}
-RD.SW_OFF.bossdebuff = true
+end)(), { key = "bossdebuff", group = "BOSS", name = "Boss debuffs",
+    tip = "In a dungeon or a raid, a debuff a boss or a mob put on someone shows as a big picture at the left of their health (the newest one), with its stacks and the game's own countdown. No list to keep up: the game picks it." })
 
 local function db()
     local d = NS.DB and NS.DB()
@@ -84,38 +80,8 @@ function BD.Inside()
 end
 BD.inside = false
 
---- The icon's size for a box: its bar's height less 4.
-function BD.Px(sp)
-    local bar = (sp.en and sp.en.bar) or sp.heal
-    local h = bar and bar.GetHeight and bar:GetHeight()
-    if type(h) ~= "number" or h <= 0 then h = BD.PX_MAX + 4 end
-    return math.max(BD.PX_MIN, math.min(BD.PX_MAX, math.floor(h - 4)))
-end
-
 local function off(b)
-    if b and b.row and b.row.SetEnabled then pcall(b.row.SetEnabled, b.row, false) end
-end
-
---- The icon: the aura's own art (DebuffCues' dress: a texture handed to the client), a red edge round it, the client's
---- countdown sweep (FA.HotIcon) and the stack count the client writes.
-local function dress(button)
-    local DC, FA = NS.DC, NS.FA
-    if DC and DC.Dress then DC.Dress(button) end
-    pcall(function()
-        local edge = button:CreateTexture(nil, "BORDER")            -- over the dark ground, under the icon (inset 1)
-        edge:SetAllPoints(button)
-        edge:SetColorTexture(BD.EDGE[1], BD.EDGE[2], BD.EDGE[3], BD.EDGE[4] or 1)
-        button.bdEdge = edge
-    end)
-    if FA and FA.HotIcon then FA.HotIcon(button) end
-    if type(button.SetApplicationCount) == "function" then
-        pcall(function()
-            local fs = button:CreateFontString(nil, "OVERLAY")
-            if fs.SetFont then fs:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 10, "OUTLINE") end
-            fs:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", 2, -2)
-            if button.SetApplicationCount(button, fs) ~= false then button.bdCount = fs end
-        end)
-    end
+    if b and b.row and b.row.SetEnabled then pcall(b.row.SetEnabled, b.row, false) b.live = nil end
 end
 
 --- One box's icon: built for its unit, size and road; kept while they hold (a fight keeps what it has).
@@ -127,21 +93,24 @@ function BD.Arm(sp)
         off(b)
         return false
     end
-    local road, px = BD.Road(), BD.Px(sp)
-    local sig = road .. "|" .. px
-    if b and b.row and (b.sig == sig or fight()) then
+    if b and b.row and b.g and b.g == sp.sgGeo and b.road == BD.Road() and b.unit == sp.unit and b.live then return true end
+    local SG = NS.SG
+    local road, g = BD.Road(), SG.Geo(sp)
+    local px = g.px
+    local sig = table.concat({ road, px, g.x, g.y }, "|")
+    if b and b.row and (b.sig == sig or fight() or SG.Dragging()) then
         if b.unit ~= sp.unit then pcall(b.row.SetUnit, b.row, sp.unit) b.unit = sp.unit end
         if b.row.SetEnabled then pcall(b.row.SetEnabled, b.row, true) end
+        b.live, b.g = true, b.sig == sig and g or nil
         return true
     end
     off(b)
-    local bar, host = sp.en.bar, sp.en.box or sp.heal
+    local bar, host = sp.en.bar, sp.deckPlate or sp.heal       -- (never the box: it dims out of range, the sign does not)
     local okR, row = pcall(CreateFrame, "AuraContainer", nil, host, "CustomAuraContainerTemplate")
     if not (okR and row) then sp.bd = nil return false end
     row:SetSize(px, px)
-    row:SetPoint("CENTER", bar, "CENTER", 0, 0)
-    local lvl = bar.GetFrameLevel and bar:GetFrameLevel()
-    if type(lvl) == "number" and row.SetFrameLevel then row:SetFrameLevel(lvl + 6) end   -- over the dead mark, under the words
+    row:SetPoint("LEFT", bar, "LEFT", g.x, g.y)
+    local sign = { edge = SG.COL.boss }
     row:SetUnit(sp.unit)
     BD.made = (BD.made or 0) + 1
     local key = "BiSBD" .. BD.made
@@ -149,13 +118,13 @@ function BD.Arm(sp)
     local slot = FA.AddSlot(row, key, "HARMFUL", {
         candidateFilters = BD.Filters(road),
         sortMethod = sortM,
-        initializeFrame = FA.Placed(dress, px, "CENTER", row, 0, 0),
+        initializeFrame = FA.Placed(function(btn) SG.Dress(btn, sp, g, sign, SG.Level(bar, 0)) end, px, "LEFT", row, 0, 0),
     })
     -- the newest first: the order applied, reversed (UNTESTED LIVE which way round the client counts)
     if sortM and row.SetAuraSlotSortMethod and AuraContainerSortDirection then
         pcall(row.SetAuraSlotSortMethod, row, key, sortM, AuraContainerSortDirection.Reverse)
     end
-    b = { sig = sig, unit = sp.unit, row = row, slot = slot, key = key, px = px, road = road }
+    b = { sig = sig, unit = sp.unit, row = row, slot = slot, key = key, px = px, road = road, g = g, live = true }
     sp.bd = b
     if not slot then BD.refused = true end
     if row.SetEnabled then pcall(row.SetEnabled, row, true) end

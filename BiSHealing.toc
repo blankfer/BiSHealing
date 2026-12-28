@@ -60,6 +60,7 @@ HealPast.lua
 DebuffBook.lua
 # what to do about a debuff, on the deck box: one word across the bar (CURE, NO CURE, -50%, NO HEAL, MIND CONTROL), icons after the name
 DebuffCues.lua
+Signs.lua
 # your heals over time (Rejuvenation, Renew, Riptide...) in the deck box's name header, with the game's countdown
 DeckHots.lua
 Guard.lua

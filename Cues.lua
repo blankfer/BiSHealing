@@ -50,20 +50,20 @@ CU.LIST = {
       look = "word", sound = "off", say = "Swiftmend",
       tip = "Whoever carries your Rejuvenation or Regrowth while Swiftmend is ready." },
     -- HEAL PAST THE LINE (HealPast.lua, 24 Nov 2026 - Arn picked sketch C): every healer's, so no class
-    { key = "past",  name = "Heal past the line", cat = "DEBUFFS", kind = "line", spell = 1271761, word = "90%",
+    { key = "past",  name = "Heal past the line", cat = "DEBUFFS", start = true, kind = "line", spell = 1271761, word = "90%",
       look = "icon", sound = "off", say = "Heal past",
-      tip = "A debuff that wants them healed above a line (Grievous Garrote: 90%). The line on their bar, the gap you owe in red, the debuff's icon, the edge pulsing until they are past it." },
+      tip = "A debuff that wants them healed above a line (Grievous Garrote: 90%). The line on their bar, the gap you owe in red, the debuff's picture and PAST 90%, the edge pulsing until they are past it." },
     -- WHAT TO DO ABOUT A DEBUFF (DebuffCues.lua, 24 Nov 2026 - Arn's pick: one word across the bar, icons after the name)
-    { key = "cure",   name = "Cure it",        cat = "DEBUFFS", kind = "line", word = "CURE", look = "word", sound = "off", say = "Cure",
-      needCure = true, tip = "A debuff the guides say to dispel now, of a type YOUR cures remove: CURE across their bar." },
-    { key = "nocure", name = "Don't cure it",  cat = "DEBUFFS", kind = "line", word = "NO CURE", look = "word", sound = "off", say = "Don't cure",
-      needCure = true, tip = "A debuff that does something bad when removed (Hyjal's Lunar / Umbral Mark): NO CURE across their bar." },
-    { key = "reduce", name = "Heals weaker",   cat = "DEBUFFS", kind = "line", word = "-50%", look = "word", sound = "off", say = "Heals weaker",
-      tip = "Mortal Strike and friends: how much healing they lose (-50%) across their bar, the icon after their name." },
-    { key = "noheal", name = "No heals land",  cat = "DEBUFFS", kind = "line", word = "NO HEAL", look = "word", sound = "off", say = "No heal",
-      tip = "Direct heals do nothing on them right now (Veil of Darkness): NO HEAL across their bar." },
-    { key = "mc",     name = "Mind controlled", cat = "DEBUFFS", kind = "line", word = "MIND CONTROL", look = "word", sound = "off", say = "Mind control",
-      tip = "A friend the game now lets you attack: MIND CONTROL across their bar. Not on the target boxes or pets." },
+    { key = "cure",   name = "Cure it",        cat = "DEBUFFS", start = true, kind = "line", word = "CURE", look = "word", sound = "off", say = "Cure",
+      needCure = true, tip = "A debuff the guides say to dispel now, of a type YOUR cures remove: the debuff's picture on their health, blue edge." },
+    { key = "nocure", name = "Don't cure it",  cat = "DEBUFFS", start = true, kind = "line", word = "NO CURE", look = "word", sound = "off", say = "Don't cure",
+      needCure = true, tip = "A debuff that does something bad when removed (Hyjal's Lunar / Umbral Mark): NO the debuff's picture on their health, blue edge." },
+    { key = "reduce", name = "Heals weaker",   cat = "DEBUFFS", start = true, kind = "line", word = "-50%", look = "word", sound = "off", say = "Heals weaker",
+      tip = "Mortal Strike and friends: its picture and how much healing they lose (-50%) on their health." },
+    { key = "noheal", name = "No heals land",  cat = "DEBUFFS", start = true, kind = "line", word = "NO HEAL", look = "word", sound = "off", say = "No heal",
+      tip = "Direct heals do nothing on them right now (Veil of Darkness): its picture and NO HEAL on their health." },
+    { key = "mc",     name = "Mind controlled", cat = "DEBUFFS", start = true, kind = "line", word = "MIND CONTROL", look = "word", sound = "off", say = "Mind control",
+      tip = "A friend the game now lets you attack: MIND CONTROL on their health. Not on the target boxes or pets." },
     { key = "armor",  name = "Tank armor",     cat = "DEBUFFS", kind = "line", spell = 16177, word = "AF", look = "icon", sound = "off", say = "Armor",
       tip = "Ancestral Fortitude / Inspiration, whoever's crit gave it: the icon after the name - on everyone (the tanks are who it is for)." },
 }
@@ -207,7 +207,12 @@ function CU.Order()
     for _, q in ipairs(CU.LIST) do if not seen[q.key] then out[#out + 1] = q.key end end
     return out
 end
-function CU.On(key) return CU.DB().on[key] == true end
+--- `start` = a cue that is on until somebody says no (the debuff signs, 27 Dec 2026: Arn's "picture first" page).
+function CU.On(key)
+    local v = CU.DB().on[key]
+    if v == nil then return CU.BY[key] ~= nil and CU.BY[key].start == true end
+    return v == true
+end
 function CU.Look(key)
     local q = CU.BY[key]
     local v = CU.DB().look[key]

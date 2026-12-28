@@ -6,26 +6,22 @@
   bar, but put the icons next to the name ... I see the tanks name and I can see the armor buff icon and if they have
   mortal strike" - and the bar never says two words: "will it say [Chain Heal] and [Cure]" - no, ONE, the most urgent.
 
-  TWO CONTAINERS PER BOX, both drawn by the client only while a matching aura is on them (nothing here reads one):
-    THE ICON ROW  right after the name (DC.PlaceRow: the name's width measured out of a fight, on the box's own frame -
-                  never anchored to the name, which made the row secret): one slot per kind at a fixed step (gaps when
-                  absent), the auras' own icons. The flow row (AddAuraGroup with `layout`) is gone (24 Nov): on Forever
-                  it answered nil yet was made, and a second slot went on top of it.
-    THE WORD      across the middle of the bar: one slot per kind, each word on a plate at its own frame level by
-                  urgency - the client shows whichever are up, and the highest one's plate covers the rest (and Chain
-                  Heal's payoff word, which sits under them all). Order: MIND CONTROL, NO HEAL, NO CURE, CURE, HEAL PAST,
-                  -N%.
-  MIND CONTROL is no aura: a friend the game says you can attack (UnitCanAttack - a secret answer goes to
-  SetAlphaFromBoolean), never on the target / target-of-target boxes or pets.
+  27 Dec 2026, his pick "picture first": the debuffs themselves are ONE BIG PICTURE on the health's left with its word
+  beside it, in Signs.lua (NS.SG). Here stay: which ids belong to which kind (DC.Ids), how a slot is made (DC.MakeSlot),
+  and the small BUFF icons after the name.
+
+  THE ICON ROW, right after the name (DC.PlaceRow: the name's width measured out of a fight, on the box's own frame - never
+  anchored to the name, which made the row secret), drawn by the client only while the aura is on them. The flow row
+  (AddAuraGroup with `layout`) is gone (24 Nov): on Forever it answered nil yet was made, and a second slot went on top.
 
   WHO SEES WHAT (Arn: "all stuff that our class can do"): CURE and NO CURE only for debuffs of a type YOUR cures remove
   (FA.Cures); the rest for every healer. TANK ARMOR (Ancestral Fortitude / Inspiration from anyone, Arn: "big in raid to
   track that the tanks have that buff even if it's not ours") on EVERY box ("we can display those buffs on everyone i just
   said tanks because that's who i really care about").
 
-  Every kind is its own BiS Cues row, off by default. The data: Debuffs.lua (known) + DebuffBook.lua (learned lines).
+  Every kind is its own BiS Cues row (the debuffs on to start since 27 Dec, tank armor off). The data: Debuffs.lua (known) + DebuffBook.lua (learned lines).
   UNVERIFIED LIVE: the spell-id filter on a FRIENDLY debuff in a fight (only NeverSecret ids, solved.md 15 Oct); the flow
-  row; the stacking of the word plates.
+  row.
 ]]
 local ADDON, NS = ...
 NS = NS or {}
@@ -33,18 +29,8 @@ NS = NS or {}
 local DC = {}
 NS.DC = DC
 
--- the words, most urgent first (rank = frame level over the bar; Chain Heal's word is under all of them)
-DC.WORDS = {
-    { key = "mc",     word = "MIND CONTROL", col = { 1, 0.35, 0.31 }, rank = 7 },
-    { key = "noheal", word = "NO HEAL",      col = { 1, 0.35, 0.31 }, rank = 6 },
-    { key = "nocure", word = "NO CURE",      col = { 1, 0.76, 0.30 }, rank = 5 },
-    { key = "cure",   word = "CURE",         col = { 1, 0.35, 0.31 }, rank = 4 },
-    { key = "past",   word = "HEAL PAST",    col = { 1, 1, 1 },       rank = 3 },
-    { key = "reduce", word = "-%d%%",        col = { 1, 0.76, 0.30 }, rank = 1 },   -- one per cut, the bigger cut higher
-}
--- the icon row's order, left to right
-DC.ROW = { "armor", "reduce", "cure", "nocure", "noheal", "past" }
-DC.PLATE = { 0.05, 0.06, 0.07, 0.92 }
+-- the icons after the name: buffs only (the debuffs are the big picture on the health: Signs.lua)
+DC.ROW = { "armor" }
 DC.FONT, DC.SIZE = "Fonts\\ARIALN.TTF", 11
 DC.GAP = 2
 
@@ -178,49 +164,6 @@ function DC.Dress(button)
     return ok
 end
 
---- The word on its plate, over the bar, at its rank (made inside the client's button: it comes and goes with the aura).
-function DC.Word(parent, sp, text, col, rank)
-    local bar = DC.Bar(sp)
-    local w = CreateFrame("Frame", nil, parent)
-    w:SetAllPoints(bar)
-    local hl = bar.GetFrameLevel and bar:GetFrameLevel()
-    if type(hl) == "number" then w:SetFrameLevel(hl + 7 + rank) end
-    local plate = w:CreateTexture(nil, "ARTWORK")
-    plate:SetColorTexture(DC.PLATE[1], DC.PLATE[2], DC.PLATE[3], DC.PLATE[4])
-    plate:SetPoint("CENTER", bar, "CENTER", 0, 0)
-    local fs = w:CreateFontString(nil, "OVERLAY")
-    if fs.SetFont then fs:SetFont(DC.FONT, DC.SIZE, "OUTLINE") end
-    fs:SetPoint("CENTER", bar, "CENTER", 0, 0)
-    fs:SetTextColor(col[1], col[2], col[3], 1)
-    fs:SetText(text)
-    w.plate, w.text = plate, fs
-    DC.FitWord(w, sp)
-    return w
-end
-
-DC.SHORT = { ["MIND CONTROL"] = "MC", ["NO CURE"] = "NO", ["NO HEAL"] = "0%", ["HEAL PAST"] = "PAST" }
---- The word and its plate at this box's size (Arn's shot, 24 Nov 17:58: "MIND CONTROL" ran past Chucky's bar): smaller till
---- it fits, no taller than a thin bar. Asked again when the box's width changes (27 Dec 2026: it was sized once, for ever).
-function DC.FitWord(w, sp)
-    local bar, RD = DC.Bar(sp), NS.RD
-    local bw = sp.deckW or (bar.GetWidth and bar:GetWidth())
-    bw = (type(bw) == "number" and bw > 0) and bw or 80
-    w.forW = sp.deckW
-    local size = (RD and RD.WordSize) and RD.WordSize(bar, DC.SIZE, 1) or DC.SIZE
-    local bh = bar.GetHeight and bar:GetHeight()
-    local ph = DC.SIZE + 5
-    if type(bh) == "number" and bh > 0 then ph = math.min(ph, math.max(size + 2, bh)) end
-    local pw = math.max(20, math.min(120, bw - 8))
-    w.plate:SetSize(pw, ph)                               -- one width for every word: the top one covers all
-    if not (RD and RD.FitLetters) then return end
-    w.full = w.full or w.text:GetText()
-    w.text:SetText(w.full)
-    local _, fits = RD.FitLetters(w.text, DC.FONT, size, 7, pw - 2)
-    if fits then return end
-    if DC.SHORT[w.full] then w.text:SetText(DC.SHORT[w.full]) end      -- the smallest raid boxes: the short word
-    RD.FitLetters(w.text, DC.FONT, size, 5, pw - 2)
-end
-
 --- One box's containers, for its unit and the kinds on now (made again when the kinds change, out of a fight).
 --- One aura slot, made once (Reveal.lua's road, 22 Nov 2026): a FRESH key every time (a key the client already knows may be
 --- the refusal), AddAuraSlot first; no answer but a button handed over = made; only a slot that handed nothing over tries
@@ -253,11 +196,6 @@ function DC.MakeSlot(c, key, filter, opts, d, kind)
     return nil, "no method"
 end
 
---- The health bar under the name header (Engineer.lua's e.bar), else the pip.
-function DC.Bar(sp)
-    return (sp.en and sp.en.bar) or sp.heal
-end
-
 --- THE ICONS' SIZE: in the name header (Arn's pick, 24 Nov - sketch A) they fit the strip; without it the deck's own size.
 function DC.Px(sp)
     local EN = NS.EN
@@ -285,7 +223,7 @@ function DC.Arm(sp)
     for _, key in ipairs(DC.ROW) do if on(key) then any = true break end end
     if not any then
         if d and d.sig ~= "" then
-            for _, c in ipairs({ d.row, d.words }) do if c and c.SetEnabled then pcall(c.SetEnabled, c, false) end end
+            for _, c in ipairs({ d.row }) do if c and c.SetEnabled then pcall(c.SetEnabled, c, false) end end
             d.sig = "off"
         end
         return false
@@ -296,19 +234,15 @@ function DC.Arm(sp)
     local sig = table.concat(kinds, ",") .. "|" .. px .. (DC.Flow() and "f" or "x")
     if d and d.sig == sig then
         if d.unit ~= sp.unit then
-            for _, c in ipairs({ d.row, d.words }) do if c then pcall(c.SetUnit, c, sp.unit) end end
+            for _, c in ipairs({ d.row }) do if c then pcall(c.SetUnit, c, sp.unit) end end
             d.unit = sp.unit
             if d.row then d.where = DC.PlaceRow(sp, d.row) end
         end
-        if d.forW ~= sp.deckW and not inFight then          -- a new width: the words measured again
-            d.forW = sp.deckW
-            for _, w in ipairs(d.fits or {}) do pcall(DC.FitWord, w, sp) end
-        end
-        for _, c in ipairs({ d.row, d.words }) do if c and c.SetEnabled then pcall(c.SetEnabled, c, true) end end
+        for _, c in ipairs({ d.row }) do if c and c.SetEnabled then pcall(c.SetEnabled, c, true) end end
         return true
     end
     if inFight and d then return true end                -- a fight keeps what it has
-    if d then for _, c in ipairs({ d.row, d.words }) do if c and c.SetEnabled then pcall(c.SetEnabled, c, false) end end end
+    if d then for _, c in ipairs({ d.row }) do if c and c.SetEnabled then pcall(c.SetEnabled, c, false) end end end
     d = { sig = sig, unit = sp.unit, kinds = kinds }
     sp.dc = d
     if #kinds == 0 then return true end
@@ -376,72 +310,7 @@ function DC.Arm(sp)
         if row.UpdateAllAuras then pcall(row.UpdateAllAuras, row) end
         d.row = row
     end
-    -- THE WORD
-    local okW, words = pcall(CreateFrame, "AuraContainer", nil, sp.deckPlate or sp.heal, "CustomAuraContainerTemplate")
-    if okW and words then
-        words:SetSize(1, 1)
-        words:SetPoint("CENTER", DC.Bar(sp), "CENTER", 0, 0)
-        words:SetUnit(sp.unit)
-        d.wordSlots = {}
-        local function slotFor(key, text, col, rank, ids)
-            local s = DC.MakeSlot(words, "BiSDCw" .. key, "HARMFUL", {
-                candidateFilters = { includeSpellIDs = ids },
-                initializeFrame = FA.Placed(function(button)
-                    quiet(button)
-                    if button.GetRegions then
-                        for _, r in ipairs({ button:GetRegions() }) do if r.Hide then pcall(r.Hide, r) end end
-                    end
-                    pcall(function()
-                        button.dcWord = DC.Word(button, sp, text, col, rank)
-                        d.fits = d.fits or {}
-                        d.fits[#d.fits + 1] = button.dcWord
-                    end)
-                end, 1, "CENTER", DC.Bar(sp), 0, 0),
-            }, nil, key)
-            d.wordSlots[key] = s
-        end
-        local want = {}
-        for _, k in ipairs(kinds) do want[k] = true end
-        for _, w in ipairs(DC.WORDS) do
-            if w.key == "reduce" then
-                if want.reduce then
-                    for i, cut in ipairs(DC.Cuts()) do
-                        local ids = DC.Ids("reduce", cut)
-                        if next(ids) then
-                            slotFor("reduce" .. math.floor(cut * 100), w.word:format(math.floor(cut * 100 + 0.5)), w.col,
-                                w.rank + (#DC.Cuts() - i) * 0.1, ids)
-                        end
-                    end
-                end
-            elseif w.key ~= "mc" and want[w.key] then
-                slotFor(w.key, w.word, w.col, w.rank, DC.Ids(w.key))
-            end
-        end
-        if words.SetEnabled then pcall(words.SetEnabled, words, true) end
-        if words.UpdateAllAuras then pcall(words.UpdateAllAuras, words) end
-        d.words = words
-    end
     return true
-end
-
---- MIND CONTROL: a friend you could attack. The client's own answer drives the word's alpha.
-function DC.PaintMC(sp)
-    local mcOn = on("mc") and sp.heal and sp.unit and not (NS.FA and NS.FA.PairKind(sp.unit)) and not tostring(sp.unit):find("pet", 1, true)
-    local m = sp.dcMC
-    if not mcOn then if m then m:SetAlpha(0) end return end
-    if m and m.forW ~= sp.deckW then DC.FitWord(m, sp) end
-    if not m then
-        local mc = DC.WORDS[1]
-        m = DC.Word(sp.deckPlate or sp.heal, sp, mc.word, mc.col, mc.rank)
-        sp.dcMC = m
-    end
-    local ok, can = pcall(UnitCanAttack, "player", sp.unit)
-    if not ok then m:SetAlpha(0) return end
-    if secret(can) then
-        if not (m.SetAlphaFromBoolean and pcall(m.SetAlphaFromBoolean, m, can, 1, 0)) then m:SetAlpha(0) end
-    else
-        m:SetAlpha(can == true and 1 or 0)
-    end
 end
 
 --- `/bish dc`: what each box built for the cues - for a screenshot when an icon does not show.
@@ -467,6 +336,7 @@ function DC.Status()
                 tostring(d.where))
         end
     end
+    for i, l in ipairs((NS.SG and NS.SG.Status()) or {}) do table.insert(lines, 1 + i, l) end
     if #lines == 1 then lines[2] = "  no box has built any yet (tick a cue, then let the deck repaint)" end
     return lines
 end
@@ -513,12 +383,10 @@ function DC.Paint(sp, shown)
     if not sp then return end
     if not (shown and sp.unit) then
         local d = sp.dc
-        if d then for _, c in ipairs({ d.row, d.words }) do if c and c.SetEnabled then pcall(c.SetEnabled, c, false) end end end
-        if sp.dcMC then sp.dcMC:SetAlpha(0) end
+        if d then for _, c in ipairs({ d.row }) do if c and c.SetEnabled then pcall(c.SetEnabled, c, false) end end end
         return
     end
     DC.Arm(sp)
-    DC.PaintMC(sp)
 end
 
 --- The boxes build again at their next repaint (a cue switched, a line learned) - out of a fight.
@@ -527,10 +395,11 @@ function DC.Reset()
     for _, sp in ipairs((NS.RD and NS.RD.spokes) or {}) do
         local d = sp.dc
         if d then
-            for _, c in ipairs({ d.row, d.words }) do if c and c.SetEnabled then pcall(c.SetEnabled, c, false) end end
+            for _, c in ipairs({ d.row }) do if c and c.SetEnabled then pcall(c.SetEnabled, c, false) end end
             sp.dc = nil
         end
     end
+    if NS.SG then NS.SG.Reset() end
     return true
 end
 

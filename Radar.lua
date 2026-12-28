@@ -1463,6 +1463,7 @@ function RD.EndGrip()
     g.sizing = nil
     g:SetScript("OnUpdate", nil)
     RD.GripReadout(nil)                                     -- the live % / px goes with the drag
+    if NS.SG and NS.SG.Refresh then NS.SG.Refresh() end      -- (the signs waited for the drag's end)
     if widthDrag then return true end                       -- the width is already saved, the corner held
     if f then
         db().scale = f:GetScale()
@@ -1863,7 +1864,8 @@ RD.SW = {
 RD.SW_PRESETS = {
     full = { names = true, head = true, edges = true, pets = true, attn = true, target = true, kicks = true, cures = true, cast = true, alerts = true, cc = true,
              fuel = true, tools = true, totems = true, timers = true, bb = true, rip = true, mana = true, bounce = true, bsound = true,
-             oath = true, vigil = true, swift = true, hell = true, hellvoice = true, tap = true, crit = true },
+             oath = true, vigil = true, swift = true, hell = true, hellvoice = true, tap = true, crit = true,
+             bossdebuff = true, cure = true, nocure = true, reduce = true, noheal = true, past = true, mc = true },
     bare = {},
     lean = { names = true, head = true, target = true, kicks = true, cures = true, totems = true, timers = true },   -- the engineer's fans
 }
@@ -6737,6 +6739,7 @@ RD.CUE = { px = 20, edge = 1, col = { 1, 1, 1, 1 } }
 -- ill riptide" - "maybe we write [Chain Heal] in a color that works on all class colors"): the spell to cast now, in white
 -- with a black outline on a dark box sized to it - white on black reads on every class colour the bar can be.
 RD.CUE_WORD = { font = "Fonts\\ARIALN.TTF", size = 10, padX = 3, padY = 1, back = { 0, 0, 0, 0.7 }, rip = "Chain Heal" }
+RD.CUE_SHORT = { ["Chain Heal"] = "Chain", ["Holy Light"] = "Light", ["Holy Shock"] = "Shock", ["Swiftmend"] = "Swift" }
 function RD.CueMark(sp)
     if sp.cue then return sp.cue end
     -- ITS OWN FRAME OVER THE BAR (Arn's shot, 16 Nov: "no mark on sushii" - a texture on the plate drew UNDER the health
@@ -6806,6 +6809,11 @@ function RD.CueSpot(sp)
     if not q then return end
     local bar = sp.heal or sp.deckPlate
     local t = sp.tideTag
+    -- BESIDE THE DEBUFF'S PICTURE (27 Dec 2026): the picture stands at the health's left (Signs.lua) and nobody may ask
+    -- whether one is up, so the word starts right of its place always, and the debuff's own word covers it
+    local SG = NS.SG
+    local g = SG and SG.On() and SG.Bar(sp) and SG.Geo(sp) or nil
+    q.room = g and g.room - 2 or nil
     q.word:ClearAllPoints()
     q.icon:ClearAllPoints()
     if t then t.text:SetAlpha(1) end
@@ -6814,14 +6822,15 @@ function RD.CueSpot(sp)
         local h = bar.GetHeight and bar:GetHeight()
         local below = -(RD.DECK_TAG.y - RD.DECK_TAG.size - 3) + 11 + 2    -- the tag line's foot, down from the box's top
         if type(h) == "number" and h >= below + RD.CUE_WORD.size + 4 then
-            q.word:SetPoint("TOP", bar, "TOP", 0, -below)
-            q.icon:SetPoint("TOP", bar, "TOP", 0, -below)
+            q.word:SetPoint(g and "TOPLEFT" or "TOP", bar, g and "TOPLEFT" or "TOP", g and g.tx + 2 or 0, -below)
+            q.icon:SetPoint(g and "TOPLEFT" or "TOP", bar, g and "TOPLEFT" or "TOP", g and g.tx or 0, -below)
             q.spot = "under"
         elseif q.on then t.text:SetAlpha(0) end
     end
     if not q.spot then
-        q.word:SetPoint("CENTER", bar, "CENTER", 0, 0)
-        q.icon:SetPoint("CENTER", bar, "CENTER", 0, 0)
+        local on = g and SG.Bar(sp) or bar
+        q.word:SetPoint(g and "LEFT" or "CENTER", on, g and "LEFT" or "CENTER", g and g.tx + 2 or 0, g and g.y or 0)
+        q.icon:SetPoint(g and "LEFT" or "CENTER", on, g and "LEFT" or "CENTER", g and g.tx or 0, g and g.y or 0)
         q.spot = "middle"
     end
 end
@@ -6844,11 +6853,24 @@ function RD.CueShow(sp, on)
     if on and not icon and not model then
         local W = RD.CUE_WORD
         local size = RD.WordSize(q.bar, W.size, W.padY)
-        if q.size ~= size or q.forW ~= sp.deckW or q.forText ~= q.text then
-            q.size, q.forW, q.forText = size, sp.deckW, q.text
+        local room = q.room or (sp.deckW and sp.deckW - 2 * W.padX - 2)
+        if q.size ~= size or q.forW ~= room or q.forText ~= q.text then
+            q.size, q.forW, q.forText = size, room, q.text
             local fits
-            size, fits = RD.FitLetters(q.word, W.font, size, 6, sp.deckW and sp.deckW - 2 * W.padX - 2)
+            local short = RD.CUE_SHORT[q.text or ""]
+            q.word:SetText(q.text or "")
+            size, fits = RD.FitLetters(q.word, W.font, size, short and 7 or 6, room)
+            if short and not fits then                                   -- (a raid box: "Chain", never two lines or dots)
+                q.word:SetText(short)
+                size, fits = RD.FitLetters(q.word, W.font, q.size, 6, room)
+            end
             q.tooWide = not fits
+            -- the seconds behind it (EN.LineTick) only where the word and two digits fit
+            q.base = short and q.word:GetText() == short and short or q.text
+            q.word:SetText((q.base or "") .. " 88")
+            local okW, tw = pcall(q.word.GetStringWidth, q.word)
+            q.noSecs = q.room and (not okW or type(tw) ~= "number" or tw > room) or nil
+            q.word:SetText(q.base or "")
             local pad = (size < W.size) and 0 or W.padY                 -- (a thin bar: the box hugs the word)
             q.back:ClearAllPoints()
             q.back:SetPoint("TOPLEFT", q.word, "TOPLEFT", -W.padX, pad)

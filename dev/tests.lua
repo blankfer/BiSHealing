@@ -13226,7 +13226,7 @@ do
         -- and the flight deck's target box: its job is written on it (Arn: "with what the box is for")
         local q, onBox = fs.__parent, false
         while q do if q == NS.BB.rail or (RD.deckBox and q == RD.deckBox) then onBox = true break end q = q.__parent end
-        if not placard[fs] and not onBox then
+        if not placard[fs] and not onBox and fs.__parent:GetAlpha() > 0 then       -- (the deck's MIND CONTROL waits unseen)
             while p do if p == f then if t and t ~= "" and not t:match("^%d+%%?$") and t ~= "?" and t ~= "(secret)" then names = names + 1 end break end p = p.__parent end
         end
     end
@@ -17575,8 +17575,16 @@ do
                     ok(q.spot == "under", "a tall bar: under the tag's line")
                     ok(mine.tideTag.text:GetAlpha() == 1, "there is room for both: the tag stays")
                     bar.GetHeight = function() return 24 end RD.CueShow(mine, true)
-                    ok(q.spot == "middle" and q.word.points[1][1] == "CENTER" and mine.tideTag.text:GetAlpha() == 0,
-                       "a short bar: the cue in the middle, never at the right end; the tag's words wait")
+                    ok(q.spot == "middle" and q.word.points[1][1] == "LEFT" and q.word.points[1][4] == NS.SG.Geo(mine).tx + 2 and mine.tideTag.text:GetAlpha() == 0,
+                       "a short bar: the cue beside the debuff picture's place, never at the right end; the tag's words wait")
+                    do  -- every debuff sign off: the middle of the bar, as before
+                        local kOn = NS.SG.On
+                        NS.SG.On = function() return false end
+                        RD.CueSpot(mine)
+                        ok(q.word.points[1][1] == "CENTER" and q.word.points[1][4] == 0, "no sign can stand there: the middle")
+                        NS.SG.On = kOn
+                        RD.CueSpot(mine)
+                    end
                     RD.CueShow(mine, false)
                     ok(mine.tideTag.text:GetAlpha() == 1, "the cue gone: the tag again")
                     bar.GetHeight = hKeep
@@ -17650,7 +17658,7 @@ do
                 for _, sp in ipairs(RD.spokes) do if sp.unit and sp.unit ~= "player" and sp.unit:find("^party") and sp.deckPlate:IsShown() then tsp = sp break end end
                 RD.lastClick, RD.lastClickAt = tsp, GetTime()
                 ok(RD.RipCast(GetTime()) == tsp.unit and tsp.ripMark and tsp.ripMark:IsShown(), "Riptide on a clicked box: the mark on that box")
-                ok(tsp.ripMark:GetText():match("^Chain Heal %d+$") and tsp.cue.back:IsShown(), "the mark is the spell to cast - Chain Heal in white on a dark box (Arn: people would think a click there casts Riptide)", tsp.ripMark:GetText())
+                ok(tsp.ripMark:GetText():match("^Chain Heal") and tsp.cue.back:IsShown(), "the mark is the spell to cast - Chain Heal in white on a dark box (Arn: people would think a click there casts Riptide)", tsp.ripMark:GetText())
                 do   -- THE TIME ON THE BOX (27 Dec 2026)
                     local EN, t, t0 = NS.EN, tsp.line, GetTime()
                     local rk, len = RD.RipKey(tsp.unit), RD.RipLength()
@@ -19164,11 +19172,11 @@ do
             RD.OutlineCurve = kOC
             _G.UnitCanAttack = function() return true end
             NS.CU.SetOn("mc", true)
-            NS.DC.PaintMC(tb) NS.DC.PaintMC(on) NS.DC.PaintMC(spOf("raid7"))
-            local function mc(sp) return sp.dcMC and sp.dcMC:GetAlpha() or 0 end
+            NS.SG.PaintMC(tb) NS.SG.PaintMC(on) NS.SG.PaintMC(spOf("raid7"))
+            local function mc(sp) return sp.sgMC and sp.sgMC:GetAlpha() or 0 end
             ok(mc(tb) == 0 and mc(on) == 0 and mc(spOf("raid7")) == 1, "MIND CONTROL is for people, never for a target box")
             NS.CU.SetOn("mc", false)
-            NS.DC.PaintMC(spOf("raid7"))
+            NS.SG.PaintMC(spOf("raid7"))
             _G.C_Spell.IsSpellInRange, NS.FM.RangeSpell, _G.UnitCanAttack, _G.UnitHealthPercent = kR, kS, kA, kP
             STATE.units.raid7target, STATE.units.raid7targettarget = nil, nil
             -- and the deck's clock really runs it
@@ -19278,7 +19286,7 @@ do
                             RD.PaintHeal(sp)
                             NS.EN.PaintStatus(sp)
                             RD.TideTag(sp, 12)
-                            NS.DC.PaintMC(sp)
+                            NS.SG.PaintMC(sp)
                             local q = RD.CueMark(sp)
                             q.word:SetText("Chain Heal")
                             q.text, q.tex = "Chain Heal", 136037
@@ -19321,21 +19329,59 @@ do
             end
             plate.GetWidth, sp.room = kw, keepRoom
         end
-        do  -- the debuff words, one by one, from the smallest box to a wide one
-            local sp, long = RD.spokes[1], {}
-            local keepW = sp.deckW
-            for _, w in ipairs(NS.DC.WORDS) do
-                local m = NS.DC.Word(sp.deckPlate, sp, w.word:format(50), w.col, w.rank)
-                for _, bw in ipairs({ 22, 40, 57, 74, 140 }) do
-                    sp.deckW = bw
-                    NS.DC.FitWord(m, sp)
-                    if real(m.text) > bw or m.plate:GetWidth() > bw then long[#long + 1] = m.text:GetText() .. " in " .. bw end
+        do  -- THE DEBUFF SIGNS, one by one, from the smallest box to a tank's (Signs.lua, his pick "picture first")
+            local SG, sp = NS.SG, RD.spokes[1]
+            local keepW, bar, bad2, words = sp.deckW, SG.Bar(sp), {}, {}
+            local kh = bar.GetHeight
+            NS.CU.SetOn("cure", true)                         -- (a sign may stand there: the cue goes beside it)
+            local kHead, kRoom = NS.EN.HeadOn, sp.room
+            -- (with the name strip over the health; then without it, the name standing on the health itself)
+            for _, box in ipairs({ { 22, 20, 1 }, { 40, 20, 1 }, { 57, 28, 1 }, { 74, 28, 1 }, { 98, 33, 1 }, { 150, 40, 1 }, { 57, 20 }, { 74, 28 }, { 150, 30 } }) do
+                sp.deckW, sp.sgGeo = box[1], nil
+                NS.EN.HeadOn = function() return box[3] ~= nil end
+                sp.room = { name = "full" }
+                bar.GetHeight = function() return box[2] end
+                local g = SG.Geo(sp)
+                if not box[3] and g.x == SG.X and box[2] / 2 - g.y - g.px / 2 < 12 then bad2[#bad2 + 1] = "the picture on the name at " .. box[1] end
+                for _, key in ipairs({ "cure", "noheal", "nocure", "reduce50", "past90%", "boss", "mc" }) do
+                    local b = SG.Sample(sp, key)
+                    local at = key .. " on " .. box[1] .. (box[3] and "" or " bare")
+                    if g.px > box[2] - 2 or g.px < SG.PX_MIN then bad2[#bad2 + 1] = at .. ": the picture's size" end
+                    if g.x + g.px > box[1] * SG.CLEAR + 1 then bad2[#bad2 + 1] = at .. ": the picture on the right side" end
+                    local w = b.word
+                    if w then
+                        local x, tw = w.x, real(w.text)
+                        words[at] = w.text:GetText()
+                        if tw > w.w then bad2[#bad2 + 1] = at .. ": the word wider than its plate" end
+                        if x + tw > box[1] * SG.CLEAR + 1 then bad2[#bad2 + 1] = at .. ": the word on the right side" end
+                        if key ~= "mc" and x < g.x + g.px then bad2[#bad2 + 1] = at .. ": the word over the picture" end
+                        if w.h > box[2] then bad2[#bad2 + 1] = at .. ": taller than the health" end
+                    end
                 end
-                ok(m.text:GetText() == w.word:format(50), "a wide box: the whole word again", m.text:GetText())
-                m:Hide()
+                -- the heal cue beside the picture's place, never on the right side either
+                local q = RD.CueMark(sp)
+                q.text, q.tex, q.size = "Chain Heal", 136037, nil
+                RD.CueShow(sp, true)
+                words["secs on " .. box[1] .. (box[3] and "" or " bare")] = not q.noSecs and q.word:IsShown()
+                words["cue on " .. box[1] .. (box[3] and "" or " bare")] = q.word:IsShown() and q.word:GetText() or "icon"
+                if q.word:IsShown() and (q.word.points[1][4] < g.tx or q.word.points[1][4] + real(q.word) > box[1] * SG.CLEAR + 1) then
+                    bad2[#bad2 + 1] = "Chain Heal on " .. box[1]
+                end
             end
-            sp.deckW = keepW
-            ok(#long == 0, "every debuff word fits every box", table.concat(long, "; "))
+            ok(#bad2 == 0, "every debuff sign fits its box, left of the clear side", table.concat(bad2, "; "):sub(1, 300))
+            ok(words["nocure on 150"] == "DON'T CURE" and words["nocure on 74"] == "NO" and words["nocure on 40"] == nil,
+               "a tank's box says DON'T CURE, a raid box NO, a tiny one the picture alone", tostring(words["nocure on 150"]) .. "/" .. tostring(words["nocure on 74"]))
+            ok(words["mc on 150"] == "MIND CONTROL" and words["mc on 40"] == "MC", "mind control always has its word", tostring(words["mc on 40"]))
+            ok(words["cue on 150"] == "Chain Heal" and words["cue on 74"] == "Chain" and words["cue on 40"] == "icon",
+               "the heal cue: Chain Heal, Chain, then its icon", tostring(words["cue on 150"]) .. "/" .. tostring(words["cue on 74"]) .. "/" .. tostring(words["cue on 40"]))
+            ok(words["secs on 150"] and not words["secs on 74"], "a tank's box has room for the seconds behind it, a raid box has not (the line under the health says it)")
+            ok(words["cure on 150"] == nil and words["boss on 150"] == nil, "cure it and a boss's debuff: no word, the picture and its edge")
+            NS.EN.HeadOn, sp.room = kHead, kRoom
+            NS.CU.SetOn("cure", false)
+            SG.Sample(sp, nil)
+            RD.CueShow(sp, false)
+            ok(sp.sgSample == nil, "the pretend sign is taken away again")
+            bar.GetHeight, sp.deckW, sp.sgGeo = kh, keepW, nil
         end
         ok(seen > 500, "the check really read the boxes' words", seen)
         ok(next(wrap) == nil, "no word wraps onto a second line", list(wrap))
@@ -19962,8 +20008,8 @@ do
     r.cues, r.sw, r.swStamp = nil, nil, nil
     CU.Stamp()
     local anyOn = false
-    for _, q in ipairs(CU.LIST) do if CU.On(q.key) then anyOn = true end end
-    ok(not anyOn and not RD.Sw("hell") and not RD.Sw("hellvoice"), "a new player: every cue off (BiS Cues starts quiet)")
+    for _, q in ipairs(CU.LIST) do if CU.On(q.key) ~= (q.start == true) then anyOn = true end end
+    ok(not anyOn and not RD.Sw("hell") and not RD.Sw("hellvoice"), "a new player: the debuff signs on, every other cue off (BiS Cues starts quiet)")
     ok(RD.Sw("names"), "the deck's other switches untouched (nil still on)")
     -- someone who had the deck, and had turned the Hellfire voice off
     r.cues, r.sw, r.swStamp = nil, { hellvoice = false, tap = false }, 1
@@ -20262,7 +20308,8 @@ do
         ok(HP and CU.BY.past and CU.BY.past.kind == "line" and not CU.BY.past.class, "heal past the line: a cue row for every healer")
         local keepOn = CU.DB().on.past
         CU.DB().on.past = nil
-        ok(HP and not HP.On(), "off by default, as every cue")
+        ok(HP and HP.On(), "on to start (the debuff signs, 27 Dec)")
+        CU.DB().on.past = false
         local sp
         for _, s in ipairs(NS.RD.spokes or {}) do if s.heal and s.unit then sp = s break end end
         ok(sp ~= nil, "a deck box to test on")
@@ -20310,10 +20357,15 @@ do
         if DC and sp then
             local keepOn = {}
             for _, k in ipairs({ "cure", "nocure", "reduce", "noheal", "mc", "armor", "past" }) do keepOn[k] = CU.DB().on[k] CU.DB().on[k] = nil end
-            local keepDC = sp.dc
-            sp.dc = nil
-            DC.Paint(sp, true)
-            ok(not (sp.dc and (sp.dc.row or sp.dc.words)), "all off by default: nothing built on the box")
+            local SG = NS.SG
+            for _, k in ipairs({ "cure", "nocure", "reduce", "noheal", "mc", "past" }) do ok(CU.On(k), "on to start: " .. k) end
+            ok(not CU.On("armor") and not CU.BY.oath.start and not CU.BY.hell.start, "tank armor and the others wait for a yes")
+            for _, k in ipairs({ "cure", "nocure", "reduce", "noheal", "mc", "past" }) do CU.DB().on[k] = false end
+            ok(not CU.On("cure"), "a no is kept")
+            local keepDC, keepSG, keepSGs = sp.dc, sp.sg, sp.sgs
+            sp.dc, sp.sg, sp.sgs = nil, nil, nil
+            DC.Paint(sp, true) SG.Paint(sp, true)
+            ok(not (sp.dc and sp.dc.row) and not sp.sg, "all off: nothing built on the box")
             local keepCures = NS.FA.Cures
             NS.FA.Cures = function() return { { name = "Cure Poison", types = { Poison = true } } } end
             ok(DC.Ids("cure")[1323656] and not DC.Ids("cure")[1287756] and not DC.Ids("cure")[1271351],
@@ -20322,25 +20374,103 @@ do
             NS.FA.Cures = function() return { { name = "Dispel Magic", types = { Magic = true } } } end
             ok(DC.Ids("nocure")[1271351] and DC.Ids("nocure")[1271352], "a magic dispeller: NO CURE on Lunar / Umbral Mark")
             CU.DB().on.reduce, CU.DB().on.cure, CU.DB().on.nocure = true, true, true
+            SG.Reset()
+            SG.Paint(sp, true)
+            local g = sp.sg
+            ok(g and g.row.unit == sp.unit and g.row.enabled and SG.Level(SG.Bar(sp), 0) > SG.Bar(sp):GetFrameLevel() + 5, "switched on: the signs on the box's unit")
+            -- a fresh key a slot (DC.MakeSlot, Revelation's road): find each by its name + the counter
+            local function sign(name)
+                for k, v in pairs((g and g.row.slots) or {}) do if k:sub(1, 5 + #name) == "BiSSG" .. name and k:sub(6 + #name):match("^%d+$") then return v end end
+            end
+            local half, sc, sn = sign("reduce50"), sign("cure"), sign("nocure")
+            ok(half and half.filter == "HARMFUL" and half.opts.candidateFilters.includeSpellIDs[16856], "Mortal Strike's own sign")
+            ok(sc and sn and sn.opts.candidateFilters.includeSpellIDs[1271351], "cure it and don't cure it, for a magic dispeller")
+            for _, b in ipairs({ half, sc, sn }) do
+                ok(b.sg.icon and b.sg.sweep and b.durationCooldown == b.sg.sweep and b.countText == b.sg.stacks and b.clicks == false and not b:IsMouseEnabled(),
+                   "the picture, the sweep and the stacks handed to the game; nothing takes a click")
+                ok(b.sg.stacks.__parent ~= b.sg.sweep and b.sg.stacks.__parent:GetFrameLevel() > b.sg.sweep:GetFrameLevel(),
+                   "the stacks over the sweep, on a frame of their own (a debuff without a time hides the sweep)")
+                ok(b:GetWidth() == g.g.px and b.points[1][1] == "LEFT" and b.points[1][2] == g.row, "one spot for all of them")
+            end
+            local lv = function(b) return b.sg.icon.__parent:GetFrameLevel() end
+            ok(lv(sn) >= lv(half) + SG.STEP and lv(half) >= lv(sc) + SG.STEP, "the most urgent on top: DON'T CURE over -50% over cure it")
+            local c1, c2 = sc.sg.edge.__color, half.sg.edge.__color
+            ok(c1[3] == SG.COL.cure[3] and c2[1] == SG.COL.care[1] and c2[3] == SG.COL.care[3], "a blue edge = your cure takes it off; amber = take care")
+            ok(not sc.sg.word and half.sg.word and half.sg.word.text:GetText() == "-50%" and sn.sg.word.w == half.sg.word.w and sn.sg.word.plate:GetWidth() == sn.sg.word.w,
+               "no word for cure it; the words on plates of one width (the top one covers the rest)")
+            -- a weaker-heals debuff your cure takes off: its word, the blue edge
+            NS.FA.Cures = function() return { { name = "Cure Poison", types = { Poison = true } } } end
+            SG.Reset()
+            SG.Paint(sp, true)
+            g = sp.sg
+            local yours
+            for k, v in pairs(g.row.slots) do if k:find("reduce50+", 1, true) then yours = v end end
+            ok(yours and yours.opts.candidateFilters.includeSpellIDs[1291932] and not yours.opts.candidateFilters.includeSpellIDs[16856]
+               and yours.sg.edge.__color[3] == SG.COL.cure[3] and yours.sg.word.text:GetText() == "-50%",
+               "Necrotic Poison for a poison curer: -50% with the blue edge; Mortal Strike keeps the amber one")
+            NS.FA.Cures = function() return { { name = "Dispel Magic", types = { Magic = true } } } end
+            -- the same box again: nothing new, hardly a call; a new width: a new set; the old width: the first set again
+            SG.Reset()
+            SG.Paint(sp, true)
+            g = sp.sg
+            local Cost = dofile("../_bisdev/dev/cost.lua")
+            local nC, by = Cost.Count(function() SG.Paint(sp, true) end)
+            ok(sp.sg == g and nC <= 3, "one box's repaint: the same signs, <= 3 client calls", nC, Cost.Top(by, 4))
+            do
+                local told, k = 0, g.row.SetUnit
+                g.row.SetUnit = function(...) told = told + 1 return k(...) end
+                SG.Paint(sp, true)
+                ok(told == 0, "the same person: the game is not told again", told)
+                g.row.SetUnit = k
+                for key, b in pairs(g.row.slots) do
+                    local w = b.sg and b.sg.word
+                    if w then ok(w.w >= w.text:GetStringWidth() + 4, "the plate holds its word: " .. key, w.w) end
+                end
+            end
+            local kW, kICL = sp.deckW, _G.InCombatLockdown
+            sp.deckW = 200
+            NS.EN.Size(sp)
+            _G.InCombatLockdown = function() return true end
+            SG.Paint(sp, true)
+            ok(sp.sg == g and g.row.enabled, "in a fight: the signs it has stay")
+            _G.InCombatLockdown = kICL
+            local kGrip = NS.RD.grip
+            NS.RD.grip = { sizing = { width = true } }
+            SG.Paint(sp, true)
+            ok(sp.sg == g, "while the deck is dragged: nothing is built")
+            NS.RD.grip = kGrip
+            SG.Paint(sp, true)
+            local wide = sp.sg
+            ok(wide ~= g and wide.g.px > 0 and wide.g.room > g.g.room and g.row.enabled == false and wide.row.enabled, "a wider box: its own signs, the old ones stop")
+            sp.deckW = kW
+            NS.EN.Size(sp)
+            SG.Paint(sp, true)
+            ok(sp.sg == g and g.row.enabled and wide.row.enabled == false, "back at the old width: the first signs again, nothing new built")
+            -- the box changes hands, and empties
+            local kU = sp.unit
+            sp.unit = "party2"
+            SG.Paint(sp, true)
+            ok(g.row.unit == "party2", "another person in the box: the signs watch them")
+            sp.unit = kU
+            SG.Paint(sp, true)
+            SG.Paint(sp, false)
+            ok(g.row.enabled == false, "nobody in it: the signs stop")
+            SG.Paint(sp, true)
+            ok(g.row.enabled and g.row.unit == kU, "somebody back: they draw again")
+            -- a client that refuses one thing keeps the rest
+            do
+                local b = CreateFrame("Frame")
+                b.SetIcon = function(self, t) self.gotIcon = t end
+                b.SetDurationText = function() error("not here") end
+                SG.refused = nil
+                local o = SG.Dress(b, sp, { px = 24, x = 2, y = 0, tx = 29, room = 40, tall = 28 }, { edge = SG.COL.cure }, 20)
+                ok(b.gotIcon == o.icon and o.secs and tostring(SG.refused):find("SetDurationText", 1, true), "refused seconds: the picture still stands, and it is noted")
+                SG.refused = nil
+            end
+            CU.DB().on.armor = true
             DC.Paint(sp, true)
             local d = sp.dc
-            ok(d and d.row and d.words and d.row.unit == sp.unit, "switched on: the icon row and the word on the box's unit")
-            -- a fresh key a slot (DC.MakeSlot, Revelation's road): find each by its name + the counter
-            local function wslot(name)
-                for k, v in pairs((d and d.words and d.words.slots) or {}) do if k:match("^" .. name .. "%d+$") then return v end end
-            end
-            local half = wslot("BiSDCwreduce50")
-            ok(half and half.opts.candidateFilters.includeSpellIDs[16856] and half.filter == "HARMFUL", "-50%: Mortal Strike's word slot")
-            ok(d and wslot("BiSDCwcure") and wslot("BiSDCwnocure"), "CURE and NO CURE word slots for a magic dispeller")
-            local wc, wn = wslot("BiSDCwcure").dcWord, wslot("BiSDCwnocure").dcWord
-            local wr = half and half.dcWord
-            ok(wc and wn and wr and wn:GetFrameLevel() > wc:GetFrameLevel() and wc:GetFrameLevel() > wr:GetFrameLevel(),
-               "ONE word wins: NO CURE over CURE over -50% (each on a plate, the top one covers the rest)")
-            ok(wc and wc.text:GetText() == "CURE" and wr.text:GetText() == "-50%", "the words", wr and wr.text:GetText())
-            local cueHold = sp.cue and sp.cue.hold
-            ok(not cueHold or (wr:GetFrameLevel() > cueHold:GetFrameLevel()), "every debuff word over Chain Heal's payoff word")
-            local rs = d.rowSlots and (d.rowSlots.reduce)
-            ok(rs and rs.opts.candidateFilters.includeSpellIDs[16856], "Mortal Strike's icon in the row after the name")
+            ok(d and d.row and d.rowSlots.armor and not d.rowSlots.reduce and not d.rowSlots.cure, "the small icons after the name: buffs only (nothing twice)")
             local rp = d.row.points[1]
             ok(rp and rp[2] ~= sp.deckTag.dcGhost and rp[2] ~= sp.deckTag.text and (d.where == "name" or d.where == "under"),
                "the row is never hung off the name (a secret name made it secret - Arn's /bish dc, 24 Nov)", d.where)
@@ -20355,7 +20485,7 @@ do
             sp.deckTag.text.GetStringWidth = function() return 40 end
             ok(DC.PlaceRow(sp, d.row) == "name" and d.row.points[1][2] == sp.deckTag, "a plain name: after it")
             sp.deckTag.text.GetStringWidth = keepSW
-            ok(d.row:GetWidth() >= 3 * 10 and d.row:GetHeight() >= 10, "the row is wide enough for its icons (it was 1 x 1 - Arn's AF never showed)")
+            ok(d.row:GetWidth() >= 10 and d.row:GetHeight() >= 10, "the row is wide enough for its icons (it was 1 x 1 - Arn's AF never showed)")
             local st = DC.Status()
             local hit = false
             for i = 2, #st do if st[i]:find(tostring(sp.unit) .. ":", 1, true) then hit = true end end
@@ -20395,7 +20525,7 @@ do
                 NS.RD.SetSw("head", false)
                 ok(EN.Head(fake) == 0 and not e.head:IsShown(), "the Name header switch off: no header")
                 NS.RD.SetSw("head", keepH)
-                ok(DC.Bar(fake) == e.bar, "the words sit on the bar under the header")
+                ok(NS.SG.Bar(fake) == e.bar, "the signs sit on the bar under the header")
                 -- THE HEADER AS A MANA BAR (5 Dec 2026, Arn: "use the header bar ... for the power bar too" - "With a %" -
                 -- "make it a toggle" - "a slightly different tint for shaman and mages")
                 local RD = NS.RD
@@ -20573,16 +20703,17 @@ do
             CU.DB().on.mc = true
             local keepUCA = _G.UnitCanAttack
             _G.UnitCanAttack = function() return true end
-            DC.Paint(sp, true)
-            ok(sp.dcMC and sp.dcMC:GetAlpha() == 1 and sp.dcMC.text:GetText() == "MIND CONTROL", "a friend you can attack: MIND CONTROL")
+            SG.Paint(sp, true)
+            ok(sp.sgMC and sp.sgMC:GetAlpha() == 1 and sp.sgMC.text:GetText():match("^M"), "a friend you can attack: MIND CONTROL")
             _G.UnitCanAttack = function() return false end
-            DC.Paint(sp, true)
-            ok(sp.dcMC:GetAlpha() == 0, "back to normal: gone")
+            SG.Paint(sp, true)
+            ok(sp.sgMC:GetAlpha() == 0, "back to normal: gone")
             _G.UnitCanAttack = keepUCA
             NS.FA.Cures = keepCures
-            for k, v in pairs(keepOn) do CU.DB().on[k] = v end
-            sp.dc = keepDC
-            if sp.dcMC then sp.dcMC:SetAlpha(0) end
+            for _, k in ipairs({ "cure", "nocure", "reduce", "noheal", "mc", "armor", "past" }) do CU.DB().on[k] = keepOn[k] end
+            SG.Reset()
+            sp.dc, sp.sg, sp.sgs = keepDC, keepSG, keepSGs
+            if sp.sgMC then sp.sgMC:SetAlpha(0) end
         else
             ok(false, "a deck box for the debuff cues test")
         end
@@ -20732,10 +20863,15 @@ do
             for i, s in ipairs(RD.SW) do
                 if s.key == "bossdebuff" then def, dAt = s, i elseif s.key == "bosswarn" then wAt = i end
             end
-            ok(def and def.group == "BOSS" and def.name == "Boss debuffs" and def.off and RD.SW_OFF.bossdebuff and dAt == (wAt or 0) + 1,
-               "a 'Boss debuffs' switch right after 'Boss warnings', off to start", dAt, wAt)
-            d.sw.bossdebuff, d.bdRoad, sp.bd = nil, nil, nil
-            -- THE COLD START: the deck's own repaint (EN.Paint, every box at login) hands the box on - no command, no click
+            ok(def and def.group == "BOSS" and def.name == "Boss debuffs" and not def.off and not RD.SW_OFF.bossdebuff and dAt == (wAt or 0) + 1,
+               "a 'Boss debuffs' switch right after 'Boss warnings', on to start", dAt, wAt)
+            d.sw.bossdebuff = nil
+            ok(RD.Sw("bossdebuff") == true, "never touched: on")
+            RD.SetSw("bossdebuff", false)
+            local keepGeo = sp.sgGeo
+            sp.sgGeo = nil
+            d.bdRoad, sp.bd = nil, nil
+                        -- THE COLD START: the deck's own repaint (EN.Paint, every box at login) hands the box on - no command, no click
             local keepBP, seen = BD.Paint, nil
             BD.Paint = function(s2, r) seen = { s2, r } end
             local shown = EN.Paint(sp)
@@ -20758,15 +20894,12 @@ do
                "no list: every harmful aura a player did not cast (the Fojji packs' road)")
             local bar = sp.en.bar
             local rp = b and b.row.points[1]
-            ok(rp and rp[1] == "CENTER" and rp[2] == bar and rp[4] == 0 and rp[5] == 0, "in the middle of the health bar")
-            local bh = bar:GetHeight()
-            if bh <= 0 then bh = BD.PX_MAX + 4 end                    -- not laid out yet: the largest
-            local want = math.max(BD.PX_MIN, math.min(BD.PX_MAX, math.floor(bh - 4)))
-            ok(b and b.px == want and b.row:GetWidth() == want and s and s:GetWidth() == want, "the bar's height less 4", b and b.px, want, s and s:GetWidth())
-            ok(b.row:GetFrameLevel() == bar:GetFrameLevel() + 6, "over the dead mark (+5), under the cue words (+8 and up)",
-               b.row:GetFrameLevel(), bar:GetFrameLevel())
-            ok(s and s.durationCooldown and s.dcIcon and s.bdEdge and s.bdEdge.__color[1] == BD.EDGE[1],
-               "the game's own icon and countdown, a red edge")
+            local g = NS.SG.Geo(sp)
+            ok(rp and rp[1] == "LEFT" and rp[2] == bar and rp[4] == g.x and rp[5] == g.y, "at the health's left, the signs' own spot")
+            ok(b and b.px == g.px and b.row:GetWidth() == g.px and s and s:GetWidth() == g.px, "the signs' own size", b and b.px, g.px)
+            ok(s.sg.icon.__parent:GetFrameLevel() == NS.SG.Level(bar, 0) and NS.SG.Level(bar, 0) > bar:GetFrameLevel() + 5
+               and NS.SG.Level(bar, 1) > NS.SG.Level(bar, 0) + 1, "over the dead mark, under every sign that says what to do")
+            ok(s and s.durationCooldown and s.sg.edge.__color[1] == NS.SG.COL.boss[1] and not s.sg.word, "the game's own icon and countdown, a grey edge, no word")
             ok(s and s.countText, "the stacks, written by the game")
             ok(s and not s:IsMouseEnabled() and s.clicks == false, "nothing on it takes a click (the box still heals)")
             ok(s and s.opts.sortMethod ~= nil or AuraContainerSortMethod == nil, "sorted by the order applied (the newest shown)")
@@ -20818,13 +20951,23 @@ do
             _G.InCombatLockdown = function() return true end
             local keepH = bar.GetHeight
             bar.GetHeight = function() return 14 end
+            sp.sgGeo = nil                                      -- (EN.Size forgets it on every new size)
             BD.Paint(sp, true)
             ok(sp.bd == b and b.row.enabled, "a fight: the icon it has stays (nothing built in a fight)")
+            do
+                local kGrip = RD.grip
+                _G.InCombatLockdown = keepICL
+                RD.grip = { sizing = { width = true } }
+                BD.Paint(sp, true)
+                ok(sp.bd == b, "while the deck is dragged: the icon it has stays")
+                RD.grip = kGrip
+                _G.InCombatLockdown = function() return true end
+            end
             ok(BD.Reset() == false and sp.bd == b, "and a road change waits for the fight's end")
             _G.InCombatLockdown = keepICL
             BD.Paint(sp, true)
-            ok(sp.bd ~= b and sp.bd.px == BD.PX_MIN, "after it: built again at the new size, never smaller than " .. BD.PX_MIN, sp.bd and sp.bd.px)
-            bar.GetHeight = keepH
+            ok(sp.bd ~= b and sp.bd.px == NS.SG.Geo(sp).px and sp.bd.px < b.px, "after it: built again at the new size", sp.bd and sp.bd.px)
+            bar.GetHeight, sp.sgGeo = keepH, nil
             BD.Paint(sp, true)
             b = sp.bd
             -- a box with nobody in it: the icon stops; someone back: the same one
@@ -21877,8 +22020,9 @@ do
         e = tank.deckPlate.edges[1].__vertex
         ok(e and e[2] == RD.COL.amber[2], "58%: amber")
         ok(tank.en.inc:GetValue() == 22, "the tank's heal on its way")
-        local w = ST.words and ST.words[oswin]
-        ok(w and w:IsShown() and w.text:GetText() == "CURE", "CURE across the box with the poison (DebuffCues' own word)")
+        local w = ST.words and ST.words[oswin]                    -- (the sign itself)
+        ok(w and w:IsShown() and w.sg.edge.__color[3] == NS.SG.COL.cure[3] and not w.word and w.points[1][1] == "LEFT",
+           "the poison's picture at the health's left, blue edge, no word (Signs.lua's own dress)")
         ok(not (ST.words and ST.words[vexa] and ST.words[vexa]:IsShown()), "and on nobody else")
         ok((tank.en.headH or 0) > 0 and not tank.en.hm:IsShown() and tank.foot:GetValue() == 40 and tank.foot.__color[1] == EN.HRAGE_COL[1],
            "the resource bar: the warrior's rage in red, the name strip clear", tank.en.headH)
@@ -21888,7 +22032,7 @@ do
     ok(RD.Sw("headmana") == true and RD.Sw("names") == true, "the switches the picture wants read on (read, never written)")
     ids["deck-party"].Clear()
     sameScene("deck-party")
-    ok(not (oswin and ST.words[oswin]:IsShown()), "deck-party: the CURE word hidden again")
+    ok(not (oswin and ST.words[oswin]:IsShown()), "deck-party: the poison sign hidden again")
     ok(not box("party3") or RD.BoxName("party3") ~= "VEXA", "deck-party: the real names again")
 
     -- THE BOSS WARNING

@@ -180,25 +180,15 @@ function ST.HeadMana(sp, p)
     return true
 end
 
---- A deck box's word across the bar (DebuffCues' own DC.Word - the plate and the word the client shows on a real debuff).
+--- A debuff sign on a deck box (Signs.lua's own dress, a made-up picture and seconds).
 function ST.Word(sp, key)
-    local DC = NS.DC
-    if not (DC and DC.Word and sp and sp.deckPlate) then return nil end
-    local def
-    for _, w in ipairs(DC.WORDS or {}) do if w.key == key then def = w end end
-    if not def then return nil end
-    ST.words = ST.words or {}
-    local bar = DC.Bar(sp)
-    local bw = bar and bar.GetWidth and bar:GetWidth() or 0
-    local w = ST.words[sp]
-    if w and w.bw ~= bw then w:Hide() w = nil end
-    if not w then
-        w = DC.Word(sp.deckPlate, sp, def.word, def.col, def.rank)
-        w.bw = bw
+    local SG = NS.SG
+    if not (SG and sp and sp.deckPlate) then return nil end
+    local w = SG.Sample(sp, key)
+    if w then
+        ST.words = ST.words or {}
         ST.words[sp] = w
     end
-    w.text:SetText(def.word)
-    w:Show()
     return w
 end
 
