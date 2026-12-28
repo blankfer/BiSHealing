@@ -24312,9 +24312,10 @@ end)()
     local d = NS.DB()
     d.radar = d.radar or {}
     local keep = { cf = _G.CreateFrame, class = UnitClass, aura = _G.C_UnitAuras, timer = _G.C_Timer, item = _G.GetInventoryItemID, tex = _G.GetInventoryItemTexture,
-                   ri = d.radar.rollin, sw = d.radar.sw, self = d.selfBuffs, book = {}, under = RI.Under, fi = NS.FI and NS.FI.on, mounted = _G.IsMounted }
+                   tabs = _G.GetNumSpellTabs, ri = d.radar.rollin, sw = d.radar.sw, self = d.selfBuffs, book = {}, under = RI.Under, fi = NS.FI and NS.FI.on, mounted = _G.IsMounted }
     for k, v in pairs(BOOK) do keep.book[k] = v end
     if NS.FI then NS.FI.on = nil end
+    _G.GetNumSpellTabs = nil                                -- (an older section's old-style book stands behind an empty one)
     d.radar.sw, d.radar.rollin, d.selfBuffs = {}, nil, nil
     local boxes, late = {}, {}
     _G.CreateFrame = function(kind, name, parent, template)
@@ -24634,6 +24635,7 @@ end)()
     for k in pairs(BOOK) do BOOK[k] = nil end
     for k, v in pairs(keep.book) do BOOK[k] = v end
     _G.UnitClass, _G.C_UnitAuras, _G.C_Timer, _G.GetInventoryItemID, _G.GetInventoryItemTexture, _G.IsMounted = keep.class, keep.aura, keep.timer, keep.item, keep.tex, keep.mounted
+    _G.GetNumSpellTabs = keep.tabs
     d.radar.rollin, d.radar.sw, d.selfBuffs, RI.Under, RI.armed, RI.failed = keep.ri, keep.sw, keep.self, keep.under, nil, nil
     if NS.FI then NS.FI.on = keep.fi end
     NS.FM.BookChanged()
