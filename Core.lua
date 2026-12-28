@@ -2568,8 +2568,8 @@ SlashCmdList.BISHEALING = function(input)
         NS.DO.buffs(msg:match("^buffs%s+(%a+)"), msg:match("^buffs%s+%a+%s+(%a+)$"))
     elseif msg == "pump" or msg == "pump reset" then
         if NS.PU then NS.PU.Say(msg:match("reset")) end
-    elseif msg == "rollin" or msg:match("^rollin%s+%a+$") then
-        if NS.DO.rollin then NS.DO.rollin(msg:match("^rollin%s+(%a+)$")) end
+    elseif msg == "rollin" or msg:match("^rollin%s+%a+$") or msg:match("^rollin%s+over%s") then
+        if NS.DO.rollin then NS.DO.rollin(msg:match("^rollin%s+(.+)$")) end
     elseif msg == "beats" then
         if NS.BE then NS.BE.Say() end
     elseif msg == "hits" then

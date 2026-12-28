@@ -21,7 +21,9 @@
 
   WHEN IT ROLLS. The game moves the row, so nothing tells us the moment. "keep" = a wheel that turns every RI.TURN seconds,
   played by the client. "once" = it rolls when a buff of yours ran out (the game's own combat text says that much, plainly),
-  at the pull and after your cast. No OnUpdate, nothing asked in a fight. UNTESTED LIVE. ]]
+  at the pull and after your cast. No OnUpdate, nothing asked in a fight.
+
+  SEEN LIVE 28 Dec 2026: a weapon's buff put on = its row left the screen and the pile closed the gap. ]]
 local ADDON, NS = ...
 NS = NS or {}
 local RD, FS, RU = NS.RD, NS.FS, NS.RU
@@ -32,9 +34,11 @@ NS.RI = RI
 RI.MOST = 4                                 -- buffs in the plan
 RI.AWAY = 8000                              -- one screen, and more than any screen
 RI.TURN = 2                                 -- seconds between two turns of a wheel that keeps rolling
-RI.ROLL, RI.STEP, RI.THIN = 0.19, 0.045, 0.001      -- a face's roll, the next letter's delay, "rolled away"
+RI.ROLL, RI.STEP, RI.JUMP = 0.19, 0.045, 0.01       -- a face's roll, the next letter's delay, back up where nobody sees it
+RI.SLIDE = 0.42                             -- how far it slides, of the band's height
+RI.FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"       -- (the shield alarm's own: Arn, "look how cleaner the old one looks")
 RI.TEMPLATE = "DisableUntrustedLayoutScriptsTemplate"
-RI.LOOKS = { { "tile", "Letters", 64 }, { "words", "Words", 84 }, { "pic", "Picture", 84 } }      -- (screen pixels high, on a 1440 screen)
+RI.LOOKS = { { "tile", "Letters", 46 }, { "words", "Words", 72 }, { "pic", "Picture", 72 } }      -- (screen pixels high, on a 1440 screen)
 RI.RED, RI.AMBER = { 0.91, 0.15, 0.12 }, { 1.00, 0.69, 0.24 }       -- the first of the plan, the ones after it -- art
 RI.DARK, RI.WHITE = { 0.07, 0.09, 0.11 }, { 1, 1, 1 }       -- art
 RI.NOW = "CAST IT NOW"
@@ -159,6 +163,7 @@ end
 --- Your picks, the most important first: { entry, ... }, only what you can cast.
 function RI.Plan()
     local by, out, list = {}, {}, RI.DB().list
+    if RI.over and RI.over.list then list = {} for i, e in ipairs(RI.All()) do list[i] = e.key end end
     for _, e in ipairs(RI.All()) do by[e.key] = e end
     for _, k in ipairs(type(list) == "table" and list or RI.Start()) do if by[k] and #out < RI.MOST then out[#out + 1] = by[k] end end
     return out
@@ -172,6 +177,7 @@ function RI.InPlan(key) for i, k in ipairs(keys()) do if k == key then return i 
 --- In or out. nil + why when the plan is full.
 function RI.Pick(key, on)
     if fight() then return nil, "after the fight" end
+    RI.over = nil
     local list, i = keys(), RI.InPlan(key)
     if on and not i then
         if #RI.Plan() >= RI.MOST then return nil, RI.MOST .. " is the most: take one out first" end
@@ -203,7 +209,7 @@ RI.OPTS = {
     { "many", "More than one gone", { { "first", "One by one", "The first of your list. Cast it and the next one rolls in." }, { "all", "All of them", "On top of each other, the first one lowest and red." } } },
 }
 function RI.Get(key)
-    local v = RI.DB()[key]
+    local v = RI.over and RI.over[key] or RI.DB()[key]
     for _, o in ipairs(RI.OPTS) do
         if o[1] == key then
             for _, c in ipairs(o[3]) do if c[1] == v then return v end end
@@ -214,9 +220,20 @@ function RI.Get(key)
 end
 function RI.Set(key, v)
     if fight() then return nil, "after the fight" end
+    RI.over = nil
     RI.DB()[key] = v
     RI.Build()
     return true
+end
+
+--- FOR THE PROBE (Arn, 28 Dec 2026: "i dont want to turn on every setting by hand"): looks lie over the saved ones until the empty word or a /reload; NOTHING is saved. "look=words again=keep list=all".
+function RI.Over(text)
+    if fight() then return nil end
+    RI.over = nil
+    for k, v in (text or ""):gmatch("(%a+)=(%a+)") do RI.over = RI.over or {} RI.over[k] = v end
+    RI.TryStop()
+    RI.Build() RI.Listen()
+    return RI.over
 end
 
 --- One screen pixel in this frame's units is 1: the scale for a frame on UIParent. And how much bigger than on a 1440 screen.
@@ -239,39 +256,40 @@ local function make(parent, level)
     if level then f:SetFrameLevel(level) end
     return f
 end
---- One side of a wheel: a letter or words on solid ground, or a picture.
+--- One side of a wheel: a letter, words, or a picture. No ground of its own: the band behind it is ONE piece.
 local function face(parent, d, level)
     local f = make(parent, level)
     if not f then return nil end
     f:SetAllPoints(parent)
-    f.ground = f:CreateTexture(nil, "BACKGROUND")
-    f.ground:SetAllPoints(f)
-    if d.icon then f.ground:SetTexture(d.icon) if f.ground.SetTexCoord then f.ground:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
-    else f.ground:SetColorTexture(d.ground[1], d.ground[2], d.ground[3], 1) end
+    if d.icon then
+        f.icon = f:CreateTexture(nil, "ARTWORK")
+        f.icon:SetAllPoints(f)
+        f.icon:SetTexture(d.icon)
+        if f.icon.SetTexCoord then f.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+    end
     if d.text then
         f.text = f:CreateFontString(nil, "OVERLAY")
-        f.text:SetFont(RU and RU.FONT or "Fonts\\ARIALN.TTF", d.size, "")
-        f.text:SetPoint("CENTER", f, "CENTER", 0, 0)
+        f.text:SetFont(RI.FONT, d.size, d.ink == RI.DARK and "" or "OUTLINE")      -- (a black line round dark letters is a smudge)
+        f.text:SetPoint(d.at or "CENTER", f, d.at or "CENTER", 0, 0)
         f.text:SetTextColor(d.ink[1], d.ink[2], d.ink[3], 1)
         f.text:SetText(d.text)
     end
     return f
 end
---- A face's turns, played by the client: { { from, to, seconds, side }, ... }.
+-- A FACE'S TURNS, PLAYED BY THE CLIENT: { { wait, seconds, alpha from, alpha to (nil = as it is), slide up, rest after }, ... }, one after the other. MEASURED LIVE 28 Dec 2026: Scale steps MULTIPLY (a side
+-- once shrunk never grew back, both words lay over each other) and do not shrink letters at all. So: Alpha (each step says its own value) and Translation (they add up). Never a Scale here.
 local function turns(f, list, loop)
     local ok, g = pcall(f.CreateAnimationGroup, f)
     if not ok or not g then return nil end
-    local n = 0
-    for _, t in ipairs(list) do
-        if t[3] > 0 then
-            n = n + 1
-            local a = g:CreateAnimation("Scale")
+    for n, t in ipairs(list) do
+        local function step(kind)
+            local a = g:CreateAnimation(kind)
             a:SetOrder(n)
-            a:SetScaleFrom(1, t[1]) a:SetScaleTo(1, t[2])
-            a:SetDuration(t[3])
-            if a.SetOrigin then a:SetOrigin(t[4] or "TOP", 0, 0) end
-            if t[1] ~= t[2] and a.SetSmoothing then a:SetSmoothing("OUT") end
+            a:SetStartDelay(t[1]) a:SetDuration(t[2]) a:SetEndDelay(t[6] or 0)
+            return a
         end
+        if t[3] then local a = step("Alpha") a:SetFromAlpha(t[3]) a:SetToAlpha(t[4]) end
+        if t[5] ~= 0 then local a = step("Translation") a:SetOffset(0, t[5]) if t[2] > RI.JUMP and a.SetSmoothing then a:SetSmoothing("OUT") end end
     end
     if loop then g:SetLooping("REPEAT") end
     return g
@@ -282,56 +300,81 @@ function RI.Wheel(parent, w, h, a, b, late, keep)
     if not d then return nil end
     d:SetSize(w, h)
     local base = d:GetFrameLevel()
-    local S, T, R = RI.THIN, RI.TURN, RI.ROLL
+    local T, R, J, up = RI.TURN, RI.ROLL, RI.JUMP, math.floor(h * RI.SLIDE + 0.5)
     d.groups = {}
     local back = keep and face(d, b or a, base + 1)
     d.a = face(d, a, base + 2)
     if not d.a then return nil end
     d.b = back or nil
-    if keep then                                             -- in over the other side, stand, out, away: the other side does the rest
-        d.groups[1] = turns(d.a, { { S, S, late }, { S, 1, R, "TOP" }, { 1, 1, T - R }, { 1, S, R, "BOTTOM" }, { S, S, T - R - late } }, true)
-        d.groups[2] = turns(d.b, { { 1, 1, late }, { 1, S, R, "BOTTOM" }, { S, S, T - R }, { S, 1, R, "TOP" }, { 1, 1, T - R - late } }, true)
-    else d.groups[1] = turns(d.a, { { S, S, late }, { S, 1, R, "TOP" } }) end
+    if keep then                                             -- in, stand, out at the bottom; the other side the other way round. Both take two turns, to the hundredth
+        d.a:SetAlpha(0)
+        d.groups[1] = turns(d.a, { { 0, J, nil, nil, up }, { late, R, 0, 1, -up }, { T - R, R, 1, 0, -up, T - R - late - J } }, true)
+        d.groups[2] = turns(d.b, { { late + J, R, 1, 0, -up }, { 0, J, nil, nil, 2 * up }, { T - R - J, R, 0, 1, -up, T - R - late - J } }, true)
+    else d.groups[1] = turns(d.a, { { 0, J, 1, 0, up }, { late, R, 0, 1, -up } }) end      -- (never played = it stands there)
     return d
 end
---- One buff's row: `o` = { look, keep, w, h, k, first }. Everything in it hangs in the middle of the row.
+--- How wide these letters stand, in the row's own pixels. Asked on a line of its own that nobody sees: nothing below a container may be measured.
+function RI.Wide(text, size)
+    local r = RI.ruler
+    if not r then
+        r = CreateFrame("Frame", nil, UIParent)
+        r:SetAlpha(0)
+        r.text = r:CreateFontString(nil, "OVERLAY")
+        r.text:SetPoint("CENTER", r, "CENTER", 0, 0)
+        RI.ruler = r
+    end
+    r:SetScale((RI.Pixels()))
+    r.text:SetFont(RI.FONT, size, "OUTLINE")
+    r.text:SetText(text)
+    local w = NS.Plain(ask(r.text.GetStringWidth, r.text))
+    return type(w) == "number" and w > 0 and w or #text * size * 0.66
+end
+--- The biggest letters up to `size` with which this fits into `room`.
+local function fit(text, size, room)
+    local w = RI.Wide(text, size)
+    while w > room and size > 12 do size = math.max(12, math.min(size - 1, math.floor(size * room / w))) w = RI.Wide(text, size) end
+    return size, w
+end
+--- One buff's row: `o` = { look, keep, w, h, k, first }. ONE solid band, as the shield alarm's, and the letters stand on it as they are written.
 function RI.Row(parent, e, o)
     local row = make(parent)
     if not row then return nil end
     row:SetSize(o.w, o.h)
     row.wheels, row.word = {}, RI.Word(e):upper()
-    local letters = {}
-    for c in row.word:gmatch("[%z\1-\127\194-\244][\128-\191]*") do letters[#letters + 1] = c end
-    local ground, ink = o.first and RI.RED or RI.AMBER, o.first and RI.WHITE or RI.DARK
+    local ink, ground = o.first and RI.WHITE or RI.DARK, o.first and RI.RED or RI.AMBER
+    local tall = o.h - 3
     local function add(x, w, a, b, late)
-        local d = RI.Wheel(row, w, o.h - 4, a, b, late, o.keep)
+        local d = RI.Wheel(row, w, tall, a, b, late, o.keep)
         if not d then return false end
         d:SetPoint("LEFT", row, "LEFT", x, 0)
         row.wheels[#row.wheels + 1] = d
         return true
     end
+    row.band = row:CreateTexture(nil, "BACKGROUND")
+    row.band:SetColorTexture(ground[1], ground[2], ground[3], 1)
+    local function band(x, w) row.band:SetPoint("LEFT", row, "LEFT", x, 0) row.band:SetSize(w, tall) end
     if o.look == "tile" then
-        local n, gap = #letters, 3
-        local step = math.min(math.floor(o.h * 0.75), math.floor((math.max(o.w, 200) + gap) / n))
-        local x = math.floor((o.w - (n * step - gap)) / 2)
-        for i = 1, n do
-            local c = letters[i]
-            local d = { ground = ground, ink = ink, text = c, size = math.floor(math.min(o.h * 0.68, (step - gap) * 1.25)) }
-            if c ~= " " and not add(x + (i - 1) * step, step - gap, d, nil, #row.wheels * RI.STEP) then return nil end
+        local size, w = fit(row.word, math.floor(o.h * 0.68), o.w - 24)
+        band(0, o.w)
+        local x0, before = math.floor((o.w - w) / 2 + 0.5), ""
+        for c in row.word:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+            local from = before == "" and 0 or RI.Wide(before .. c, size) - RI.Wide(c, size)       -- (where the game itself would write it)
+            before = before .. c
+            if c ~= " " and not add(math.floor(x0 + from + 0.5), math.ceil(RI.Wide(c, size)), { ink = ink, text = c, size = size, at = "LEFT" }, nil, #row.wheels * RI.STEP) then return nil end
         end
         return row
     end
-    local size = math.floor(o.h * (o.look == "words" and 0.66 or 0.42))
-    local pic = o.look == "pic" and o.h - 4 or 0
-    local wide = math.floor(math.max(#letters, #RI.NOW) * size * 0.56 + size)
+    local pic = o.look == "pic" and tall or 0
+    local size, w = fit(row.word, math.floor(o.h * 0.66), o.w - pic - 60)
+    local wide = math.floor(math.max(w, RI.Wide(RI.NOW, size)) + size + 0.5)
     local x = math.floor((o.w - wide - pic) / 2)
+    band(x + pic, wide)
     if pic > 0 then
         local name = RI.Spell(e)
         local icon = ask(C_Spell and C_Spell.GetSpellTexture, name) or (e.hand and ask(GetInventoryItemTexture, "player", 16 + e.hand)) or 136048
         if not add(x, pic, { icon = icon }, nil, 0) then return nil end
     end
-    local a = { ground = ground, ink = ink, text = row.word, size = size }
-    if not add(x + pic, wide, a, { ground = RI.DARK, ink = RI.WHITE, text = RI.NOW, size = size }, pic > 0 and RI.STEP or 0) then return nil end
+    if not add(x + pic, wide, { ink = ink, text = row.word, size = size }, { ink = ink, text = RI.NOW, size = size }, pic > 0 and RI.STEP or 0) then return nil end
     return row
 end
 function RI.Play(row, on)
@@ -405,7 +448,7 @@ function RI.Room()
     return (h.many == "all" and #h.rows or 1) * h.h * h:GetScale() + 4
 end
 function RI.Want()
-    if not RD.Sw("rollin") then return false end
+    if not RD.Sw("rollin") and not RI.over then return false end
     if NS.FI and NS.FI.on then return false end               -- (the deck is introducing itself)
     return NS.FA and NS.FA.Available and NS.FA.Available() and true or false
 end
@@ -716,8 +759,9 @@ function RI.Report()
     for i, e in ipairs(RI.Plan()) do out[i] = i .. ". " .. RI.Word(e) end
     return "missing buffs roll in: " .. (#out > 0 and table.concat(out, "  ") or "nothing ticked")
 end
---- /bish rollin [on | off | try]: no word opens its page.
+--- /bish rollin [on | off | try]: no word opens its page. (over ...: the probe's)
 function NS.DO.rollin(word)
+    if word and word:find("^over") then return RI.Over(word:sub(5)) end
     if word == "on" or word == "off" then
         RD.SetSw("rollin", word == "on")
         RI.Build() RI.Listen() RI.Paint()

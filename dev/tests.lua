@@ -292,6 +292,9 @@ local function newFrame(kind, name, parent)
             function a:SetScaleTo(x, y) self.scaleTo = { x, y } end
             function a:SetOrigin(p, x, y) self.origin = p end
             function a:SetOrder(n) self.order = n end
+            function a:SetOffset(x, y) self.offset = { x, y } end
+            function a:SetStartDelay(v) self.startDelay = v end
+            function a:SetEndDelay(v) self.endDelay = v end
             self.anims[#self.anims + 1] = a
             return a
         end
@@ -20376,6 +20379,24 @@ do
                 r.sw.kicks = false RD.Arm()
                 ok(box("party1").foot.pct.points[1][4] < RU.sizes.foot * RU.sizes.u, "no kick button: at the left end again")
                 r.sw.kicks = MINE.kicks RD.Arm()
+                do      -- 28 Dec 2026, Arn, a picture: "names different size? why" (the third box said CHAINHEAL), and one number stood further in than the others
+                    local kept, bad, pairs2, at = {}, nil, 0, nil
+                    local gn = _G.GetUnitName
+                    _G.GetUnitName = function() return "Chainheal" end
+                    RD.PaintDeckNames()
+                    for _, s in ipairs(RD.spokes) do if s.ru and s.unit and s.foot and s.foot.pct.points then
+                        kept[s] = s.deckTag.text:GetText()
+                        if s.pair then pairs2 = pairs2 + 1 end
+                        at = at or s.foot.pct.points[1][4]
+                        if s.foot.pct.points[1][4] ~= at then bad = s.unit .. " number at " .. s.foot.pct.points[1][4] .. ", not " .. at end
+                    end end
+                    ok(not bad and pairs2 == 2, "the number stands at the same place in every box", bad or pairs2)
+                    RD.PairTick()
+                    for s, was in pairs(kept) do if s.deckTag.text:GetText() ~= was or was == "CHAINHEAL" then bad = s.unit .. ": " .. tostring(s.deckTag.text:GetText()) end end
+                    ok(not bad, "the half second tick writes a name as the layout did, never in capitals", bad)
+                    _G.GetUnitName = gn
+                    RD.PaintDeckNames()
+                end
                 -- alone: no empty cells on your mana
                 local lie, units = r.sw.jmp, RD.Roster
                 r.sw.jmp, r.sw.mana = true, true
@@ -24484,10 +24505,11 @@ end)()
             if f.__mouse then bad = "mouse" end
             for _, s in ipairs({ "OnShow", "OnHide", "OnSizeChanged", "OnUpdate" }) do if f.GetScript and f:GetScript(s) then bad = s end end
         end
+        local function moves(f) for _, g in ipairs(f.__animGroups or {}) do for _, a in ipairs(g.anims) do if a.kind ~= "Alpha" and a.kind ~= "Translation" then bad = a.kind end end end end
         walk(RI.host)
         for _, row in ipairs(RI.host.rows) do
             walk(row)
-            for _, w in ipairs(row.wheels) do walk(w) walk(w.a) if w.b then walk(w.b) end end
+            for _, w in ipairs(row.wheels) do walk(w) walk(w.a) moves(w.a) if w.b then walk(w.b) moves(w.b) end end
         end
         ok(not bad, "frames the game moves: its template, no scripts, no mouse", bad)
     end
@@ -24499,24 +24521,85 @@ end)()
     local row = h.rows[1]
     ok(#row.wheels == 11 and row.word == "WATER SHIELD", "a wheel for every letter, none for the gap", #row.wheels)
     local x0, x1 = row.wheels[1].points[1][4], row.wheels[11].points[1][4] + row.wheels[11].__w
-    ok(math.abs(x0 - (row.__w - x1)) <= 1 and x0 >= 0, "in the middle of its row", x0 .. " " .. (row.__w - x1))
-    local g = row.wheels[3].groups
-    ok(#g == 1 and g[1].anims[1].duration == 2 * RI.STEP and g[1].anims[2].duration == RI.ROLL and not g[1].looping, "one letter after the other, once")
+    ok(math.abs(x0 - (row.__w - x1)) <= 2 and x0 >= 0, "in the middle of its row", x0 .. " " .. (row.__w - x1))
+    -- ONE BAND, AND A WORD AS IT IS WRITTEN (28 Dec 2026, Arn: "look how cleaner the old one looks, the new lettters look so bad": a box a letter, a narrow font)
+    ok(row.band.__w == row.__w and row.band.__h >= row.__h - 4, "one solid band, the whole row", row.band.__w)
+    do
+        local bad
+        for i, w in ipairs(row.wheels) do
+            if w.a.ground or w.a.text.__fontFile ~= NS.SA.FONT or w.a.text.__flags ~= "OUTLINE" then bad = "letter " .. i end
+            local nx = row.wheels[i + 1]
+            if nx and i ~= 5 and math.abs(nx.points[1][4] - w.points[1][4] - w.__w) > 1.01 then bad = "gap after " .. i end
+        end
+        ok(not bad, "the old band's font, letter beside letter, no box of its own", bad)
+        be("PRIEST", "Power Word: Fortitude") be("PRIEST", "Power Word: Fortitude", "Shadowform")
+        _G.__RULER = function(fs) return #(fs.__text or "") * (fs.__size or 10) * 0.66 end
+        local long = RI.Row(RI.host, { key = "x", word = "Blessing of Sanctuary" }, { look = "tile", w = 320, h = 46, k = 1, first = true })
+        _G.__RULER = nil
+        local last = long.wheels[#long.wheels]
+        ok(long.wheels[1].points[1][4] >= 0 and last.points[1][4] + last.__w <= 320 and last.a.text.__size < 31, "a long name: smaller letters, inside the band", last.points[1][4] + last.__w)
+        be("SHAMAN", "Water Shield", "Lightning Shield") RI.Build()
+        h = RI.host row = h.rows[1]
+    end
+    -- WHAT THE CLIENT REALLY DRAWS at a moment (measured live): alpha = the last step that said one, slides add up; before a step has begun it says nothing
+    local function at(f, t)
+        local g = f.__animGroups[1]
+        local steps, all = {}, 0
+        for _, a in ipairs(g.anims) do
+            local s = steps[a.order] or { len = 0 }
+            steps[a.order] = s
+            s[#s + 1], s.len = a, math.max(s.len, a.startDelay + a.duration + a.endDelay)
+        end
+        for _, s in ipairs(steps) do all = all + s.len end
+        if g.looping then t = t % all end
+        local alpha, y = f.__alpha or 1, 0
+        if t >= all and not g.looping then return alpha, 0, all end      -- (over: as it was built)
+        for _, s in ipairs(steps) do
+            for _, a in ipairs(s) do
+                local p = math.max(0, math.min(1, (t - a.startDelay) / a.duration))
+                if t >= a.startDelay then if a.kind == "Alpha" then alpha = a.from + (a.to - a.from) * p else y = y + a.offset[2] * p end end
+            end
+            t = t - s.len
+            if t < 0 then break end
+        end
+        return alpha, y, all
+    end
+    do
+        local g = row.wheels[3]
+        ok(#g.groups == 1 and not g.groups[1].looping, "once: one side, no loop")
+        local a0, y0 = at(g.a, 0.05)
+        local a1 = at(g.a, RI.JUMP + 2 * RI.STEP + RI.ROLL / 2)
+        local a2, y2, all = at(g.a, RI.JUMP + 2 * RI.STEP + RI.ROLL - 1e-6)
+        ok(a0 == 0 and y0 > 0 and a1 > 0.4 and a1 < 0.6 and a2 > 0.99 and math.abs(y2) < 0.01, "it waits its turn unseen, above; drops in; and stands at its place", a0 .. " " .. a1 .. " " .. a2 .. " " .. y2)
+        ok(math.abs(all - (RI.JUMP + 2 * RI.STEP + RI.ROLL)) < 1e-6 and (at(g.a, 99)) == 1, "one letter after the other, and it stays")
+        ok(at(row.wheels[1].a, RI.JUMP + RI.ROLL) == 1 and at(row.wheels[2].a, RI.JUMP + RI.ROLL) < 1, "the first is there before the second")
+    end
     RI.Set("again", "keep")
     row = RI.host.rows[1]
     do
-        local same = true
-        for _, w in ipairs(row.wheels) do for _, gr in ipairs(w.groups) do
-            local t = 0
-            for _, a in ipairs(gr.anims) do t = t + a.duration end
-            if math.abs(t - 2 * RI.TURN) > 1e-6 or gr.looping ~= "REPEAT" then same = t end
-        end end
+        local same, bad, stood = true, nil, 0
+        for i, w in ipairs(row.wheels) do
+            for _, f in ipairs({ w.a, w.b }) do
+                local _, _, all = at(f, 0)
+                if math.abs(all - 2 * RI.TURN) > 1e-6 or f.__animGroups[1].looping ~= "REPEAT" then same = all end
+            end
+            -- at every moment of three rounds: one side stands at its place alone, or the two change over
+            for ms = 0, 12000, 20 do
+                local t = ms / 1000 + 0.0051
+                local a, ya = at(w.a, t)
+                local b, yb = at(w.b, t)
+                if a > 0.999 and b < 0.001 and math.abs(ya) < 0.01 or b > 0.999 and a < 0.001 and math.abs(yb) < 0.01 then stood = stood + 1
+                elseif a + b < 0.9 or a + b > 1.1 then bad = i .. " at " .. t .. ": " .. a .. " and " .. b end
+            end
+        end
         ok(same == true and #row.wheels[1].groups == 2, "keep rolling: every wheel turns in the same time, so they never drift", same)
+        ok(not bad and stood > 0.85 * 601 * #row.wheels, "never both, never none: one side stands, then they change over", (bad or "") .. " stood " .. stood)
     end
     RI.Set("look", "words")
     row = RI.host.rows[1]
     ok(#row.wheels == 1 and row.wheels[1].a.text.__text == "WATER SHIELD" and row.wheels[1].b.text.__text == RI.NOW, "words: the name, and what to do on its other side")
     RI.Set("look", "pic")
+    do local r = RI.host.rows[1] ok(r.band.points[#r.band.points][4] == r.wheels[2].points[1][4] and r.band.__w == r.wheels[2].__w, "the band stands under the name, beside the picture") end
     ok(#RI.host.rows[1].wheels == 2 and not RI.host.rows[1].wheels[1].a.text, "picture: the picture and the name")
     RI.Set("look", "nonsense")
     ok(RI.Get("look") == "tile", "a word it does not know reads as the first look")
@@ -24587,6 +24670,22 @@ end)()
     fire(RI.ev, "PLAYER_REGEN_ENABLED")
     late = {}
 
+    -- THE PROBE'S OWN LOOK AT EVERY SETTING: nothing of yours changes ("i dont want to turn on every setting by hand")
+    do
+        local function kept() local o = {} for _, k in ipairs({ "look", "again", "when", "many" }) do o[#o + 1] = tostring(d.radar.rollin[k]) end return table.concat(o, " ") .. " " .. table.concat(d.radar.rollin.list or {}, ",") end
+        local was = kept()
+        RI.Pick("lightning", false)
+        local list = kept()
+        SlashCmdList.BISHEALING("rollin over look=pic again=keep many=all when=always list=all")
+        ok(RI.Get("look") == "pic" and RI.Get("again") == "keep" and #RI.Plan() == #RI.All() and #RI.host.rows == #RI.All() and RI.host.__alpha == 1, "over: every setting tried, every buff of the class", #RI.host.rows)
+        ok(kept() == list, "and none of it saved", kept())
+        d.radar.sw.rollin = false RI.Build() ok(RI.host.live, "with the switch off too") d.radar.sw.rollin = true
+        SlashCmdList.BISHEALING("rollin over look=words") ok(RI.Get("look") == "words" and #RI.Plan() == 1, "the next one starts from yours")
+        STATE.inCombat = true SlashCmdList.BISHEALING("rollin over look=pic") ok(RI.Get("look") == "words", "never in a fight") STATE.inCombat = false
+        SlashCmdList.BISHEALING("rollin over none") ok(RI.over == nil and RI.Get("look") == "tile" and kept() == list, "and back")
+        SlashCmdList.BISHEALING("rollin over look=words") RI.Set("look", "tile") ok(RI.over == nil, "your own press ends it")
+        RI.Pick("lightning", true) ok(kept() == was, "as it was", kept())
+    end
     -- the page
     NS.CU.Open("buffs")
     local p = RI.page

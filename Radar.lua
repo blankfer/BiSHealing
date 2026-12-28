@@ -3375,7 +3375,7 @@ function RD.PairTick()
             RD.PaintHeal(sp)
             if NS.FA then NS.FA.Again(sp) end
             if NS.EN and NS.EN.HeadMana and sp.en then NS.EN.HeadMana(sp) end
-            if sp.deckTag then sp.deckTag.text:SetText(RD.DeckName(sp)) end
+            if sp.deckTag and not (sp.ru and NS.RU.Name(sp)) then sp.deckTag.text:SetText(RD.DeckName(sp)) end
             n = n + 1
         end
     end

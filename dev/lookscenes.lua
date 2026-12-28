@@ -369,8 +369,8 @@ local function gone(look, many, part)
         row:SetShown(many == "all" or i == 1)
         if part then for j, w in ipairs(row.wheels) do
             local p = math.max(0, math.min(1, part - j * 0.25))
-            local tall = row.__h - 4
-            w.a:ClearAllPoints() w.a:SetPoint("TOPLEFT", w, "TOPLEFT", 0, 0) w.a:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", 0, tall * (1 - p))
+            local up = row.__h * RI.SLIDE * (1 - p)
+            w.a:SetAlpha(p) w.a:ClearAllPoints() w.a:SetPoint("TOPLEFT", w, "TOPLEFT", 0, up) w.a:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", 0, up)
         end end
     end
 end
