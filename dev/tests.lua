@@ -24312,10 +24312,9 @@ end)()
     local d = NS.DB()
     d.radar = d.radar or {}
     local keep = { cf = _G.CreateFrame, class = UnitClass, aura = _G.C_UnitAuras, timer = _G.C_Timer, item = _G.GetInventoryItemID, tex = _G.GetInventoryItemTexture,
-                   tabs = _G.GetNumSpellTabs, ri = d.radar.rollin, sw = d.radar.sw, self = d.selfBuffs, book = {}, under = RI.Under, fi = NS.FI and NS.FI.on, mounted = _G.IsMounted }
-    for k, v in pairs(BOOK) do keep.book[k] = v end
+                   ri = d.radar.rollin, sw = d.radar.sw, self = d.selfBuffs, book = {}, under = RI.Under, fi = NS.FI and NS.FI.on, mounted = _G.IsMounted }
+    for k = 1, 500 do keep.book[k] = BOOK[k] end             -- (a proxy: pairs() finds nothing in it)
     if NS.FI then NS.FI.on = nil end
-    _G.GetNumSpellTabs = nil                                -- (an older section's old-style book stands behind an empty one)
     d.radar.sw, d.radar.rollin, d.selfBuffs = {}, nil, nil
     local boxes, late = {}, {}
     _G.CreateFrame = function(kind, name, parent, template)
@@ -24334,7 +24333,7 @@ end)()
     local function run() local l = late late = {} for _, fn in ipairs(l) do fn() end end
     local function be(class, ...)
         _G.UnitClass = function() return class, class end
-        for k in pairs(BOOK) do BOOK[k] = nil end
+        for k = 1, 500 do if BOOK[k] then BOOK[k] = nil end end
         for i, n in ipairs({ ... }) do BOOK[i] = { name = n, rank = "Rank 1", id = 90000 + i } end
         NS.FM.BookChanged()
         d.radar.rollin = nil
@@ -24632,10 +24631,8 @@ end)()
     RI.Build() RI.Listen()
     ok(not RI.host.live, "off again")
     -- as it was
-    for k in pairs(BOOK) do BOOK[k] = nil end
-    for k, v in pairs(keep.book) do BOOK[k] = v end
+    for k = 1, 500 do if BOOK[k] or keep.book[k] then BOOK[k] = keep.book[k] end end
     _G.UnitClass, _G.C_UnitAuras, _G.C_Timer, _G.GetInventoryItemID, _G.GetInventoryItemTexture, _G.IsMounted = keep.class, keep.aura, keep.timer, keep.item, keep.tex, keep.mounted
-    _G.GetNumSpellTabs = keep.tabs
     d.radar.rollin, d.radar.sw, d.selfBuffs, RI.Under, RI.armed, RI.failed = keep.ri, keep.sw, keep.self, keep.under, nil, nil
     if NS.FI then NS.FI.on = keep.fi end
     NS.FM.BookChanged()
