@@ -1358,6 +1358,11 @@ RD.TEXT_FLOOR = 0.8
 function RD.TextBoost()
     return math.max(1, RD.TEXT_FLOOR / RD.Scale())
 end
+--- The group tag's (or the paw's) corner, grown with the letters (27 Dec 2026, Arn's raid at a small size: the tag's
+--- letters had grown and its room had not - every "G1" was cut to "...").
+function RD.CornerW()
+    return math.floor(RD.CORNER_W * RD.TextBoost() + 0.5)
+end
 function RD.SetScale(v)
     local f = RD.frame
     local s = math.floor(math.max(RD.SCALE_MIN, math.min(RD.SCALE_MAX, tonumber(v) or 1)) * 100 + 0.5) / 100
@@ -2920,7 +2925,7 @@ function RD.DeckTag(sp, w, room, group, paw)
         t.nameX = nil
         if t.group then t.group:SetFont(RD.DECK_TAG.font, math.floor(RD.GTAG.size * boost + 0.5), "OUTLINE") end
     end
-    local corner = (group or paw) and RD.CORNER_W or 0
+    local corner = (group or paw) and RD.CornerW() or 0
     if t.nameX ~= RD.DECK_TAG.x + corner then                -- after the G2 / the paw
         t.nameX = RD.DECK_TAG.x + corner
         t.text:ClearAllPoints()
@@ -2938,7 +2943,7 @@ function RD.DeckTag(sp, w, room, group, paw)
         t.group:SetFont(RD.DECK_TAG.font, math.floor(RD.GTAG.size * boost + 0.5), "OUTLINE")
         t.group:SetPoint("TOPLEFT", t, "TOPLEFT", RD.DECK_TAG.x, RD.DECK_TAG.y)
         t.group:SetJustifyH("LEFT")
-        t.group:SetWidth(RD.CORNER_W - 1)
+        if t.group.SetWordWrap then t.group:SetWordWrap(false) end      -- (no width of its own: "G1" is never cut)
         local c = RD.GTAG.col
         t.group:SetTextColor(c[1], c[2], c[3], c[4])
     end

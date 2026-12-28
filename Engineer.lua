@@ -683,7 +683,7 @@ function EN.HeadMana(sp)
     local RD = NS.RD
     local room = not (RD and RD.BoxHas) or RD.BoxHas(sp, "tags")
     local t = sp.deckTag
-    local corner = (t and t.group and t.group.IsShown and t.group:IsShown() and RD and RD.CORNER_W) or 0
+    local corner = (t and t.group and t.group.IsShown and t.group:IsShown() and RD and RD.CornerW()) or 0
     if room and not EN.PctFits(sp, sp.deckW, corner) then room = false end   -- tight: the name wins (9 Dec)
     hm.pct:ClearAllPoints()
     hm.pct:SetPoint("RIGHT", hm, "RIGHT", -2, 0)

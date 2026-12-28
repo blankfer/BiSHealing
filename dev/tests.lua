@@ -18968,7 +18968,7 @@ do
                         parts[#parts + 1] = { nx, T - RD.DECK_TAG.y, nx + tag.text.__w, T - RD.DECK_TAG.y + 9, "name" }
                     end
                     if tag.group and tag.group:IsShown() then
-                        parts[#parts + 1] = { L + tag.group.points[1][4], T - RD.DECK_TAG.y, L + tag.group.points[1][4] + tag.group.__w, T - RD.DECK_TAG.y + RD.GTAG.size, "gtag" }
+                        parts[#parts + 1] = { L + tag.group.points[1][4], T - RD.DECK_TAG.y, L + tag.group.points[1][4] + (tag.group.__w or RD.CornerW() - 1), T - RD.DECK_TAG.y + RD.GTAG.size, "gtag" }
                         seen.gtag = true
                     end
                     if tag.text:IsShown() and tag.text.__text and tag.text.__text ~= "" then seen.name = true end
@@ -19177,7 +19177,10 @@ do
         _G.UnitCanAttack = function() return true end        -- (everybody mind controlled)
         NS.CU.SetOn("mc", true)
         RD.SetSw("gtag", true)
-        for _, w in ipairs({ RD.FloorInner(), 300, 382, 460, 700 }) do
+        local keepScale = RD.Scale()
+        for _, w in ipairs({ RD.FloorInner(), 300, 382, 460, 700, -382, -460 }) do
+            RD.SetScale(w < 0 and 0.5 or 1)                  -- (a small deck: its letters grow back, their room must too)
+            w = math.abs(w)
             for _, state in ipairs({ "OFFLINE", "DEAD", "AFK" }) do
                 _G.UnitIsConnected = function() return state ~= "OFFLINE" end
                 _G.UnitIsAFK = function() return state == "AFK" end
@@ -19205,6 +19208,10 @@ do
                             if fs:IsShown() and type(fs.__text) == "string" and fs.__text ~= "" and fs:GetAlpha() > 0 and onBox(fs, sp) then
                                 seen = seen + 1
                                 local tw = real(fs)
+                                local tag = sp.deckTag
+                                if tag and fs == tag.group and tag.text.points
+                                    and tw + RD.DECK_TAG.x > tag.text.points[#tag.text.points][4] then bad[fs.__text .. " runs into the name"] = math.floor(R - L) end
+                                if fs.__w and tw > fs.__w and not (tag and fs == tag.text) then bad[fs.__text .. " cut to dots"] = math.floor(R - L) end
                                 if fs.__w then
                                     if tw > fs.__w and fs.__wrap ~= false then wrap[fs.__text] = math.floor(R - L) end
                                 elseif tw > R - L then bad[fs.__text .. " at " .. (fs.__size or 0)] = math.floor(R - L) end
@@ -19249,6 +19256,7 @@ do
         ok(next(wrap) == nil, "no word wraps onto a second line", list(wrap))
         ok(next(bad) == nil, "no word is wider than its box", list(bad))
         _G.__RULER, _G.UnitCanAttack = nil, keepAtt
+        RD.SetScale(keepScale)
         NS.CU.SetOn("mc", false)
         for i = 1, 20 do STATE.dead["raid" .. i] = nil end
         _G.UnitIsConnected, _G.UnitIsAFK = keepC, keepA

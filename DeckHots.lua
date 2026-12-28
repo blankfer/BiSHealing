@@ -68,7 +68,7 @@ end
 --- the health's bottom-left, never its right end (the missing health shows there).
 function DH.Spot(sp, inHead)
     local RD, EN, t = NS.RD, NS.EN, sp.deckTag
-    local corner = (t and t.group and t.group.IsShown and t.group:IsShown() and RD and RD.CORNER_W) or 0
+    local corner = (t and t.group and t.group.IsShown and t.group:IsShown() and RD and RD.CornerW()) or 0
     if inHead and t then
         local pct = (EN and EN.PctReserve and EN.PctReserve(sp, sp.deckW, corner)) or 0
         return "TOPRIGHT", t, -(3 + pct), -DH.TOP
