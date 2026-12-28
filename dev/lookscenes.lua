@@ -302,6 +302,7 @@ end
 SC[#SC + 1] = { "yours", function() yours({ num = "pct", colour = "health", ring = "target" }) end, 4 }
 SC[#SC + 1] = { "yours40", function() yours({ num = "pct" }, 40) end, 3 }
 SC[#SC + 1] = { "eats", function() eats(false) end, 6 }
+SC[#SC + 1] = { "eatswords", function() eats(false) RD.SetSw("barwords", true) RD.Arm() end, 3 }
 SC[#SC + 1] = { "ask", function() eats(true) end, 6 }
 SC[#SC + 1] = { "barsfight", function()
     shaman()

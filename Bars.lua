@@ -14,9 +14,9 @@
   cools); a RED EDGE inside it = press it now. The buttons themselves are the old ones (Radar.lua, ClassRow.lua): what they
   cast, when they light and what Shift does is theirs. This file only says where they stand and how dark is dark.
 
-  THE GROUPS' WORDS stand UNDER the buttons (Arn: "toggle it off after like 5 days ... or auto hide it and bring it close
-  during a fight"): so the buttons are close to the people always, the words go when a fight starts and leave no hole, and
-  after RU.WORD_DAYS days of use they stay away - the switch "Words under the buttons" brings them back.
+  ONE TIGHT BLOCK (28 Dec 2026, Arn: "the mini actions bars are leaving a bunch of empty space, its bigger than my healin frame
+  now", with a picture of his own two full rows): the groups follow each other, a small gap between two, in as few lines as
+  fit and just as wide as the boxes over them. The switch "Words under the buttons" gives each group its word and its room.
 ]]
 local ADDON, NS = ...
 NS = NS or {}
@@ -26,7 +26,7 @@ if not (RU and RD) then return end
 RU.BTN, RU.BGAP, RU.KIND = 22, 2, 10               -- at 100%: a button, between two, between two groups
 RU.REST = 0.35                                     -- how much of a dark button's picture is seen
 RU.SECS = { 1, 0.824, 0.478 }                      -- art (the seconds on a cooling button)
-RU.WORD_DAYS = 5                                   -- the words under the buttons go after so many days of use
+RU.TIGHT = { least = 20, most = 26, kind = 6, spread = 10 }      -- the block: the smallest and biggest button, between two groups, and how wide that may grow to end flush
 RU.JOBS = {
     { key = "mana", word = "MANA", tools = { "tide", "reserve", "potion", "fuel" } },
     { key = "save", word = "SAVE", tools = { "chaff", "trink1", "trink2", "res" }, timers = true },
@@ -42,8 +42,12 @@ local function combat() return InCombatLockdown and InCombatLockdown() and true 
 -- the switch for the words, beside the tools' own
 local at
 for i, s in ipairs(RD.SW) do if s.key == "timers" then at = i end end
-table.insert(RD.SW, (at or #RD.SW) + 1, { key = "barwords", group = "LAYOUT", name = "Words under the buttons", layout = true,
-    tip = "MANA, SAVE, YOU, GIVE, TOTEMS under the buttons. They leave when a fight starts, and for good after five days: this brings them back." })
+table.insert(RD.SW, (at or #RD.SW) + 1, { key = "barwords", group = "LAYOUT", name = "Words under the buttons", layout = true, off = true,
+    tip = "Off: the mini action bars are one tight block, as wide as the boxes. On: MANA, SAVE, YOU, GIVE, TOTEMS under their own buttons, with room between (the words leave when a fight starts)." })
+table.insert(RD.SW, (at or #RD.SW) + 2, { key = "saywhy", group = "LOOK", name = "Say why a button is lit", layout = true,
+    tip = "Point at a button that lights up: one line says why, like \"you do not have Water Shield\"." })
+RD.SW_OFF = RD.SW_OFF or {}
+RD.SW_OFF.barwords = true
 
 local function kept()
     local d = NS.DB and NS.DB()
@@ -192,7 +196,7 @@ end
 local function whole(t, b) if t then t:ClearAllPoints() t:SetAllPoints(b) end end
 
 local function sayWhy(b)
-    local why = GameTooltip and b.ruKind and RU.On() and RU.Why(b)
+    local why = GameTooltip and b.ruKind and RU.On() and RD.Sw("saywhy") and RU.Why(b)
     if not why then return false end
     if GameTooltip.IsOwned and not GameTooltip:IsOwned(b) then return false end      -- (its pop-out took the tooltip's place)
     local c = RD.ATTN_AMBER
@@ -353,27 +357,86 @@ function RU.Why(b)
     end
     return nil
 end
---- The words show: switched on, and not five days old. The sixth day of use turns the switch off by itself, once.
-function RU.Words(today)
-    local k, radar = kept()
+--- The groups' words: only for who asked for them (they cost a line under every row).
+function RU.Words()
+    local _, radar = kept()
     local sw = radar and radar.sw
-    if type(sw) == "table" and sw.barwords ~= nil then return sw.barwords == true end
-    if not k.gone then
-        today = today or (date and date("%Y-%m-%d")) or "?"
-        if k.day ~= today then k.day, k.days = today, (tonumber(k.days) or 0) + 1 end
-        if k.days > RU.WORD_DAYS then k.gone = true end
-    end
-    if k.gone then
-        if radar then
-            radar.sw = type(sw) == "table" and sw or {}
-            radar.sw.barwords = false
-        end
-        return false
-    end
-    return true
+    return type(sw) == "table" and sw.barwords == true
 end
 
---- Where each group and button goes, in screen pixels from the bars' own corner, in a strip `w` wide: groups side by side,
+--- The block: places, height, the button's size. `n` = the buttons of each group. The fewest lines with a button of RU.TIGHT.least or more; the lines are filled alike, and a line ends flush with the boxes.
+function RU.BarFill(M, w, n, lines, size)
+    local T, all = RU.TIGHT, 0
+    local function px(v, low) return math.max(low, math.floor(v * M.k + 0.5)) end
+    local g, kind, least, most = px(RU.BGAP, 2), px(T.kind, 4), px(T.least, 16), px(T.most, 16)
+    for _, c in ipairs(n) do all = all + c end
+    if all == 0 then return {}, 0, least end
+    local rows, s, per
+    for r = 1, all do                                          -- `per` in a line, and the gaps the fullest line has
+        rows, per = r, math.ceil(all / r)
+        local worst, k, groups = 0, 0, 0
+        for i, c in ipairs(n) do
+            for j = 1, c do
+                if k == per then k, groups = 0, 0 end
+                if j == 1 and k > 0 then groups = groups + 1 end
+                k = k + 1
+                worst = math.max(worst, groups)
+            end
+        end
+        s = math.min(most, math.floor((w - (per - 1) * g - worst * (kind - g)) / per))
+        if s >= least then break end
+    end
+    s = size or math.max(s, math.min(least, w))
+    local step = s + (lines and RU.LinePx(M) + 1 or 0)
+    local at, line, y = {}, {}, 0
+    local function close()                                     -- the line's gaps grow a little, so its last button ends where the boxes end
+        local last, gaps = line[#line], 0
+        for i = 2, #line do if line[i].new then gaps = gaps + 1 end end
+        local free = last and w - last.x - s or 0
+        if gaps > 0 and free > 0 and free <= gaps * px(T.spread, 1) then
+            local seen = 0
+            for i, p in ipairs(line) do
+                if i > 1 and p.new then seen = seen + 1 end
+                p.x = p.x + math.floor(free * seen / gaps + 0.5)
+            end
+        end
+        line = {}
+    end
+    for i, c in ipairs(n) do
+        at[i] = {}
+        for j = 1, c do
+            if #line == per then close() y = y + step + g end
+            local before = line[#line]
+            local p = { y = y, new = j == 1, x = before and before.x + s + (j == 1 and kind or g) or 0 }
+            line[#line + 1], at[i][j] = p, p
+        end
+    end
+    close()
+    return at, y + step, s, rows
+end
+--- The same with the consumes (`own[i]`) in a row of their own under the others - as long as that takes no more rows: one potion alone goes at the end.
+function RU.BarBlock(M, w, n, lines, own)
+    local at, high, s, rows = RU.BarFill(M, w, n, lines)
+    local up, down, any = {}, {}, false
+    for i, c in ipairs(n) do
+        local low = own and own[i] and c > 0
+        up[i], down[i] = low and 0 or c, low and c or 0
+        any = any or low
+    end
+    if not any then return at, high, s end
+    local _, _, s1, r1 = RU.BarFill(M, w, up, lines)
+    local _, _, s2, r2 = RU.BarFill(M, w, down, lines)
+    if not r1 or r1 + (r2 or 0) > rows then return at, high, s end
+    s1 = math.min(s1, s2)
+    local a, h1 = RU.BarFill(M, w, up, lines, s1)
+    local b, h2 = RU.BarFill(M, w, down, lines, s1)
+    local g = math.max(2, math.floor(RU.BGAP * M.k + 0.5))
+    for i, list in ipairs(b) do
+        for j, p in ipairs(list) do a[i][j] = { x = p.x, y = p.y + h1 + g } end
+    end
+    return a, h1 + g + h2, s1
+end
+--- WITH WORDS: where each group and button goes, in screen pixels from the bars' own corner, in a strip `w` wide: groups side by side,
 --- the next line when one does not fit; a group longer than a whole line breaks inside. `own[i]` = that group starts a line.
 --- `n` = the buttons of each group, `ww` = the width of each group's word (0 = none). Answers places, words, height.
 function RU.BarPlaces(M, w, n, ww, lines, own)
@@ -447,7 +510,8 @@ function RU.Bars(M, l, top, w)
     if #set == 0 then return 0 end
     local lines = false
     for _, g in ipairs(set) do for _, it in ipairs(g.items) do if it.kind == "totem" then lines = true end end end
-    local places, says, high, s = RU.BarPlaces(M, w, n, ww, lines, own)
+    local places, says, high, s
+    if words then places, says, high, s = RU.BarPlaces(M, w, n, ww, lines, own) else places, high, s = RU.BarBlock(M, w, n, lines, own) end
     for i, g in ipairs(set) do
         for j, it in ipairs(g.items) do
             local p, b = places[i][j], it.b
@@ -458,7 +522,7 @@ function RU.Bars(M, l, top, w)
             if it.kind == "timer" then CR.ArmBox(b) end
         end
         hold.w[i]:ClearAllPoints()
-        hold.w[i]:SetPoint("TOPLEFT", RD.frame, "TOPLEFT", (l + says[i].x + 3) * M.u, -(top + says[i].y) * M.u)
+        if says then hold.w[i]:SetPoint("TOPLEFT", RD.frame, "TOPLEFT", (l + says[i].x + 3) * M.u, -(top + says[i].y) * M.u) end
     end
     if CR then CR.Seed() CR.PaintTimers() CR.Listen() end
     RD.LearnTimers()

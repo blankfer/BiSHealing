@@ -17,12 +17,27 @@ RO.pool, RO.n = {}, 0
 
 local at
 for i, s in ipairs(RD.SW) do if s.key == "smartlit" then at = i end end
-table.insert(RD.SW, (at or #RD.SW) + 1, { key = "roll", group = "LOOK", name = "New things roll in", layout = true,
-    tip = "What changes rolls over like a number: boxes in a new order, a better potion, more water (+40), another trinket, the interrupt. Quick and small. Boxes never roll in a fight." })
-table.insert(RD.SW, (at or #RD.SW) + 2, { key = "trail", group = "LOOK", name = "Pale trail after a hit", layout = true,
+table.insert(RD.SW, (at or #RD.SW) + 1, { key = "roll", group = "LOOK", name = "Boxes roll", layout = true,
+    tip = "When people change places, the boxes roll over like a number. Never in a fight." })
+-- each its own switch (28 Dec 2026, Arn: "all these switches that i clicked i think we make them toggels so people can cusotmise"); untouched = as "roll" was set when it was the one for all
+table.insert(RD.SW, (at or #RD.SW) + 2, { key = "rollbars", group = "LOOK", name = "Buttons roll", layout = true,
+    tip = "On the mini action bars: a better potion, another trinket, more water (+40) or a spell that is ready again rolls in." })
+table.insert(RD.SW, (at or #RD.SW) + 3, { key = "rollkick", group = "LOOK", name = "Interrupt rolls in", layout = true,
+    tip = "An enemy's cast bar and your interrupt drop into the row under the health. Off: they are just there. You can click them from the first moment either way." })
+table.insert(RD.SW, (at or #RD.SW) + 4, { key = "trail", group = "LOOK", name = "Pale trail after a hit", layout = true,
     tip = "The health jumps to the truth at once. The piece they just lost stays pale and drains away, so you see how big the hit was." })
 
-function RO.On() return NS.RU and NS.RU.On() and RD.Sw("roll") and true or false end
+RO.PARTS = { rollbars = true, rollkick = true }
+local sw = RD.Sw
+function RD.Sw(key)
+    if RO.PARTS[key] then
+        local d = NS.DB and NS.DB()
+        local mine = type(d) == "table" and type(d.radar) == "table" and d.radar.sw
+        if type(mine) ~= "table" or mine[key] == nil then return RD.Sw("roll") end
+    end
+    return sw(key)
+end
+function RO.On(part) return NS.RU and NS.RU.On() and RD.Sw(part or "roll") and true or false end
 
 --- How far a roll is after `t` seconds, 0 to 1: quick off, soft landing.
 function RO.Ease(t)
@@ -228,14 +243,14 @@ end
 
 --- After the bars were dressed: what is new since the last look rolls in. Answers how many.
 function RO.Bars(set)
-    local rolled, quiet = 0, now() < RO.quiet or not RO.On()
+    local rolled, quiet = 0, now() < RO.quiet or not RO.On("rollbars")
     for _, g in ipairs(set) do
         for _, it in ipairs(g.items) do
             local b = it.b
             local tex, id, n, uses = RO.Shows(b, it.kind)
             local was = RO.seen[b] or (RO.looked and (it.kind == "tool" or it.kind == "eat") and {}) or nil      -- (a button that was not there before)
             if it.kind == "tool" or it.kind == "timer" or it.kind == "eat" then RO.Cover(b) end       -- (made now: ready again may come in a fight)
-            local comes = not RO.seen[b] and RO.On() and (RO.fresh or (it.kind == "eat" and not NS.EA.live))
+            local comes = not RO.seen[b] and RO.On("rollbars") and (RO.fresh or (it.kind == "eat" and not NS.EA.live))
             if comes then                                                 -- (you said yes to it, or walked in: it comes, nobody gave it)
                 local face = tex or b.picTex or (b.pic and b.pic.GetTexture and b.pic:GetTexture())
                 if RO.Pic(b, nil, face, nil, false) then rolled = rolled + 1 end
@@ -301,7 +316,7 @@ end
 --- `new` rolls in over `old` on button `b`; `gain` = how many came; `dark` = the old one was dark (it was cooling).
 function RO.Pic(b, old, new, gain, dark)
     local M = NS.RU.sizes
-    local cv = M and RO.On() and b:IsShown() and RO.Cover(b)
+    local cv = M and RO.On("rollbars") and b:IsShown() and RO.Cover(b)
     if not (cv and new) then return false end
     local more = gain and cv.t and cv.gain and cv.id == new
     if more then gain = gain + cv.gain end
@@ -353,7 +368,7 @@ end
 --- health from its top. The button is the whole row and takes the click from the first moment; only the drawing moves.
 function RO.Row(sp)
     local c, M, row = sp.ru, NS.RU.sizes, sp.rowAt
-    if not (c and M and row and sp.castRow and RO.On()) then return false end
+    if not (c and M and row and sp.castRow and RO.On("rollkick")) then return false end
     sp.rowT = 0
     RO.RowDraw(sp, 0)
     RO.live[sp] = true

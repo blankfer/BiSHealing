@@ -19451,6 +19451,7 @@ do
         for _, g in ipairs(set) do jobs[#jobs + 1] = g.job.key .. #g.items end
         ok(table.concat(jobs, " ") == "mana2 save4 you1 totems7", "a shaman's buttons by job", table.concat(jobs, " ") .. " / " .. sig)
         ok(not RU.HasTool("potion") and not RD.potion:IsShown(), "a potion never carried: no empty square")
+        RD.SetSw("barwords", true)
         local hold = RU.barWords
         ok(hold:IsShown() and hold.w[1].__text == "MANA" and hold.w[1]:IsShown() and hold.w[4].__text == "TOTEMS", "the words under them")
         local place = RD.tide.points[1][5]
@@ -19458,13 +19459,52 @@ do
         ok(not hold:IsShown() and RD.tide.points[1][5] == place, "a fight: the words go, no button moves")
         fire(RU.barEvents, "PLAYER_REGEN_ENABLED")
         ok(hold:IsShown(), "after it they are back")
-        -- five days of use, and they go for good; the switch brings them back
-        d.radar.sw.barwords, d.radar.bars = nil, nil
-        for day = 1, 5 do RU.Words("day " .. day) end
-        ok(RU.Words("day 5") and d.radar.bars.days == 5, "the fifth day: still there", d.radar.bars.days)
-        ok(RU.Words("day 6") == false and d.radar.sw.barwords == false, "the sixth: gone, and the switch says so")
+        -- ONE TIGHT BLOCK (28 Dec 2026, Arn: "leaving a bunch of empty space, its bigger than my healin frame now")
+        d.radar.sw.barwords = nil
+        RD.Arm()
+        ok(not RD.Sw("barwords") and not RU.Words() and not hold.w[1]:IsShown(), "nobody asked for the words: none")
+        do
+            local M = { k = 1, u = 1, name = 13 }
+            local function block(w, n, lines, own)
+                local at, high, s0 = RU.BarBlock(M, w, n, lines, own)
+                local rows, right, bad, all = {}, 0, nil, {}
+                for g, list in ipairs(at) do for _, p in ipairs(list) do
+                    if p.x < 0 or p.x + s0 > w or p.y + s0 > high then bad = "out at " .. p.x .. "," .. p.y end
+                    for _, q in ipairs(all) do if q.y == p.y and p.x < q.x + s0 + 2 and q.x < p.x + s0 + 2 then bad = "over each other at " .. p.x .. "," .. p.y end end
+                    all[#all + 1] = p
+                    if not rows[p.y] then rows[p.y] = 0 rows[#rows + 1] = p.y end
+                    rows[p.y] = math.max(rows[p.y], p.x + s0)
+                end end
+                for _, y in ipairs(rows) do right = math.max(right, rows[y]) end
+                return { at = at, high = high, s = s0, rows = #rows, right = right, bad = bad, n = #all, first = rows[rows[1]] }
+            end
+            local his = block(419, { 4, 5, 1, 7, 1 }, true)       -- his own shaman: MANA SAVE YOU TOTEMS CONSUMES
+            ok(his.rows == 1 and his.high <= 30 and not his.bad and his.n == 18 or his.rows == 2 and his.high <= 62 and not his.bad and his.n == 18, "his own seventeen and a potion: a low block", his.rows .. " rows, " .. his.high)
+            ok(his.right == 419, "it ends where the boxes end", his.right)
+            local bad, seen = nil, 0
+            for w = 90, 900, 9 do
+                for _, n in ipairs({ { 1 }, { 3, 2 }, { 4, 5, 1, 7, 1 }, { 2, 0, 4 }, { 9, 9, 9, 9 }, { 1, 1, 1, 1, 1, 1 } }) do
+                    local b, all = block(w, n, w % 2 == 0), 0
+                    for _, c in ipairs(n) do all = all + c end
+                    seen = seen + 1
+                    if b.bad or b.n ~= all or b.s < 20 or b.s > 26 then bad = w .. ": " .. tostring(b.bad) .. " " .. b.n .. "/" .. all .. " size " .. b.s end
+                end
+            end
+            ok(not bad and seen > 500, "any width, any buttons: inside, none over another, never too small", bad)
+            local two = block(200, { 4, 4, 4 }, false)
+            ok(two.rows == 2 and two.at[2][2].x + two.s + 2 <= two.at[2][3].x + 200 and two.at[2][3].y == two.at[1][1].y + two.s + 2 and two.at[2][3].x == 0, "a group may go on in the next line; the lines stand close", two.at[2][3].x .. "," .. two.at[2][3].y)
+            local eat = { nil, nil, nil, nil, true }
+            local night = block(419, { 4, 4, 1, 7, 7 }, true, eat)
+            ok(night.rows == 2 and not night.bad and night.at[5][1].x == 0 and night.at[5][1].y > night.at[4][7].y and night.at[4][7].y == night.at[1][1].y and night.right == 419, "seven consumes: a row of their own under the others, no row more", night.rows)
+            local one = block(419, { 4, 5, 1, 7, 1 }, true, eat)
+            ok(one.rows == 1 and one.at[5][1].y == one.at[1][1].y, "a single potion: at the end of the row", one.rows)
+            for w = 90, 900, 9 do local a, b = block(w, { 4, 5, 1, 7, 6 }, true, eat), block(w, { 4, 5, 1, 7, 6 }, true) if a.bad or a.n ~= 23 or a.rows > b.rows then bad = w .. " " .. tostring(a.bad) .. " " .. a.rows .. ">" .. b.rows end end
+            ok(not bad, "at any width: never a row more for it", bad)
+            ok(two.at[2][1].x - (two.at[1][4].x + two.s) >= 6, "a small gap between two groups")
+            ok(block(200, {}, true).high == 0 and block(200, { 0, 0 }, true).high == 0, "nothing to show: no room taken")
+        end
         RD.SetSw("barwords", true)
-        ok(RU.Words("day 9") == true, "switched on by hand: they stay")
+        ok(RU.Words() == true and hold.w[1]:IsShown(), "switched on by hand: they are there")
         -- dark when it would do nothing: the picture under it is always there
         ok(RD.tide.ruBase:IsShown() and RD.tide.ruBase.__alpha == RU.REST and RD.Faded() == 0, "at rest: its picture, dark", RD.tide.ruBase.__alpha)
         RD.SetSw("smartlit", false)
@@ -19507,6 +19547,9 @@ do
             GameTooltip.IsOwned = function() return any end
             local function why(b) b:GetScript("OnEnter")(b) for _, l in ipairs(TIP.lines) do if l:find("^Lit: ") then return l end end return nil end
             ok(why(t1) == "Lit: it ran out, the others still stand." and why(RD.timers[2]) == nil, "the totem that ran out says why it is lit, one that stands says nothing", why(t1))
+            RD.SetSw("saywhy", false)
+            ok(why(t1) == nil, "\"Say why a button is lit\" off: not a word")
+            RD.SetSw("saywhy", true)
             any = false
             ok(why(t1) == nil, "its pop-out has the tooltip: not a word into that one")
             any = true
@@ -20041,6 +20084,17 @@ do
             local y = by[20520].points[1][5]
             for _, b in pairs(by) do ok(b.points[1][5] == y, "all on one line") end
             ok(y < low, "a line of its own, under the other mini action bars", y)
+            do      -- (the block asks which group are the consumes)
+                local kFill, got = NS.RU.BarBlock, nil
+                NS.RU.BarBlock = function(M, w, n, lines, own) got = own return kFill(M, w, n, lines, own) end
+                local kWords = RD.Sw("barwords")
+                RD.SetSw("barwords", false) RD.Arm()
+                local set = NS.RU.Buttons()
+                ok(got and got[#set] == true and not got[1] and set[#set].job.key == "eats", "the tight block knows which ones are the consumes")
+                NS.RU.BarBlock = kFill
+                RD.SetSw("barwords", kWords) RD.Arm()
+                look()
+            end
             do local M = NS.RU.sizes local at, says = NS.RU.BarPlaces(M, 434, { 3, 4 }, { 30, 60 }, true, { nil, true }) local s0 = math.floor(NS.RU.BTN * M.k + 0.5)
                 ok(at[2][1].x == 0 and at[2][1].y - (says[1].y + M.name) > says[1].y - (at[1][1].y + s0), "a word stands nearer to its own buttons than to the line under it", at[2][1].y) end
             ok(by[20747]:GetAttribute("*macrotext1") == "/use item:20747\n/use 16" and by[250341]:GetAttribute("*macrotext1") == "/use item:250341", "the oil goes on the weapon, the rest is drunk")
@@ -20323,7 +20377,7 @@ do
             STATE.instance, STATE.inCombat, RD.inFight, r.yours = nil, false, nil, nil
             r.asks, r.setup, r.later, r.deckSort = nil, nil, nil, "group"
             party()
-            local MINE = { names = true, kicks = true, timeline = false, bb = false, pets = true, fuel = true, target = true, cbtns = false, ctimers = false, eats = false, learn = false, barwords = true }      -- (the words under the bars count their own days)
+            local MINE = { names = true, kicks = true, timeline = false, bb = false, pets = true, fuel = true, target = true, cbtns = false, ctimers = false, eats = false, learn = false, barwords = false }
             r.sw = {} for a, b in pairs(MINE) do r.sw[a] = b end
             RD.Arm()
             local realSw, realSort, realRoster, realPaint = RD.Sw, RD.DeckSort, RD.Roster, EN.Paint
@@ -20597,7 +20651,13 @@ do
             ok(RO.n >= 1 and RO.driver:IsShown(), "another main tank: the layout itself starts the roll", RO.n)
             RD.SetSw("roll", false)
             ok(RO.Before() == nil and RO.n == 0, "switched off: never")
-            RD.SetSw("roll", true)
+            ok(not RD.Sw("rollbars") and not RD.Sw("rollkick"), "off when it was the one switch for all: the other two stay off")
+            RD.SetSw("rollbars", true)
+            ok(not RO.On() and RO.On("rollbars") and not RO.On("rollkick"), "each its own: the buttons alone")
+            RD.SetSw("roll", true) RD.SetSw("rollbars", false) RD.SetSw("rollkick", false)
+            ok(RO.On() and not RO.On("rollbars") and not RO.On("rollkick") and RO.Ready(RD.tide, "pic:x") == false and RO.Row({ ru = {}, rowAt = {}, castRow = true }) == false, "the boxes alone")
+            NS.DB().radar.sw.rollbars, NS.DB().radar.sw.rollkick = nil, nil
+            ok(RO.On("rollbars") and RO.On("rollkick"), "never touched: as the boxes")
             RU.old = true
             ok(RO.Before() == nil, "the old deck: never")
             RU.old = false
