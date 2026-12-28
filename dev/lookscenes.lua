@@ -213,6 +213,15 @@ local function shaman()
     RD.SetSw("bb", false)
 end
 SC[#SC + 1] = { "bars", function() shaman() RD.Arm() end, 3 }
+-- the trinkets with their first word, one cooling (28 Dec)
+SC[#SC + 1] = { "barstrink", function()
+    shaman()
+    STATE.worn = { [13] = 501, [14] = 503 }
+    C_Item.GetItemNameByID = function(id) return ({ [501] = "Talisman of Ephemeral Power", [503] = "Zandalarian Hero Charm" })[id] end
+    local use = C_Item.GetItemSpell
+    C_Item.GetItemSpell = function(id) if id == 501 or id == 503 then return "Use it", 24658 end return use(id) end
+    RD.Arm()
+end, 3 }
 -- what is new rolls in: half way, and a moment later with its number; an interrupt half way in its row
 SC[#SC + 1] = { "rollbars", function()
     shaman()

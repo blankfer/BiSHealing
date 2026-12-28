@@ -431,23 +431,16 @@ function TR.OpenFly(chip)
     local size = math.max(16, math.floor(((chip.GetHeight and chip:GetHeight()) or 22) + 0.5))
     local gap = TR.FLY.gap
     col.slot, col.chip = slot, chip
-    col:SetSize(size + 2 * gap, #list * (size + gap) + gap)
+    local RD = NS.RD
     if col.SetScale and chip.GetEffectiveScale and UIParent.GetEffectiveScale then
         local cs, us = chip:GetEffectiveScale(), UIParent:GetEffectiveScale()
         if type(cs) == "number" and type(us) == "number" and us > 0 then col:SetScale(cs / us) end
     end
-    local RD = NS.RD
-    local down = not (RD and RD.FlyDir) or RD.FlyDir(chip, col:GetHeight()) == "down"   -- (down first, as the totems)
-    col:ClearAllPoints()
-    if down then col:SetPoint("TOPLEFT", chip, "BOTTOMLEFT", 0, 0) else col:SetPoint("BOTTOMLEFT", chip, "TOPLEFT", 0, 0) end
     for i, id in ipairs(list) do
         local b = col.b[i] or TR.FlyButton(col, i)
         col.b[i] = b
         b.id = id
         b:SetSize(size, size)
-        b:ClearAllPoints()
-        local y = gap + (i - 1) * (size + gap)                          -- (the first nearest the chip)
-        if down then b:SetPoint("TOP", col, "TOP", 0, -y) else b:SetPoint("BOTTOM", col, "BOTTOM", 0, y) end
         local icon = TR.Icon(id)
         if icon then b.pic:SetTexture(icon) end
         b.pic:SetAlpha(TR.queue[slot] == id and 0.5 or 1)              -- (the one already queued: dimmed)
@@ -455,8 +448,8 @@ function TR.OpenFly(chip)
     end
     for i = #list + 1, #col.b do col.b[i]:Hide() end
     col.count = #list
+    RD.FlyLay(col, chip, #list, size, gap, RD.FlyWhere(chip, #list, size, gap))                                 -- (as the totems)
     if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(chip) then GameTooltip:Hide() end
-    local RD = NS.RD
     if RD and RD.CloseFly and RD.flyFrom then RD.CloseFly("a trinket opened") end   -- (one pop-out at a time)
     TR.flyFrom, TR.flyOffAt = chip, nil
     col:Show()
@@ -511,10 +504,11 @@ function TR.PaintQueue()
             if id and not b.queued then
                 b.queued = b.pink:CreateTexture(nil, "OVERLAY")
                 b.queued:SetSize(12, 12)
-                b.queued:SetPoint("TOPRIGHT", b.pink, "TOPRIGHT", -1, -1)
                 if b.queued.SetTexCoord then b.queued:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
             end
             if b.queued then
+                b.queued:ClearAllPoints()
+                b.queued:SetPoint("TOPRIGHT", b.more and b or b.pink, "TOPRIGHT", -1, -1)      -- (never over its word)
                 if id then
                     local icon = TR.Icon(id)
                     if icon then b.queued:SetTexture(icon) end

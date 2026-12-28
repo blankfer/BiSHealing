@@ -84,6 +84,7 @@ end
 --- says which they are (a new one = the deck is laid out again).
 function RU.Buttons()
     local out, sig = {}, {}
+    local function word(b) return b.trinket and b.use and b.wordPlain and ":" .. b.wordPlain or "" end      -- (another trinket on: another width)
     local tools, totems, timers = RD.Sw("tools"), RD.Sw("totems"), RD.Sw("timers")
     local boxes = {}
     if CR and RD.Sw("ctimers") then
@@ -97,12 +98,12 @@ function RU.Buttons()
         if tools and job.tools then
             for _, k in ipairs(job.tools) do
                 local b = RD[k]
-                if RU.HasTool(k) and not (b.trinket and b.mana) then add(b, "tool", k) end
+                if RU.HasTool(k) and not (b.trinket and b.mana) then add(b, "tool", k .. word(b)) end
             end
         end
         if tools and job.key == "mana" then                 -- a trinket whose use gives mana is mana
             for _, k in ipairs({ "trink1", "trink2" }) do
-                if RU.HasTool(k) and RD[k].mana then add(RD[k], "tool", k .. "m") end
+                if RU.HasTool(k) and RD[k].mana then add(RD[k], "tool", k .. "m" .. word(RD[k])) end
             end
         end
         if job.timers then for _, s in ipairs(boxes) do add(CR.Box(s), "timer", s.name) end end
@@ -170,12 +171,80 @@ function RU.Seconds(cd, M, dark)
     end
 end
 
+--- A TRINKET YOU CAN CLICK CARRIES ITS FIRST WORD (28 Dec 2026, Arn: "trinkers also need their old longer space with the first word of the trinket so people know what they
+--- are clicking when they click it, that name changes to the cool down times"). `b.more` = the screen pixels right of its picture; nil = nothing to click, a plain square.
+function RU.TrinketRoom(b, M, w)
+    if not (b.use and b.wordPlain and b.word) then return nil end
+    RU.Letters(b.word, M, M.name)
+    b.word:SetWidth(0)
+    b.word:SetText(b.wordPlain)
+    local ok, wide = pcall(b.word.GetStringWidth, b.word)
+    wide = ok and type(wide) == "number" and math.ceil(wide * M.k) or 0
+    return math.max(math.floor(M.name * 2.4), math.min(wide + 8, M.name * 6, math.floor(w / 3)))      -- (room for "4:59"; a very long word is cut)
+end
+function RU.DressTrinket(b, M)
+    local more, on = b.more or 0, b.more ~= nil
+    if b.SetHitRectInsets and not combat() then b:SetHitRectInsets(0, -more * M.u, 0, 0) end               -- (the word is the button too)
+    if b.pink then                                                                                         -- (no box; a queued trinket's picture hangs on it)
+        for _, t in ipairs(b.pink.edges or {}) do t:Hide() end
+        b.pink:ClearAllPoints()
+        b.pink:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+        b.pink:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", more * M.u, 0)
+    end
+    if on and not b.wordGround then
+        b.wordGround = b:CreateTexture(nil, "BACKGROUND")
+        RU.Fill(b.wordGround, RU.GROUND)
+    end
+    if b.wordGround then
+        b.wordGround:SetShown(on)
+        b.wordGround:ClearAllPoints()
+        b.wordGround:SetPoint("TOPLEFT", b, "TOPRIGHT", 0, 0)
+        b.wordGround:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", more * M.u, 0)
+    end
+    for _, x in pairs({ b.word or false, b.num or false }) do if x then x:SetAlpha(on and 1 or 0) end end
+    if not on then return end
+    RU.Letters(b.word, M, M.name)
+    b.word:SetTextColor(RU.INK[1], RU.INK[2], RU.INK[3], 1)
+    if b.word.SetWordWrap then b.word:SetWordWrap(false) end
+    b.word:SetText(b.wordPlain)
+    b.word:SetWidth((more - 6) * M.u)
+    b.word:ClearAllPoints()
+    b.word:SetPoint("LEFT", b, "RIGHT", 4 * M.u, 0)
+    b.word:SetJustifyH("LEFT")
+    if b.num then
+        b.num:ClearAllPoints()
+        b.num:SetPoint("TOPLEFT", b, "TOPRIGHT", 0, 0)
+        b.num:SetSize(more * M.u, b:GetHeight())
+        RU.Seconds(b.num, M)
+        if b.num.SetCountdownAbbrevThreshold then pcall(b.num.SetCountdownAbbrevThreshold, b.num, RD.TRINK_FULL) end      -- ("4:59": there is room)
+        if b.cd and b.cd.SetHideCountdownNumbers then b.cd:SetHideCountdownNumbers(b.cooling and true or false) end         -- (one time, not two)
+    end
+end
+--- Back to the chip of the old deck (its place and size: RD.SizeChip).
+function RU.UndressTrinket(b)
+    b.more = nil
+    if b.wordGround then b.wordGround:Hide() end
+    for _, t in ipairs(b.pink and b.pink.edges or {}) do t:Show() end
+    if b.num then
+        b.num:SetAlpha(1)
+        b.num:ClearAllPoints()
+        b.num:SetPoint("TOPLEFT", b, "TOPRIGHT", 1, 0)
+    end
+    if not b.word then return end
+    b.word:SetAlpha(1)
+    b.word:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", RD.TRINK_FONT, "")
+    b.word:SetWidth(0)
+    b.word:ClearAllPoints()
+    b.word:SetPoint("LEFT", b, "RIGHT", 3, 0)
+end
+
 --- The edge that says "press me now": inside the button, so it never touches its neighbour (RD.Attn makes it).
 function RU.AttnFit(b)
     local f, M = b.attn, RU.sizes
     if not (f and M) then return end
     f:ClearAllPoints()
-    f:SetAllPoints(b)
+    f:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+    f:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", (b.more or 0) * M.u, 0)      -- (a trinket: round its word too)
     for i, t in ipairs(f.edges or {}) do if i <= 2 then t:SetHeight(M.edge * M.u) else t:SetWidth(M.edge * M.u) end end
 end
 
@@ -231,10 +300,9 @@ function RU.Dress(b, kind, M)
             if b.SetClipsChildren then b:SetClipsChildren(true) end      -- (the client's cover is a hair wider than the button)
         end
         if b.trinket then
-            for _, x in pairs({ b.word or false, b.num or false }) do if x then x:SetAlpha(0) end end
-            if b.pink then b.pink:Hide() end
             b.face:SetAlpha(b.use and 1 or 0)                            -- nothing to click on it: dark
             RU.Seconds(b.cd, M, true)
+            RU.DressTrinket(b, M)
         elseif b.cd and b.cd.wait then
             RU.Seconds(b.cd, M, true)
             if b.GetFrameLevel and b.cd.SetFrameLevel then b.cd:SetFrameLevel(b:GetFrameLevel() + 6) end
@@ -409,13 +477,15 @@ function RU.BarBlock(M, w, rows, lines)
             local line = { wide = 0 }
             out[#out + 1] = line
             for i, run in ipairs(row) do
-                local whole = #run * (s + g) - g
+                local whole = -g
+                for _, it in ipairs(run) do whole = whole + s + (it.more or 0) + g end
                 if #line > 0 and whole <= w and line.wide + kind + whole > w then line = { wide = 0 } out[#out + 1] = line end      -- (a run stays together)
                 for j, it in ipairs(run) do
                     local gap = #line == 0 and 0 or j == 1 and kind or g
-                    if #line > 0 and line.wide + gap + s > w then line, gap = { wide = 0 }, 0 out[#out + 1] = line end
+                    local own = s + (it.more or 0)
+                    if #line > 0 and line.wide + gap + own > w then line, gap = { wide = 0 }, 0 out[#out + 1] = line end
                     line[#line + 1] = { it = it, run = i, x = line.wide + gap }
-                    line.wide = line.wide + gap + s
+                    line.wide = line.wide + gap + own
                 end
             end
         end
@@ -443,26 +513,30 @@ end
 --- WITH WORDS: where each group and button goes, in screen pixels from the bars' own corner, in a strip `w` wide: groups side by side,
 --- the next line when one does not fit; a group longer than a whole line breaks inside. `own[i]` = that group starts a line.
 --- `n` = the buttons of each group, `ww` = the width of each group's word (0 = none). Answers places, words, height.
-function RU.BarPlaces(M, w, n, ww, lines, own)
+function RU.BarPlaces(M, w, n, ww, lines, own, more)
     local s = math.max(16, math.floor(RU.BTN * M.k + 0.5))
     local g, kind = math.max(2, math.floor(RU.BGAP * M.k + 0.5)), math.max(6, math.floor(RU.KIND * M.k + 0.5))
     local words = false
     for _, x in ipairs(ww) do if x > 0 then words = true end end
     local low = (lines and RU.LinePx(M) + 1 or 0)
     local step = s + low + (words and M.name + 5 + kind or g + 2)     -- (a word stands nearer to its own buttons than to the next line)
-    local most = math.max(1, math.floor((w + g) / (s + g)))
     local at, says, x, y = {}, {}, 0, 0
     for i, count in ipairs(n) do
-        local first = math.min(count, most)
-        local wide = math.max(first * (s + g) - g, ww[i])
+        local spots, wide, cx, row = {}, ww[i], 0, 0
+        for j = 1, count do
+            local c = s + (more and more[i][j] or 0)
+            if cx > 0 and cx + c > w then cx, row = 0, row + 1 end
+            spots[j] = { cx, row }
+            cx = cx + c + g
+            wide = math.max(wide, cx - g)
+        end
         if x > 0 and (x + wide > w or (own and own[i])) then x, y = 0, y + step end
         at[i] = {}
         says[i] = { x = x, y = y + s + low + 2 }
         for j = 1, count do
-            local col, row = (j - 1) % most, math.floor((j - 1) / most)
-            at[i][j] = { x = x + col * (s + g), y = y + row * step }
+            at[i][j] = { x = x + spots[j][1], y = y + spots[j][2] * step }
         end
-        local rows = math.ceil(count / most)
+        local rows = row + 1
         if rows > 1 then
             says[i].y = says[i].y + (rows - 1) * step
             y = y + (rows - 1) * step
@@ -488,7 +562,14 @@ function RU.Bars(M, l, top, w)
         hold.w = {}
         RU.barWords = hold
     end
-    local n, ww, own = {}, {}, {}
+    local n, ww, own, more = {}, {}, {}, {}
+    for i, g in ipairs(set) do
+        more[i] = {}
+        for j, it in ipairs(g.items) do
+            if it.b.trinket then it.b.more = RU.TrinketRoom(it.b, M, w) it.more = it.b.more end
+            more[i][j] = it.more or 0
+        end
+    end
     for i = 1, math.max(#set, #hold.w) do
         local fs = hold.w[i]
         if not fs then
@@ -515,7 +596,7 @@ function RU.Bars(M, l, top, w)
     local lines = false
     for _, g in ipairs(set) do for _, it in ipairs(g.items) do if it.kind == "totem" then lines = true end end end
     local places, says, high, s
-    if words then places, says, high, s = RU.BarPlaces(M, w, n, ww, lines, own) else
+    if words then places, says, high, s = RU.BarPlaces(M, w, n, ww, lines, own, more) else
         local at
         at, high, s = RU.BarBlock(M, w, RU.BarRows(set), lines)
         places = {}
@@ -605,8 +686,7 @@ function RU.BarsOff()
         inn(b.shieldIcon, 2)
         if b.attn then inn(b.attn, -2) end
         if b.trinket then
-            for _, x in pairs({ b.word or false, b.num or false }) do if x then x:SetAlpha(1) end end
-            if b.pink then b.pink:Show() end
+            RU.UndressTrinket(b)
         end
         if b.cd and b.cd.SetHideCountdownNumbers and b.face then b.cd:SetHideCountdownNumbers(true) end
         if b.life then b.life:SetAlpha(1) end

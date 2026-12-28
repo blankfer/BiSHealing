@@ -952,6 +952,12 @@ _G.CreateFrameUnguarded = function(kind, name, parent, template)
         made.__secure = true
         if type(parent) == "table" then parent.__secureKids = true end
     end
+    if type(made) == "table" then                                    -- (a secure button's click room cannot change in a fight)
+        function made:SetHitRectInsets(l, r, t, b)
+            if self.__secure and STATE.inCombat then error("SetHitRectInsets: refused in a fight", 2) end
+            self.__hit = { l, r, t, b }
+        end
+    end
     -- A COOLDOWN FRAME, as the client's: it takes a duration object (secret or not) and runs the sweep itself
     if type(made) == "table" and kind == "Cooldown" then
         function made:SetCooldownFromDurationObject(o) self.__durObj = o end
@@ -16711,27 +16717,52 @@ do
            "the game's snippets wrapped (Shift-over, mouse-off, the pick) and every part known to the header")
         RD.LearnTimers()
         ok(WRAPPED[fire1].OnEnter.n == 1 and WRAPPED[fb[1]].OnClick.n == 1, "a second look wraps nothing twice")
-        -- DOWN FIRST (Arn, 26 Nov: "works great maybe we do down?"); up only with no room below and room above
+        -- UNDER ITS BOX, A LOW BLOCK; NEVER UP (Arn, 28 Dec: "if it opens up its going to grow into the healing bras")
         do
             local p1, rel, p2 = fc:GetPoint(1)
-            local b1, _, _, _, y1 = fb[1]:GetPoint(1)
-            local _, _, _, _, y2 = fb[2]:GetPoint(1)
-            ok(fc.dir == "down" and p1 == "TOPLEFT" and rel == fire1 and p2 == "BOTTOMLEFT" and b1 == "TOP" and y1 > y2,
-               "the pop-out hangs UNDER its box, the first icon nearest it", tostring(p1) .. " " .. tostring(p2) .. " " .. tostring(fc.dir))
-            local kb, kt, ku = fire1.GetBottom, fire1.GetTop, UIParent.GetTop
-            fire1.GetBottom = function() return 10 end
-            fire1.GetTop = function() return 30 end
-            UIParent.GetTop = function() return 768 end
-            ok(RD.FlyAim(fc, fire1) and fc.dir == "up" and select(1, fc:GetPoint(1)) == "BOTTOMLEFT" and select(1, fb[1]:GetPoint(1)) == "BOTTOM",
-               "no room under the box (the deck at the screen's foot): it goes up instead", fc.dir)
-            UIParent.GetTop = function() return 40 end
-            RD.FlyAim(fc, fire1)
-            ok(fc.dir == "down", "no room either way: down", fc.dir)
-            fire1.GetBottom = function() return 300 end
-            fire1.GetTop = function() return 320 end
-            UIParent.GetTop = function() return 768 end
+            local b1, _, _, x1, y1 = fb[1]:GetPoint(1)
+            local _, _, _, x2, y2 = fb[2]:GetPoint(1)
+            ok(fc.dir == "down" and p1 == "TOPLEFT" and rel == fire1 and p2 == "BOTTOMLEFT" and b1 == "TOPLEFT" and y1 == y2 and x1 < x2,
+               "the pop-out hangs UNDER its box, side by side, the first icon nearest it", tostring(p1) .. " " .. tostring(p2) .. " " .. tostring(fc.dir))
+            local kb, kl, kr, ku = fire1.GetBottom, fire1.GetLeft, fire1.GetRight, UIParent.GetRight
+            local low, l, r = 300, 100, 150
+            fire1.GetBottom, fire1.GetLeft, fire1.GetRight = function() return low end, function() return l end, function() return r end
+            UIParent.GetRight = function() return 1000 end
             ok(not RD.FlyAim(fc, fire1) and fc.dir == "down", "room under it: down, nothing moved twice")
-            fire1.GetBottom, fire1.GetTop, UIParent.GetTop = kb, kt, ku
+            low = 10
+            ok(RD.FlyAim(fc, fire1) and fc.dir == "beside" and select(1, fc:GetPoint(1)) == "TOPLEFT" and select(3, fc:GetPoint(1)) == "TOPRIGHT" and fc.__h == fc.size,
+               "no room under it: one line beside it, no higher than the box - never up over the health", tostring(fc.dir) .. " " .. tostring(fc.__h))
+            l, r = 940, 990
+            ok(RD.FlyAim(fc, fire1) and select(1, fc:GetPoint(1)) == "TOPRIGHT" and select(3, fc:GetPoint(1)) == "TOPLEFT" and select(4, fb[2]:GetPoint(1)) < 0, "at the screen's right edge: to its left")
+            low = 300
+            ok(RD.FlyAim(fc, fire1) and fc.dir == "down" and select(1, fc:GetPoint(1)) == "TOPRIGHT" and select(3, fc:GetPoint(1)) == "BOTTOMRIGHT", "and under it: from its right edge")
+            -- ten of them, in every spot: a block five wide, or one line; nothing over another, nothing above the box
+            local c, at = CreateFrame("Frame"), {}
+            c.b = {} for i = 1, 12 do c.b[i] = CreateFrame("Button", nil, c) end
+            local bad
+            for n = 1, 12 do for _, y in ipairs({ 5, 300 }) do for _, x in ipairs({ 20, 940 }) do
+                low, l, r = y, x, x + 50
+                local dir, side, wide = RD.FlyWhere(fire1, n, 26, 2)
+                RD.FlyLay(c, fire1, n, 26, 2, dir, side, wide)
+                at = {}
+                for i = 1, n do
+                    local _, _, _, px, py = c.b[i]:GetPoint(1)
+                    local k = px .. "," .. py
+                    if at[k] or py > 0 or math.abs(px) + 26 > c.__w or (dir == "down" and -py + 26 > c.__h) or (side == "LEFT") ~= (px < 0) then bad = n .. " " .. dir .. " " .. side .. " " .. k end
+                    at[k] = true
+                end
+                if (y == 5) ~= (dir == "beside") or ((dir == "down" and x or x + 50) + (dir == "down" and math.min(n, 5) or n) * 28 + 2 > 1000) ~= (side == "LEFT") or (dir == "down" and wide > 5) or tostring(c.points[#c.points][1]):find("BOTTOM") then bad = n .. " " .. dir .. " " .. side end
+            end end end
+            ok(not bad, "one to twelve, at every edge of the screen", bad)
+            low, l, r = 5, 20, 46
+            fire1.more = 40
+            RD.FlyLay(c, fire1, 3, 26, 2, RD.FlyWhere(fire1, 3, 26, 2))
+            local keepM = NS.RU.sizes NS.RU.sizes = { u = 0.5 }
+            RD.FlyLay(c, fire1, 3, 26, 2, RD.FlyWhere(fire1, 3, 26, 2))
+            ok(select(4, c:GetPoint(1)) == 20, "beside a trinket: after its word", select(4, c:GetPoint(1)))
+            fire1.more, NS.RU.sizes = nil, keepM
+            fire1.GetBottom, fire1.GetLeft, fire1.GetRight, UIParent.GetRight = kb, kl, kr, ku
+            fc.dir = nil RD.FlyAim(fc, fire1)
         end
         ok(RD.flyEvents.__events and RD.flyEvents.__events.MODIFIER_STATE_CHANGED, "Shift heard once there are boxes to pop out")
         -- OUT OF A FIGHT
@@ -19483,6 +19514,10 @@ do
                 end
                 return o
             end
+            do      -- a wide one (a trinket with its word) counts at its full width: its group goes to the next line whole
+                local k = (RU.BarBlock(M, 170, { { { {}, {} }, { {}, { more = 90 } } } }, false))
+                ok(k[1].line == 1 and k[2].line == 1 and k[3].line == 2 and k[4].line == 2 and k[4].x + 90 < 170, "a group with a wide button stays together", k[3].line .. " " .. k[4].line)
+            end
             local his = block(419, { { 4, 5, 1, 1 }, { 2, 3, 2 } }, true)       -- his own shaman: MANA SAVE YOU and one potion, then the totems
             ok(his.rows == 2 and not his.bad and his.n == 18 and his.s == 26 and his.high <= 64, "his own buttons: two low rows", his.rows .. " rows, " .. his.high .. " high, " .. his.s)
             ok(his.left[1] == 0 and his.left[2] == 0 and his.right[1] == 419 and his.right[2] == 419, "both begin and end where the boxes do", his.right[1] .. " " .. his.right[2])
@@ -19547,6 +19582,57 @@ do
         BOOK[61] = { name = "Mana Tide Totem", rank = "" }
         NS.FM.BookChanged()
         RD.Arm()
+        -- A TRINKET CARRIES ITS FIRST WORD, THE TIME IN ITS PLACE (28 Dec 2026, Arn: "so people know what they are clicking when they click it , that name changes to the cool down times")
+        ;(function()
+            local kWorn, kUse, kName, kCd = STATE.worn, C_Item.GetItemSpell, C_Item.GetItemNameByID, _G.GetInventoryItemCooldown
+            local NAME, cds = { [501] = "Talisman of Ephemeral Power", [502] = "Rune, Quiet", [503] = "Extraordinarily-Long-Winded Charm" }, {}
+            C_Item.GetItemNameByID = function(id) return NAME[id] or kName and kName(id) end
+            C_Item.GetItemSpell = function(id) if id == 501 or id == 503 then return "Use it", 24658 end if id == 502 then return nil end return kUse(id) end
+            _G.GetInventoryItemCooldown = function(_, slot) local c = cds[slot] if c then return c[1], c[2], 1 end return 0, 0, 1 end
+            STATE.worn = { [13] = 501, [14] = 502 }
+            RD.Arm()
+            local b, p, M = RD.trink1, RD.trink2, RU.sizes
+            local function hit(x) return x.__hit and x.__hit[2] or 0 end
+            ok(b.more and b.more > 20 and b.word.__text == "Talisman" and b.word:IsShown() and b.word:GetAlpha() == 1, "its first word beside the picture, as it is written", tostring(b.word.__text) .. " " .. tostring(b.more))
+            ok(p.more == nil and p.word:GetAlpha() == 0 and p:IsShown(), "one with nothing to use: a plain square", tostring(p.more))
+            ok(math.abs(hit(b) + b.more * M.u) < 0.01 and hit(p) == 0, "the word is the button too", hit(b))
+            local bad
+            for _, words in ipairs({ false, true }) do
+                RD.SetSw("barwords", words)
+                RD.Arm()
+                local all = {}
+                for _, g in ipairs((RU.Buttons())) do for _, it in ipairs(g.items) do
+                    local q = it.b.points[#it.b.points]
+                    all[#all + 1] = { q[4] / M.u, -q[5] / M.u, (it.b.__w / M.u) + (it.b.trinket and it.b.more or 0), it.b.__h / M.u }
+                end end
+                for i, q in ipairs(all) do for k = 1, i - 1 do local r = all[k]
+                    if q[1] < r[1] + r[3] + 1 and r[1] < q[1] + q[3] + 1 and q[2] < r[2] + r[4] and r[2] < q[2] + q[4] then bad = i .. " over " .. k .. (words and " with words" or "") end
+                end end
+            end
+            RD.SetSw("barwords", false)
+            RD.Arm()
+            ok(not bad, "nothing stands on the word", bad)
+            cds[13] = { GetTime(), 120 }
+            RD.PaintTrinkets()
+            ok(not b.word:IsShown() and b.num.__dur == 120 and b.num:GetAlpha() == 1 and b.cd.__noNumbers == true, "cooling: the time in the word's place, once")
+            RU.Dress(b, "tool", M)
+            ok(b.cd.__noNumbers == true, "laid out again while it cools: still one time")
+            cds[13] = { secretNumber(5), secretNumber(120) }
+            RD.PaintTrinkets()
+            ok(b.word:IsShown() and b.cd.__noNumbers == false, "a time the game hides: on the picture, the word stays")
+            cds[13] = nil
+            RD.PaintTrinkets()
+            ok(b.word:IsShown(), "ready: its word again")
+            if RD.Attn then RD.Attn(b) RU.AttnFit(b) local q = b.attn.points[#b.attn.points] ok(math.abs(q[4] - b.more * M.u) < 0.01, "an edge goes round both", q[4]) end
+            local sig = RU.barSig
+            STATE.worn = { [13] = 503, [14] = 502 }
+            RD.Arm()
+            ok(RU.barSig ~= sig and b.more <= M.name * 6 and b.word.__w < b.more * M.u, "another trinket: the row is measured again, a very long word is cut", b.more)
+            RU.BarsOff()
+            ok(b.more == nil and b.word:GetAlpha() == 1 and not b.wordGround:IsShown(), "the bars away: the old chip is itself again")
+            STATE.worn, C_Item.GetItemSpell, C_Item.GetItemNameByID, _G.GetInventoryItemCooldown = kWorn, kUse, kName, kCd
+            RD.Arm()
+        end)()
         -- a totem that ran out while the others stand asks for a press, in a fight only
         local t1 = RD.timers[1]
         local kUp, kUntil, kIn = RD.slotUp, RD.totemsUntil, RD.inFight

@@ -3879,7 +3879,7 @@ end
   standing from before does not undo it); a fight's after the fight (RD.flyQueue), its picture at once. Nothing runs until
   Shift: no ticker, the watcher's OnUpdate only while a column is open out of a fight, the lists read once (till SPELLS_CHANGED
   changes them). ]]
-RD.FLY = { max = 12, gap = 2, grace = 0.25, off = 0.3, margin = 6 }
+RD.FLY = { max = 12, wide = 5, gap = 2, grace = 0.25, off = 0.3, margin = 6 }
 
 --- Your totems for a game slot (1 fire, 2 earth, 3 water, 4 air): { { id, name, icon }, ... }, one a name, the game's order.
 function RD.FlyList(slot)
@@ -4067,7 +4067,6 @@ function RD.ArmFly()
             col.count = #list
             col.bg:SetAlpha(#list > 0 and 1 or 0)
             col.size = size
-            col:SetSize(size + 2 * gap, math.max(1, #list * (size + gap) + gap))
             col.dir = nil
             RD.FlyAim(col, t)
             if col.SetFrameLevel and t.GetFrameLevel then col:SetFrameLevel((t:GetFrameLevel() or 1) + 10) end
@@ -4084,35 +4083,47 @@ function RD.ArmFly()
     return true
 end
 
---- DOWN FIRST (26 Nov 2026, Arn after the first try: "works great maybe we do down?"): a column hangs UNDER its box, the
---- first icon nearest it; only when the screen has no room below and room above does it go up. Out of a fight only (a
---- secure column is placed out of one): from RD.ArmFly, and again at each opening out of a fight (the deck may have moved).
-function RD.FlyDir(t, h)
-    local function px(fr, v) local s = fr.GetEffectiveScale and fr:GetEffectiveScale() or 1 return (v or 0) * (s or 1) end
+--- WHERE A POP-OUT GOES (26 Nov 2026, Arn: "maybe we do down?"; 28 Dec, ten trinkets hanging into the world: "they need to be close to click but if they are all the way at the
+--- top they grow down to other things" ... "if it opens up its going to grow into the healing bras"). Under its box as a LOW BLOCK, RD.FLY.wide side by side; no room under it =
+--- ONE LINE BESIDE it, as high as the box itself, over other buttons only. NEVER UP: the health stands there. To the right; off the screen there = to the left.
+--- Out of a fight only for the totems (a secure block): from RD.ArmFly, and again at each opening (the deck may have moved). Answers dir, side, how many in a line.
+function RD.FlyWhere(t, n, size, gap)
+    local function px(fr, v) return (v or 0) * (fr.GetEffectiveScale and fr:GetEffectiveScale() or 1) end
     local bottom = t.GetBottom and t:GetBottom()
-    local top = t.GetTop and t:GetTop()
-    if type(bottom) ~= "number" or type(top) ~= "number" then return "down" end
-    local need, below = px(t, h), px(t, bottom)
-    if below >= need then return "down" end
-    local screen = UIParent and UIParent.GetTop and UIParent:GetTop()
-    if type(screen) ~= "number" then return "down" end
-    return (px(UIParent, screen) - px(t, top) >= need) and "up" or "down"
+    local left = t.GetLeft and t:GetLeft()
+    local right = t.GetRight and t:GetRight()
+    local edge = UIParent and UIParent.GetRight and UIParent:GetRight()
+    local wide = math.min(math.max(n, 1), RD.FLY.wide)
+    local dir = "down"
+    if type(bottom) == "number" and px(t, bottom) < px(t, math.ceil(n / RD.FLY.wide) * (size + gap) + gap) then dir, wide = "beside", math.max(n, 1) end
+    local w, side = wide * (size + gap) + gap, "RIGHT"
+    if type(left) == "number" and type(right) == "number" and type(edge) == "number" then
+        local from, back = dir == "down" and left or right, dir == "down" and right or left
+        if px(t, from + w) > px(UIParent, edge) and px(t, back) >= px(t, w) then side = "LEFT" end
+    end
+    return dir, side, wide
+end
+function RD.FlyLay(col, t, n, size, gap, dir, side, wide)
+    local away, near = side == "LEFT" and -1 or 1, side == "LEFT" and "RIGHT" or "LEFT"
+    col:SetSize(wide * (size + gap) + gap, dir == "beside" and size or math.max(1, math.ceil(n / wide) * (size + gap) + gap))
+    for j = 1, n do                                                         -- (the first nearest its box)
+        col.b[j]:ClearAllPoints()
+        col.b[j]:SetPoint("TOP" .. near, col, "TOP" .. near, away * (gap + ((j - 1) % wide) * (size + gap)), dir == "beside" and 0 or -(gap + math.floor((j - 1) / wide) * (size + gap)))
+    end
+    col:ClearAllPoints()                                                    -- (touching its box: no gap to cross)
+    if dir == "down" then col:SetPoint("TOP" .. near, t, "BOTTOM" .. near, 0, 0)
+    else
+        local M = NS.RU and NS.RU.sizes                                     -- (a trinket's word is part of it)
+        col:SetPoint("TOP" .. near, t, "TOP" .. side, side == "RIGHT" and t.more and M and t.more * M.u or 0, 0)
+    end
 end
 function RD.FlyAim(col, t)
     if combat() or not (col and t) then return false end
-    local dir = RD.FlyDir(t, col.GetHeight and col:GetHeight() or 0)
-    if col.dir == dir then return false end
-    col.dir = dir
-    local size, gap, down = col.size or 16, RD.FLY.gap, dir == "down"
-    for j = 1, col.count or 0 do
-        local b = col.b[j]
-        b:ClearAllPoints()
-        local y = gap + (j - 1) * (size + gap)                              -- (the first nearest its box)
-        if down then b:SetPoint("TOP", col, "TOP", 0, -y) else b:SetPoint("BOTTOM", col, "BOTTOM", 0, y) end
-    end
-    col:ClearAllPoints()
-    if down then col:SetPoint("TOPLEFT", t, "BOTTOMLEFT", 0, 0)            -- (touching its box: no gap to cross)
-    else col:SetPoint("BOTTOMLEFT", t, "TOPLEFT", 0, 0) end
+    local n, size, gap = col.count or 0, col.size or 16, RD.FLY.gap
+    local dir, side, wide = RD.FlyWhere(t, n, size, gap)
+    if col.dir == dir and col.side == side then return false end
+    col.dir, col.side = dir, side
+    RD.FlyLay(col, t, n, size, gap, dir, side, wide)
     return true
 end
 
@@ -7777,26 +7788,22 @@ function RD.TrinketReadyLook(b, cooling)
     return back and "flash" or (cooling and "faint" or "lit")
 end
 --- The first word of a name, in capitals ("Burst of Knowledge" -> "BURST"); nil for none.
-function RD.TrinketWord(name)
+function RD.TrinketWord(name, asIs)
     if type(name) ~= "string" then return nil end
     local w = name:match("^%s*([^%s]+)")
     if not w then return nil end
     w = w:gsub("[,:]+$", "")
-    return w:upper()
+    return asIs and w or w:upper()
 end
 --- The chip's width: the icon, the gap, the word's box (its word, never under a "4:59").
 function RD.SizeChip(b)
+    if NS.RU and NS.RU.On() then b.chipW = nil return RD.SYS_PX end      -- the mini action bars place it themselves (Bars.lua RU.DressTrinket)
     local ww = RD.TRINK_MIN_W
     if b.word and b.word.GetStringWidth then
         local ok, w = pcall(b.word.GetStringWidth, b.word)
         if ok and type(w) == "number" and w == w then ww = math.max(ww, math.ceil(w) + 2) end
     end
     if b.num then b.num:SetSize(ww, RD.SYS_PX) RD.CenterNum(b) end
-    if NS.RU and NS.RU.On() then                             -- the mini action bars: a square like the others, no word beside it
-        b.chipW = nil
-        if b.SetHitRectInsets and not combat() then pcall(b.SetHitRectInsets, b, 0, 0, 0, 0) end
-        return RD.SYS_PX
-    end
     b.chipW = RD.SYS_PX + 3 + ww
     if b.pink then
         b.pink:ClearAllPoints()
@@ -7876,6 +7883,7 @@ function RD.ArmTrinkets()
                     b.tip = { title, "No Use: to click (trinket slot " .. (slot - 12) .. ")." .. foot }
                 end
                 b.wordText = RD.TrinketWord(nm) or ("TRINKET " .. (slot - 12))
+                b.wordPlain = RD.TrinketWord(nm, true) or ("Trinket " .. (slot - 12))
                 -- the worn slot's own icon (always known for what you wear), else the item's
                 local okT, tex = false, nil
                 if GetInventoryItemTexture then okT, tex = pcall(GetInventoryItemTexture, "player", slot) end
@@ -7883,7 +7891,7 @@ function RD.ArmTrinkets()
                 b.face:SetAlpha(1)
             elseif carry then
                 b.tip = { "Trinket " .. (slot - 12) .. ": empty", "Nothing on." .. foot }
-                b.wordText = "EMPTY"
+                b.wordText, b.wordPlain = "EMPTY", nil
                 b.face:SetAlpha(0)
             end
             if shown then
@@ -7891,7 +7899,7 @@ function RD.ArmTrinkets()
                 if b.word then b.word:SetText((RD.Deck and RD.Deck()) and b.wordText or "") end
                 RD.SizeChip(b)
             else
-                b.tip, b.wordText, b.chipW = nil, nil, nil
+                b.tip, b.wordText, b.wordPlain, b.chipW = nil, nil, nil, nil
                 if b.word then b.word:SetText("") end
                 b.face:SetAlpha(0)
                 b:Hide()
@@ -7922,6 +7930,7 @@ function RD.PaintTrinkets()
                 else pcall(b.num.SetCooldown, b.num, 0, 0) end
             end
             if b.word then if cooling then b.word:Hide() else b.word:Show() end end
+            if b.more and b.cd and b.cd.SetHideCountdownNumbers then b.cd:SetHideCountdownNumbers(cooling) end    -- (a hidden time: on its picture)
             RD.TrinketReadyLook(b, cooling)
             if b.cooling and not cooling and type(s) == "number" and NS.RO then NS.RO.Ready(b) end    -- (hidden = not known)
             b.cooling = cooling
