@@ -36,7 +36,7 @@ CU.LIST = {
       tip = "A warlock trading health for mana. Only when the game shows his cast (often not in a fight)." },
     { key = "crit",  name = "Revelation",  cat = "YOUR PROCS", kind = "bar",    spell = 1323418, word = "CRIT",
       look = "word", sound = "off", say = "Crit",
-      tip = "The Revelation weapon enchant: your next spell will crit. On the synergy bar." },
+      tip = "The Revelation weapon enchant: your next spell will crit. At the top of the deck." },
     { key = "rip",   name = "Riptide",     cat = "SHAMAN",     kind = "middle", spell = "Riptide", word = "Chain Heal",
       look = "word", sound = "off", say = "Chain Heal",
       tip = "Whoever carries your Riptide: your Chain Heal lands harder there." },

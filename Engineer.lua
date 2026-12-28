@@ -66,17 +66,24 @@ EN.HEAD_DECK = { { key = "los", x = 0, w = 34 }, { key = "range", x = 37, w = 34
 -- up top ... make them fit that icon tallness"): the strip is the icons' 22 px tall, and the Riptide bar is six 22 px
 -- squares (6 x 22 + its 2 px edge), its Riptide icon as big as the kick and the tools
 EN.HEAD_DECK_H = 22
+-- THE BAR IS GONE WHERE THE LINE STANDS (27 Dec 2026, Arn: "we can remove the top bar now that there is a line on the
+-- frame"): with "Time on the box" on, the fifth box is only the place Revelation's CRIT shows in - no edge, no bar, as wide
+-- as the badge. Switched off, the synergy bar is back.
+EN.HEAD_LINE = { EN.HEAD_DECK[1], EN.HEAD_DECK[2], EN.HEAD_DECK[3], EN.HEAD_DECK[4], { key = "rip", x = 198, w = 40 } }
+--- Does the synergy bar stand on top (nobody sees the time on the boxes then)?
+function EN.BarUp() local RD = NS.RD return not (RD and RD.Sw and RD.Sw("timeline")) end
 --- The boxes and their height for the surface showing now: the deck's bigger ones, else the console's / radar's.
 function EN.Heads()
     local RD = NS.RD
     if RD and RD.Deck and RD.Deck() then
         -- a narrow window (16 Nov 2026, down to Ellesmere's width): the three boxes shrink to fit beside the switches button
         local room = (tonumber(RD.deckInnerW) or 999) - 18
-        local full = EN.HEAD_DECK[#EN.HEAD_DECK].x + EN.HEAD_DECK[#EN.HEAD_DECK].w
-        if room >= full then return EN.HEAD_DECK, EN.HEAD_DECK_H end
+        local set = EN.BarUp() and EN.HEAD_DECK or EN.HEAD_LINE
+        local full = set[#set].x + set[#set].w
+        if room >= full then return set, EN.HEAD_DECK_H end
         local k = math.max(0.3, room / full)
         EN.headNarrow = EN.headNarrow or {}
-        for i, h in ipairs(EN.HEAD_DECK) do
+        for i, h in ipairs(set) do
             local n = EN.headNarrow[i] or {}
             n.key, n.x, n.w = h.key, math.floor(h.x * k), math.floor(h.w * k)
             EN.headNarrow[i] = n
@@ -173,6 +180,7 @@ function EN.HeadBoxes()
         q:ClearAllPoints()
         q:SetPoint("CENTER", f, "TOPLEFT", x0 + h.x + h.w / 2, y)
         q:SetShown(wanted(h.key))
+        if h.key == "rip" then for _, t in ipairs(q.edges) do t:SetShown(EN.BarUp()) end end
         if h.key == "cc" then                         -- a click says it again (EN.LossSay): a plain frame, fine in a fight
             if not q.saysOnClick then
                 q:SetScript("OnMouseDown", function() EN.LossSay("click") end)
@@ -549,13 +557,15 @@ end
 --[[ THE TIME ON THE BOX (27 Dec 2026, Arn: "it's crucial for the shaman to know how much longer [their] Riptide has ... if we
   could just present that information somehow on the frame ... now there's enough cooldown where I could Riptide 2 people").
   A thin line in the gap under each person's health: YOUR mark on them (RD.LineFor: Riptide, Light's Vigil, Oath of Light,
-  Rejuvenation / Regrowth), running out from right to left on that person's own clock; grey once the heal it helps would
-  land too late. The heal cue's word carries the seconds under EN.LINE_SECS where the box has room. No row under the
+  Rejuvenation / Regrowth), running out from right to left on that person's own clock. YELLOW = the last moment to start the
+  heal it helps (one global cooldown before too late), RED = started now it would land after the buff is gone (Arn, 27 Dec:
+  "itll turn the bar yellow when its at the cast time and red where the buff will be gone if i start cast now"); how long that
+  heal takes = your own last cast of it, timed (FM.TimeCast), plus your lag. The heal cue's word carries the seconds under EN.LINE_SECS where the box has room. No row under the
   health: the line lies on the health's foot, its left two thirds (the right side stays clear). Our own clock and plain
   numbers: one GetTime a tick, ten ticks a second, and only while a line is up. Switch `timeline`, on. ]]
 EN.LINE_H, EN.LINE_EVERY, EN.LINE_SECS = 3, 0.1, 60
-EN.LINE_LATE = { 0.48, 0.43, 0.55, 1 }                    -- art
-EN.LINE_COL = { rip = { 0.24, 1.00, 0.75, 1 }, vigil = { 1.00, 0.85, 0.35, 1 }, oath = { 1.00, 0.94, 0.66, 1 },   -- art
+EN.LINE_NOW, EN.LINE_LATE = { 1.00, 0.86, 0.10, 1 }, { 1.00, 0.20, 0.16, 1 }                                     -- art
+EN.LINE_COL = { rip = { 0.24, 1.00, 0.75, 1 }, vigil = { 0.62, 0.80, 1.00, 1 }, oath = { 0.90, 0.92, 1.00, 1 },   -- art (none yellow or red)
                 swift = { 0.62, 1.00, 0.42, 1 } }                                                                   -- art
 EN.lines = {}                                             -- the boxes whose line is up
 --- Where a box's line runs: in the gap over `row`, nil = on the health's foot. Out of a fight.
@@ -593,9 +603,10 @@ function EN.LinePaint(sp, now)
     if left <= 0 then return false end
     t.tex:SetWidth(math.max(1, t.full * math.min(1, left / t.len)))
     local late = left <= t.lead
-    if t.late ~= late then
-        t.late = late
-        local c = late and EN.LINE_LATE or t.col
+    local step = late and "late" or left <= t.lead + t.warn and "now" or "ok"
+    if t.step ~= step then
+        t.step, t.late = step, late
+        local c = late and EN.LINE_LATE or step == "now" and EN.LINE_NOW or t.col
         t.tex:SetColorTexture(c[1], c[2], c[3], c[4])
     end
     local q = sp.cue
@@ -617,7 +628,8 @@ function EN.LineSet(sp, untilAt, len, lead, kind)
     end
     local RD = NS.RD
     t.untilAt, t.len, t.lead, t.col = untilAt, math.max(1, len or 15), lead or 0, EN.LINE_COL[kind] or EN.LINE_COL.rip
-    t.late, t.said = nil, nil
+    t.warn = NS.FM and NS.FM.SeqGcd and NS.FM.SeqGcd() or 1.5
+    t.step, t.late, t.said = nil, nil, nil
     t.secs = not (RD and RD.BoxHas) or RD.BoxHas(sp, "tags")
     EN.lines[sp] = true
     EN.LinePaint(sp, now)
@@ -1324,11 +1336,28 @@ local function ripShape(q, B, n, share)
     L.RIGHT:ClearAllPoints() L.RIGHT:SetPoint("TOPLEFT", q, "TOPLEFT", x1 - 2, -1) L.RIGHT:SetSize(2, h - 2)
 end
 local function ripLate(B, on) for _, t in pairs(B.late) do t:SetShown(on) end end
+--- The bar's own parts seen or not (Revelation's CRIT hangs on the same box and stays).
+local function ripParts(B, on)
+    if B.parts == on then return end
+    B.parts = on
+    for _, t in ipairs({ B.bar, B.iconBack, B.icon, B.count }) do t:SetShown(on) end
+    if not on then
+        ripLate(B, false)
+        for _, t in ipairs(B.ticks) do t:Hide() end
+    end
+end
 function EN.RipPaint()
     local q = EN.heads and EN.heads.rip
     local RD = NS.RD
     if not (q and q:IsShown() and RD) then return false end
+    if not EN.BarUp() then                                     -- (the line on the boxes says it: nothing up here, no ticker)
+        if q.rip then ripParts(q.rip, false) end
+        q:SetScript("OnUpdate", nil)
+        q.ripTicking = nil
+        return false
+    end
     local B = EN.RipBuild(q)
+    ripParts(B, true)
     local now = GetTime()
     local st = EN.SynergyNow(now)
     local step = (st and EN.PayTime(st.payoff) or 2.5) + EN.Lag()

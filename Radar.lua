@@ -1823,7 +1823,7 @@ RD.SW = {
     { key = "shield", group = "LOOK",      name = "Shields",                 layout = true,
       tip = "A thin pale line along the top of the health: how much their shield still takes. The end of the health goes dark when a debuff will swallow that much healing." },
     { key = "timeline", group = "LOOK",    name = "Time on the box",         layout = true,
-      tip = "A thin line under their health while they carry your Riptide, Light's Vigil, Oath of Light, Rejuvenation or Regrowth. It runs out with the spell and turns grey when the heal it helps would land too late." },
+      tip = "A thin line under their health while they carry your Riptide, Light's Vigil, Oath of Light, Rejuvenation or Regrowth. It runs out with the spell. Yellow: start the heal it helps now. Red: started now, it would land too late. Off: a bar on top counts your newest one down instead." },
     { key = "bb",     group = "LOOK",      name = "Black box",               tip = "The red light and the keypad under the window." },
     -- RAID GROUPS (21 Nov 2026, BiS Cues sheet 6, Arn picked B + its own switch). OFF until switched on (`off`, see RD.Sw),
     -- and left alone by the presets and RESET's "everything on" - they change where boxes stand, not what a box shows.
@@ -1851,15 +1851,15 @@ RD.SW = {
     -- 24 Nov 2026 (Arn picked B off https://claude.ai/artifact/JF6RHHUBM5YTDrTRvWSz8o - "no i dont want reload"): live only
     { key = "jmp",    group = "SHAMAN",    name = "Chain Heal jumps",         off = true,
       tip = "JMP at the right end of the Mana vs boss strip: how many people your Chain Heals hit this fight, on average, out of 3. Gold at 2.5 and up, amber from 1.5, red under (one target - cast a Healing Wave there). Starts again at each pull." },
-    { key = "rip",    group = "SHAMAN",    name = "Riptide + synergy bar",    tip = "A Riptide mark on whoever has yours, and the synergy bar on top: how many of YOUR Chain Heals (your cast time and lag) still land before it runs out; the Riptide icon lights when the next one would be too late." },
+    { key = "rip",    group = "SHAMAN",    name = "Riptide",                  tip = "Chain Heal on the box of whoever has your Riptide, while one started now still lands in time. With \"Time on the box\" off, also a bar on top: how many of YOUR Chain Heals (your cast time and lag) still land before it runs out; the Riptide icon lights when the next one would be too late." },
     { key = "oath",   group = "PALADIN",   name = "Oath of Light cue",        tip = "Holy Light in the middle of the box of whoever carries your Oath of Light: your heals land harder there." },
-    { key = "vigil",  group = "PALADIN",   name = "Light's Vigil + synergy",  tip = "Holy Shock in the middle of the box of whoever carries your Light's Vigil (that Holy Shock skips its cooldown and splashes their party), and the synergy bar on top counting its 30 s down." },
-    { key = "swift",  group = "DRUID",     name = "Swiftmend + synergy",      tip = "Swiftmend in the middle of the box of whoever carries your Rejuvenation or Regrowth while it is ready, and the synergy bar on top: your newest one's time left." },
+    { key = "vigil",  group = "PALADIN",   name = "Light's Vigil",  tip = "Holy Shock in the middle of the box of whoever carries your Light's Vigil (that Holy Shock skips its cooldown and splashes their party). With \"Time on the box\" off, also a bar on top counting its 30 s down." },
+    { key = "swift",  group = "DRUID",     name = "Swiftmend",      tip = "Swiftmend in the middle of the box of whoever carries your Rejuvenation or Regrowth while it is ready. With \"Time on the box\" off, also a bar on top: your newest one's time left." },
     -- 20 Nov 2026 (Arn: "remember all these are toggles"): the warlock's Hellfire and Life Tap (Burn.lua), Revelation (Reveal.lua)
     { key = "hell",   group = "YOUR GROUP", name = "Hellfire box",            tip = "A warlock's box catches fire while he channels Hellfire (it burns him every second). The game draws it, even in a fight." },
     { key = "hellvoice", group = "YOUR GROUP", name = "Hellfire voice",       tip = "Your PC's voice says \"Hellfire\" when a warlock's box catches fire. At most once every 12 s a warlock." },
     { key = "tap",    group = "YOUR GROUP", name = "Life Tap tag",            tip = "TAP in amber under a warlock's name for 3 s after he trades health for mana. Only when the game shows his cast (often not in a fight)." },
-    { key = "crit",   group = "EXTRAS",    name = "Revelation CRIT",          tip = "The Revelation weapon enchant's proc: a gold CRIT on the synergy bar while your next spell will crit. The game draws it, even in a fight." },
+    { key = "crit",   group = "EXTRAS",    name = "Revelation CRIT",          tip = "The Revelation weapon enchant's proc: a gold CRIT at the top of the deck while your next spell will crit. The game draws it, even in a fight." },
 }
 RD.SW_PRESETS = {
     full = { names = true, head = true, edges = true, pets = true, attn = true, target = true, kicks = true, cures = true, cast = true, alerts = true, cc = true,
@@ -6931,6 +6931,8 @@ function RD.RipMarks()
         if sp.line then EN.LineSet(sp, RD.LineFor(line and key, now)) end
     end
     RD.cueTold = still
+    -- (a Riptide's own end too: the bar's ticker did it, and the bar is gone where the line stands)
+    if nextAt and (not cueNext or nextAt < cueNext) then cueNext = nextAt end
     RD.CueArm(cueNext)
 end
 
@@ -7123,11 +7125,21 @@ end
 --- a cast started later lands after the buff is gone (Arn, 21 Nov). Plain numbers only; the book's own cast time.
 function RD.CueLead(spell)
     local FM, EN = NS.FM, NS.EN
+    local mine = FM and FM.CastSecs and FM.CastSecs(spell)              -- your own last one, timed (FM.TimeCast)
+    if mine then return mine + ((EN and EN.Lag and EN.Lag()) or 0) end
     local ct = (FM and FM.SeqCastTime and spell and FM.SeqCastTime(spell)) or 2.5
     if spell ~= "Chain Heal" and FM and FM.CAST_GUESS and ct == FM.CAST_GUESS then ct = 0 end   -- (an instant)
     local haste = (FM and FM.Haste and FM.Haste()) or 0
     return ct / (1 + haste / 100) + ((EN and EN.Lag and EN.Lag()) or 0)
 end
+-- your cast begins: timed; a new length for a spell a mark waits for = the marks and the lines asked again
+RD.castEv = CreateFrame("Frame")
+if RD.castEv.RegisterUnitEvent then RD.castEv:RegisterUnitEvent("UNIT_SPELLCAST_START", "player") else RD.castEv:RegisterEvent("UNIT_SPELLCAST_START") end
+RD.castEv:SetScript("OnEvent", function(_, _, unit)
+    if unit ~= "player" or not NS.FM.TimeCast then return end
+    local _, new = NS.FM.TimeCast()
+    if new and NS.EN and next(NS.EN.lines or {}) then RD.RipMarks() end
+end)
 --- The time a person's box shows: YOUR mark on them - its end, its length, how long before the end it is too late to start
 --- the heal it helps, and which mark. Riptide first, else the class cue with the highest prio. The marks themselves are
 --- kept whatever the cue switches say; nothing when nobody is marked.

@@ -16477,7 +16477,7 @@ do
         local list, H = NS.EN.Heads()
         local q = NS.EN.heads and NS.EN.heads.los
         local pt, rel, rp = NS.EN.HeadSpot("los")
-        ok(list == NS.EN.HEAD_DECK and H == NS.EN.HEAD_DECK_H and q and q.__h == H and q.__w >= 34 and pt == "CENTER",
+        ok(list == NS.EN.HEAD_LINE and H == NS.EN.HEAD_DECK_H and q and q.__h == H and q.__w >= 34 and pt == "CENTER",
            "the deck's LOS / RNG / OVH boxes: taller, sized to three letters, the word centred on its box", q and q.__w)
     end
     -- NAMES IN THE TARGET BOX TOO (Arn: "names here too"): a plain name as a callsign, a hidden (secret) one handed whole
@@ -17649,11 +17649,30 @@ do
                 NS.FM.Ranks = function(n) if n == "Riptide" then return { { rank = "Rank 1", spell = 408521 } } end return keepRanks(n) end
                 RD.Arm()
                 local rq = EN.heads and EN.heads.rip
-                ok(rq and rq:IsShown(), "a shaman who knows Riptide: the Riptide bar on top")
+                do  -- THE LINE STANDS ON THE BOXES: NO BAR ON TOP (27 Dec 2026)
+                    ok(RD.Sw("timeline") and rq and rq:IsShown() and rq.__w == 40 and not rq.edges[1]:IsShown(), "the time on the boxes: up top only the CRIT's place, no edge", rq and rq.__w)
+                    local a, keepT, late = nil, _G.C_Timer, {}
+                    for _, sp in ipairs(RD.spokes) do if sp.unit and sp.unit:find("^party") and sp.deckPlate:IsShown() then a = sp break end end
+                    _G.C_Timer = { After = function(sec, fn) late[#late + 1] = { sec, fn } end }
+                    RD.lastClick, RD.lastClickAt = a, GetTime()
+                    RD.RipCast(GetTime())
+                    ok(a.ripMark:IsShown() and EN.RipPaint() == false and not (rq.rip and rq.rip.bar:IsShown()) and not rq:GetScript("OnUpdate"),
+                       "a Riptide out: the mark on the box, no bar, nothing ticking up there")
+                    ok(#late > 0 and late[#late][1] > 5 and late[#late][1] <= 15.1, "its end has a timer of its own", late[1] and late[1][1])
+                    RD.rips[RD.RipKey(a.unit)] = GetTime() - 0.1
+                    late[#late][2]()
+                    ok(not a.ripMark:IsShown(), "and when it comes the mark goes")
+                    RD.rips, RD.ripLast, RD.ripNext, RD.cueArmed, _G.C_Timer = {}, nil, nil, nil, keepT
+                    RD.RipMarks()
+                end
+                RD.SetSw("timeline", false)
+                rq = EN.heads and EN.heads.rip
+                ok(rq and rq:IsShown() and rq.edges[1]:IsShown(), "the time on the boxes off: the Riptide bar on top again")
                 EN.RipPaint()
                 ok(rq.__h == RD.SYS_PX and math.abs(rq.__w - (6 * RD.SYS_PX + 2)) <= 1 and rq.rip.icon.__w >= RD.SYS_PX - 3,
                    "the Riptide bar: six icon-sized squares, the strip the icons' height (Arn: \"keep the icons consistent\")",
                    tostring(rq.__w) .. " x " .. tostring(rq.__h) .. ", icon " .. tostring(rq.rip.icon.__w))
+                RD.SetSw("timeline", true)
                 local tsp
                 for _, sp in ipairs(RD.spokes) do if sp.unit and sp.unit ~= "player" and sp.unit:find("^party") and sp.deckPlate:IsShown() then tsp = sp break end end
                 RD.lastClick, RD.lastClickAt = tsp, GetTime()
@@ -17667,7 +17686,34 @@ do
                     RD.rips[rk] = t0 + len / 2 RD.RipMarks()
                     ok(math.abs(t.tex.__w - t.full / 2) < 0.01 and t.late == false, "half its time: half the line, still in time", t.tex.__w)
                     RD.rips[rk] = t0 + lead - 0.05 RD.RipMarks()
-                    ok(t:IsShown() and t.late == true and not tsp.cue.word:IsShown(), "too late for a Chain Heal: the word goes, the line stays, grey")
+                    ok(t:IsShown() and t.late == true and not tsp.cue.word:IsShown(), "too late for a Chain Heal: the word goes, the line stays")
+                    do  -- yellow, then red (27 Dec): by the cast time of your own last one
+                        local FM, kI, kH = NS.FM, _G.UnitCastingInfo, _G.UnitSpellHaste
+                        local function col() local c = t.tex.__color return c[1] .. "/" .. c[2] end
+                        local function is(c) return col() == c[1] .. "/" .. c[2] end
+                        local function at(sec) RD.rips[rk] = GetTime() + sec RD.RipMarks() end
+                        ok(is(EN.LINE_LATE), "red: started now it lands too late", col())
+                        at(lead + 0.5) ok(is(EN.LINE_NOW) and tsp.cue.word:IsShown(), "yellow: start it now, and the word still stands", col())
+                        at(lead + FM.SeqGcd() + 0.3) ok(is(EN.LINE_COL.rip), "before that: its own colour", col())
+                        local cast, hidden = { "Chain Heal", "", 1, 10000, 11800 }, false
+                        _G.UnitCastingInfo = function(u) if u == "player" and cast then return unpack(cast) end end
+                        _G.UnitSpellHaste = function() if hidden then return secret() end return 0 end
+                        at(1.8 + EN.Lag() + 0.2)
+                        ok(is(EN.LINE_LATE), "(by the book's 2.5 s: red)", col())
+                        fire(RD.castEv, "UNIT_SPELLCAST_START", "player")
+                        ok(FM.CastSecs("Chain Heal") == 1.8 and math.abs(RD.CueLead("Chain Heal") - 1.8 - EN.Lag()) < 0.001 and is(EN.LINE_NOW),
+                           "your cast took 1.8 s: yellow at once, by the real cast", col())
+                        _G.UnitSpellHaste = function() if hidden then return secret() end return 20 end
+                        ok(math.abs(FM.CastSecs("Chain Heal") - 1.5) < 0.001, "20% haste since: scaled", FM.CastSecs("Chain Heal"))
+                        hidden = true
+                        ok(FM.CastSecs("Chain Heal") == 1.8, "the haste hidden in a fight: the last cast as it was")
+                        fire(RD.castEv, "UNIT_SPELLCAST_START", "party1")
+                        cast = { secret(), "", 1, secret(), secret() }
+                        fire(RD.castEv, "UNIT_SPELLCAST_START", "player")
+                        ok(FM.CastSecs("Chain Heal") == 1.8, "a hidden cast bar: nothing learned, nothing compared")
+                        _G.UnitCastingInfo, _G.UnitSpellHaste, FM.timed = kI, kH, {}
+                        for k, c in pairs(EN.LINE_COL) do ok(not (c[1] > .95 and c[3] < .5), "no line is yellow or red of itself: " .. k) end
+                    end
                     local other
                     for _, sp in ipairs(RD.spokes) do if sp ~= tsp and sp.line and sp.unit and RD.RipKey(sp.unit) ~= rk and sp.deckPlate:IsShown() then other = sp break end end
                     RD.rips[rk], RD.rips[RD.RipKey(other.unit)] = t0 + len, t0 + len / 4
@@ -17753,6 +17799,7 @@ do
                 ok(tsp.ripHold and tsp.ripHold:GetFrameLevel() > tsp.heal:GetFrameLevel() + 1,
                    "the mark sits OVER the health bar (pip + 1), not on the plate under it (Arn: no mark on sushii)",
                    tsp.ripHold and tsp.ripHold:GetFrameLevel(), tsp.heal:GetFrameLevel())
+                RD.SetSw("timeline", false)                        -- (the bar itself: only where the line is off)
                 ok(EN.RipPaint() == true and rq.rip.bar:GetValue() > 14 and rq.rip.iconK < 1 and rq.rip.icon:GetAlpha() == 1, "the bar full, the Riptide icon greyed (never see-through): time for Chain Heals")
                 ok(rq.rip.over and rq.rip.over:GetFrameLevel() > rq.rip.bar:GetFrameLevel(),
                    "the Riptide icon and the lines on a layer OVER the bar's fill (Arn: \"keep riptide on top of the duration bar\")")
@@ -17795,6 +17842,7 @@ do
                     RD.rips, RD.ripLast, RD.ripNext = {}, nil, nil
                     RD.RipMarks()
                 end
+                RD.SetSw("timeline", true)
                 -- THE CLASS HEAL CUES (Arn: "build all three"): Oath of Light, Light's Vigil, Swiftmend - our own clock of our casts
                 do
                     local keepTex, keepRanks2 = _G.C_Spell.GetSpellTexture, NS.FM.Ranks
@@ -18235,6 +18283,13 @@ do
                 NS.FM.Ranks, RD.rips, RD.ripLast = keepRanks, keepRips, nil
                 RD.Arm()
                 ok(not (EN.heads.rip and EN.heads.rip:IsShown()), "no Riptide known: no bar")
+                EN.heads.rip:Show()
+                RD.SetSw("timeline", true)
+                EN.heads.rip:Show()
+                EN.RipPaint()
+                local B = EN.heads.rip.rip
+                ok(B and not B.bar:IsShown() and not B.icon:IsShown() and not B.count:IsShown() and not B.ticks[1]:IsShown(), "switched back on: every part of the bar gone")
+                RD.Arm()
             end
             -- PARTY MANA (Arn: "a way to only show once they are all below a certain percentage" - "50%")
             do

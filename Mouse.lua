@@ -691,11 +691,35 @@ FM.GCD_BASE = 1.5
 FM.GCD_FLOOR = 1.0
 FM.SEQ_MAX = 14
 --- Your spell haste in %, plain, or 0 (unknown counts as none).
-function FM.Haste()
-    if not UnitSpellHaste then return 0 end
+function FM.Haste() return FM.HasteSaid() or 0 end
+--- The same, nil when the client does not say (hidden in a fight).
+function FM.HasteSaid()
+    if not UnitSpellHaste then return nil end
     local ok, h = pcall(UnitSpellHaste, "player")
-    if not ok or (NS.Secret and NS.Secret(h)) or type(h) ~= "number" or h ~= h then return 0 end
+    if not ok or (NS.Secret and NS.Secret(h)) or type(h) ~= "number" or h ~= h then return nil end
     return math.max(0, math.min(h, 400))
+end
+--[[ YOUR OWN CASTS TIMED (27 Dec 2026, Arn: "it sees the spell it sees the cast time and itll turn the bar yellow when its
+  at the cast time and red where the buff will be gone if i start cast now"). The book's cast time may or may not have the
+  haste in it and the haste may be hidden in a fight; the cast bar of the cast you just began is the truth: its end less its
+  start. Kept by the spell's name with the haste of that moment, and scaled only while both hastes are known. ]]
+FM.timed = {}
+function FM.TimeCast()
+    if not UnitCastingInfo then return nil end
+    local ok, name, _, _, s, e = pcall(UnitCastingInfo, "player")
+    if not ok then return nil end
+    for _, v in ipairs({ name or false, s or false, e or false }) do if NS.Secret and NS.Secret(v) then return nil end end
+    if type(name) ~= "string" or type(s) ~= "number" or type(e) ~= "number" or e <= s or e - s > 15000 then return nil end
+    local old = FM.CastSecs(name)
+    FM.timed[name] = { secs = (e - s) / 1000, haste = FM.HasteSaid() }
+    return name, not old or math.abs(old - FM.timed[name].secs) > 0.05
+end
+--- How long that spell's cast takes you now, off your last one; nil = not cast since you logged in.
+function FM.CastSecs(name)
+    local t = name and FM.timed[name]
+    if not t then return nil end
+    local h = t.haste and FM.HasteSaid()
+    return h and t.secs * (1 + t.haste / 100) / (1 + h / 100) or t.secs
 end
 --- The global cooldown your casts start, in seconds.
 function FM.SeqGcd()
