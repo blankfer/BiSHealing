@@ -13226,7 +13226,7 @@ do
         -- and the flight deck's target box: its job is written on it (Arn: "with what the box is for")
         local q, onBox = fs.__parent, false
         while q do if q == NS.BB.rail or (RD.deckBox and q == RD.deckBox) then onBox = true break end q = q.__parent end
-        if not placard[fs] and not onBox and fs.__parent:GetAlpha() > 0 then       -- (the deck's MIND CONTROL waits unseen)
+        if not placard[fs] and not onBox and fs.__parent:GetAlpha() > 0 and fs.__parent:IsShown() then       -- (the deck's MIND CONTROL waits unseen; its name lines are hidden here)
             while p do if p == f then if t and t ~= "" and not t:match("^%d+%%?$") and t ~= "?" and t ~= "(secret)" then names = names + 1 end break end p = p.__parent end
         end
     end
@@ -20421,8 +20421,8 @@ do
             for _, k in ipairs({ "cure", "nocure", "reduce", "noheal", "mc", "armor", "past" }) do keepOn[k] = CU.DB().on[k] CU.DB().on[k] = nil end
             local SG = NS.SG
             for _, k in ipairs({ "cure", "nocure", "reduce", "noheal", "mc", "past" }) do ok(CU.On(k), "on to start: " .. k) end
-            ok(not CU.On("armor") and not CU.BY.oath.start and not CU.BY.hell.start, "tank armor and the others wait for a yes")
-            for _, k in ipairs({ "cure", "nocure", "reduce", "noheal", "mc", "past" }) do CU.DB().on[k] = false end
+            ok(CU.On("armor") and not CU.BY.oath.start and not CU.BY.hell.start, "tank armor starts on too (Arn's pick, 27 Dec); the others wait for a yes")
+            for _, k in ipairs({ "cure", "nocure", "reduce", "noheal", "mc", "armor", "past" }) do CU.DB().on[k] = false end
             ok(not CU.On("cure"), "a no is kept")
             local keepDC, keepSG, keepSGs = sp.dc, sp.sg, sp.sgs
             sp.dc, sp.sg, sp.sgs = nil, nil, nil
@@ -22444,6 +22444,134 @@ end
     _G.C_SpecializationInfo, _G.UnitClass, NS.Plain, SP.on = keep.S, keep.U, keep.P, keep.on
     rawset(_G, "C_Traits", keep.T)
     rawset(_G, "C_Timer", keep.C)
+end)()
+
+-- WHAT THE BOSS DOES NEXT (27 Dec 2026, BossTimes.lua + BossBook.lua, dev/bosslearn.py)
+;(function()
+    local BT, RD, DC, SG, CU, FA = NS.BT, NS.RD, NS.DC, NS.SG, NS.CU, NS.FA
+    ok(BT and NS.BOSSBOOK and NS.BOSSBOOK.pulls > 100, "the book the learner wrote is loaded")
+    local n, bad = 0, 0
+    for id, e in pairs(NS.BOSSBOOK.bosses) do
+        ok(type(id) == "number" and type(e.name) == "string", "a boss by its number")
+        for _, r in ipairs(e) do
+            n = n + 1
+            if not (r.id and BT.WHO[r.who] and r.first and r.said >= 4 and r.right >= 0.85 * r.said and (not (r.clock or r.many) or r.every)
+                    and (not r.many or r.school)) then bad = bad + 1 end
+        end
+    end
+    ok(n >= 5 and bad == 0, "every row proved itself: 85 of 100, at least four times", n, bad)
+    local def, at, bd
+    for i, s in ipairs(RD.SW) do if s.key == "bosstimes" then def, at = s, i elseif s.key == "bossdebuff" then bd = i end end
+    ok(def and def.group == "BOSS" and at == bd + 1 and BT.On() and RD.SW_PRESETS.full.bosstimes, "a switch in the BOSS group, on to start")
+
+    local keep = { T = _G.GetTime, book = NS.BOSSBOOK, list = NS.DD.LIST, types = DC.MyTypes, raid = _G.IsInRaid, sec = _G.C_Secrets, active = RD.Active }
+    local clock = 1000
+    _G.GetTime = function() return clock end
+    local function to(sec) clock = 1000 + sec BT.Tick() end
+    local function say(i) local l = BT.win and BT.win:IsShown() and BT.win.lines[i] return l and l:IsShown() and (l.text:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) or nil end
+    local function secs(i) return BT.win.lines[i].secs:GetText() end
+    NS.BOSSBOOK = { pulls = 9, bosses = { [7] = { name = "Boss", pulls = 9, care = { 501, 502 },
+        { id = 11, name = "Wave", who = "all", first = 20, every = 25, clock = true, right = 9, said = 9 },
+        { id = 12, name = "Drift", who = "tank", first = 40, every = 30, school = 32, many = 3, right = 9, said = 9 },
+        { id = 13, name = "Once", who = "one", first = 60, right = 9, said = 9 } } } }
+    NS.DD.LIST = { [501] = { act = "nodispel", dtype = "Magic", name = "Mark" }, [502] = { act = "reduce", cut = 0.5, name = "Cut" },
+                   [503] = { act = "past", pct = 0.9, name = "Bleed", where = "Other Boss, Somewhere" }, [504] = { act = "noheal", name = "Veil", where = "Not Other Boss" } }
+    DC.MyTypes = function() return { Magic = true } end
+    _G.IsInRaid = function() return true end
+    fire(BT.ev, "ENCOUNTER_START", 7, "Boss", 1, 20)
+    ok(BT.running and BT.drive:IsShown() and say(1) == "Don't cure Mark" and say(2) == "Cut: heals 50% weaker", "the pull: what not to cure, where heals land weaker", say(1), say(2))
+    to(11) ok(say(1) == "Don't cure Mark" and say(2) == nil, "ten seconds on: only what not to cure stays")
+    to(13.9) ok(say(1) == "Don't cure Mark", "more than six seconds ahead: not said yet")
+    to(15) ok(say(1) == "Wave  everyone" and secs(1) == "5" and say(2) == "Don't cure Mark", "said ahead: what, on whom, the seconds", say(1), secs(1))
+    to(18.5) ok(BT.win.lines[1].tone == "now" and secs(1) == "2", "the last two seconds: red")
+    to(20.5) ok(secs(1) == "now", "it lands: now")
+    to(22) ok(say(1) == "Don't cure Mark", "and gone")
+    to(41) ok(say(1) == "Wave  everyone" and say(2) == "Drift  the tank" and secs(1) == "now" or say(1) == "Drift  the tank", "the next by its own pace", say(1), say(2))
+    local function hit(unit, school, what) fire(BT.ev, "UNIT_COMBAT", unit, what or "WOUND", "", 1, school) end
+    ok(BT.ears and BT.ev.__events and BT.ev.__events.UNIT_COMBAT, "a heard row: it listens")
+    -- the drifting one: three people hit by shadow at once set its clock
+    local st
+    for _, s in ipairs(BT.rows) do if s.row.id == 12 then st = s end end
+    to(43) hit("raid1", 32) hit("raid2", 32) hit("raid2", 32) hit("target", 32) hit("raid4", 4) hit("raid5", 32, "HEAL") hit(secret(), 32) hit("raid6", secret())
+    ok(st.due == 40 and not st.last, "two people, a target, another school, a heal, a hidden one: not its hit", st.due)
+    hit("raid3", 32)
+    ok(st.last == 43 and st.due == 73, "the third: heard, its clock set again", st.due)
+    hit("raid7", 32) ok(st.due == 73, "the same burst counts once")
+    to(50) hit("raid1", 32) hit("raid2", 32) hit("raid3", 32) ok(st.due == 73, "sooner than half its pace: something else")
+    to(78) ok(st.due == nil and say(1) ~= "Drift  the tank", "not heard: it keeps quiet instead of guessing")
+    to(90) hit("raid1", 32) hit("raid2", 32) hit("raid3", 32) ok(st.due == 120, "heard again: it is back")
+    to(104.5) hit("raid1", 32) hit("raid2", 32) hit("raid3", 32) to(105.3) hit("raid1", 32) hit("raid2", 32) hit("raid3", 32)
+    ok(st.due == 120, "one long burst that began too soon is not its hit when it runs on", st.due)
+    for _, s in ipairs(BT.rows) do if s.row.id == 13 then ok(s.due == nil, "one with no pace: said once") end end
+    -- the cost
+    local Cost = dofile("../_bisdev/dev/cost.lua")
+    to(115) BT.Tick()
+    local calls, by = Cost.Count(function() for _ = 1, 10 do BT.Tick() end end)
+    ok(calls <= 60, "a second of a boss fight: <= 60 client calls", calls, Cost.Top(by, 4))
+    print(("   cost: what the boss does next, one second = %d calls (%s)"):format(calls, Cost.Top(by, 3)))
+    fire(BT.ev, "ENCOUNTER_END", 7, "Boss", 1, 20, 0)
+    ok(not BT.running and not BT.drive:IsShown() and not BT.win:IsShown() and not BT.ears and not BT.ev.__events.UNIT_COMBAT, "the end: nothing runs, nothing listens")
+    clock = 5000 fire(BT.ev, "READY_CHECK")
+    ok(BT.running and say(1) == "Don't cure Mark" and say(2) == "Cut: heals 50% weaker" and not BT.ears, "a ready check after a wipe: said before the pull")
+    clock = 5011 BT.Tick() ok(not BT.running, "for ten seconds")
+    fire(BT.ev, "ENCOUNTER_START", 7, "Boss", 1, 20) fire(BT.ev, "ENCOUNTER_END", 7, "Boss", 1, 20, 1) fire(BT.ev, "READY_CHECK")
+    ok(not BT.running, "after a kill: nothing to say")
+    -- a boss nobody has a log of: our own list knows it by name
+    fire(BT.ev, "ENCOUNTER_START", 99, "Other Boss", 1, 20)
+    ok(say(1) == "Bleed: heal past 90%" and say(2) == nil, "an unknown boss: what our own list says about it", say(1))
+    clock = clock + 11 BT.Tick() ok(not BT.running, "and nothing runs after that")
+    fire(BT.ev, "ENCOUNTER_START", 98, "Nobody", 1, 20) ok(not BT.running, "a boss we know nothing about: nothing")
+    fire(BT.ev, "ENCOUNTER_START", secret(), secret(), 1, 20) ok(not BT.running, "a hidden boss: nothing, no error")
+    DC.MyTypes = function() return {} end
+    fire(BT.ev, "ENCOUNTER_START", 7, "Boss", 1, 20) ok(say(1) == "Cut: heals 50% weaker", "no cure of your own for it: no 'don't cure'")
+    RD.SetSw("bosstimes", false) ok(not BT.running, "switched off in the fight: gone")
+    fire(BT.ev, "ENCOUNTER_START", 7, "Boss", 1, 20) ok(not BT.running, "off: nothing at the pull")
+    RD.SetSw("bosstimes", true)
+    ok(BT.Test() and say(1), "the made-up boss shows its lines") BT.Stop()
+    -- under the deck when the screen ends over it
+    local h = CreateFrame("Frame") h:SetSize(260, 100) h:Show()
+    local keepF = RD.frame
+    RD.frame, RD.Active = h, function() return true end
+    h.GetTop = function() return 700 end h.GetEffectiveScale = function() return 1 end
+    local keepU, keepE = UIParent.GetHeight, UIParent.GetEffectiveScale
+    UIParent.GetHeight, UIParent.GetEffectiveScale = function() return 768 end, function() return 1 end
+    BT.Place() ok(not BT.under and BT.win.points[1][1] == "BOTTOMLEFT" and BT.win.points[1][2] == h and BT.win:GetWidth() == 260, "over the deck, as wide as it")
+    h.GetTop = function() return 760 end
+    BT.Place() ok(BT.under and BT.win.points[1][3] == "BOTTOMLEFT", "no room over it: under it")
+    RD.frame, RD.Active, UIParent.GetHeight, UIParent.GetEffectiveScale = keepF, keep.active, keepU, keepE
+
+    -- THE FOUR SIGNS: a spell the game locks is not asked for, and a cue with nothing left is not offered
+    NS.DD.LIST = keep.list
+    local open, keepOpen = {}, DC.open
+    DC.open = {}
+    _G.C_Secrets = setmetatable({ GetSpellAuraSecrecy = function(id) return open[id] and 0 or 2 end }, { __index = keep.sec })
+    local keepEnum = _G.Enum
+    _G.Enum = setmetatable({ SecrecyLevel = { NeverSecret = 0, AlwaysSecret = 1, ContextuallySecret = 2 }, SpellAuraSecrecy = false, SpellSecrecy = false }, { __index = keepEnum })
+    DC.MyTypes = function() return { Poison = true, Magic = true } end
+    ok(next(DC.Ids("reduce")) == nil and next(DC.Ids("nocure")) == nil and next(DC.Ids("noheal")) == nil and next(DC.Ids("past")) == nil and next(DC.Ids("armor")),
+       "every debuff locked: none is asked for; the armor buffs are (a buff may be picked)")
+    for _, k in ipairs({ "reduce", "nocure", "noheal", "past" }) do ok(DC.Shut(k) and not CU.ForMe(k), "not offered: " .. k) end
+    ok(not DC.Shut("cure") and not DC.Shut("mc"), "cure it and mind control are")
+    SG.list, SG.listAt = nil, nil
+    local onNow = CU.DB().on
+    CU.DB().on = {}
+    local list = SG.List()
+    CU.DB().on = onNow
+    ok(#list == 1 and list[1].key == "cure" and list[1].types.Poison and not list[1].ids, "the signs left: cure it, by its type", #list)
+    local box
+    for _, s in ipairs(RD.spokes or {}) do if s.heal and s.unit and s.en then box = s break end end
+    local opts, made = nil, DC.MakeSlot
+    DC.MakeSlot = function(_, _, filter, o) opts = { filter, o.candidateFilters } return nil, "test" end
+    local g = SG.Geo(box)
+    SG.Build(box, g, list, SG.Plan(list, "cure test", g))
+    DC.MakeSlot = made
+    ok(opts and opts[1] == "HARMFUL|RAID_PLAYER_DISPELLABLE" and opts[2].includeDispelTypes.Poison and not opts[2].includeSpellIDs,
+       "the game is asked for a type, never for a spell")
+    open[13737], DC.open = true, {}
+    ok(DC.Ids("reduce")[13737] and not DC.Shut("reduce") and CU.ForMe("reduce"), "the game opens one: its sign is back by itself")
+    _G.C_Secrets, _G.Enum, DC.open, DC.MyTypes = keep.sec, keepEnum, keepOpen, keep.types
+    SG.list, SG.listAt = nil, nil
+    _G.GetTime, NS.BOSSBOOK, _G.IsInRaid = keep.T, keep.book, keep.raid
 end)()
 
 print(fail == 0 and ("== BiS Healing ok (" .. checks .. " checks)")

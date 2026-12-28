@@ -51,12 +51,13 @@ function HP.On()
 end
 
 --- Every line: ours first, then what the debuff book learned on the fly (DebuffBook.lua) - ours wins on a shared id.
-function HP.All()
+function HP.All(locked)
     local all = {}
     local learned = NS.DK and NS.DK.Past and NS.DK.Past() or {}
     for id, d in pairs(learned) do all[id] = d end
     for id, d in pairs((NS.DD and NS.DD.Of and NS.DD.Of("past")) or {}) do all[id] = d end   -- the known list (Debuffs.lua)
     for id, d in pairs(HP.DEBUFFS) do all[id] = d end
+    if not locked and NS.DC and NS.DC.Open then for id in pairs(all) do if not NS.DC.Open(id) then all[id] = nil end end end
     return all
 end
 

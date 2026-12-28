@@ -19,7 +19,7 @@
   track that the tanks have that buff even if it's not ours") on EVERY box ("we can display those buffs on everyone i just
   said tanks because that's who i really care about").
 
-  Every kind is its own BiS Cues row (the debuffs on to start since 27 Dec, tank armor off). The data: Debuffs.lua (known) + DebuffBook.lua (learned lines).
+  Every kind is its own BiS Cues row (all on to start since 27 Dec). The data: Debuffs.lua (known) + DebuffBook.lua (learned lines).
   UNVERIFIED LIVE: the spell-id filter on a FRIENDLY debuff in a fight (only NeverSecret ids, solved.md 15 Oct); the flow
   row.
 ]]
@@ -47,14 +47,33 @@ function DC.MyTypes()
     return out
 end
 
---- The spell ids for one kind: { [id] = true } (empty = nothing to watch). `cut` picks one reduce group.
-function DC.Ids(kind, cut)
+--- May a box pick this debuff by its spell on a friend? Blizzard says no for all but a few "never secret" ones (386 debuffs
+--- met by 27 Dec 2026: not one open), so a locked id is not even asked for. nil from the client = ask for it, as before.
+DC.open = {}
+function DC.Open(id)
+    local v = DC.open[id]
+    if v == nil and NS.DK and NS.DK.Shown then v = NS.DK.Shown(id) DC.open[id] = v end
+    return v ~= false
+end
+--- This cue can never show here: it goes by spells, and the game locks every one of them (BossTimes.lua says it in words).
+function DC.Shut(key)
+    if not (key == "nocure" or key == "reduce" or key == "noheal" or key == "past") then return false end
+    local any = false
+    for id in pairs(DC.Ids(key, nil, true)) do
+        if DC.Open(id) then return false end
+        any = true
+    end
+    return any
+end
+
+--- The spell ids for one kind: { [id] = true } (empty = nothing to watch). `cut` picks one reduce group; `all` = the locked too.
+function DC.Ids(kind, cut, all)
     local out, DD = {}, NS.DD
     local list = DD and DD.LIST or {}
     if kind == "armor" then
         for id in pairs((DD and DD.TANK_BUFFS) or {}) do out[id] = true end
     elseif kind == "past" then
-        for id in pairs((NS.HP and NS.HP.All and NS.HP.All()) or {}) do out[id] = true end
+        for id in pairs((NS.HP and NS.HP.All and NS.HP.All(all)) or {}) do out[id] = true end
     elseif kind == "cure" or kind == "nocure" then
         local mine = DC.MyTypes()
         for id, r in pairs(list) do
@@ -67,6 +86,7 @@ function DC.Ids(kind, cut)
     elseif kind == "noheal" then
         for id, r in pairs(list) do if r.act == "noheal" then out[id] = true end end
     end
+    if kind ~= "armor" and not all then for id in pairs(out) do if not DC.Open(id) then out[id] = nil end end end
     return out
 end
 

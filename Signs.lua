@@ -12,7 +12,9 @@
     DON'T CURE     amber    of a type your cures remove, and removing it hurts the raid
     PAST 90%       amber    heal them over the line (HealPast.lua draws the line itself)
     -50%           amber    your heals land weaker
-    (no word)      blue     cure it: the picture says what, the button under the health lights up
+  THE GAME LOCKS THE SPELLS (27 Dec): no box may pick a friend's debuff by its spell, so NO HEAL, DON'T CURE, PAST and -50%
+  are only built for a spell the game leaves open (DC.Open; none met yet) - BossTimes.lua says them in words instead.
+    (no word)      blue     cure it (any debuff of a type you cure): the picture says what, the button under the health lights up
     (no word)      grey     a boss's debuff nobody can remove (BossDebuffs.lua)
   A BLUE EDGE ALWAYS MEANS "YOUR CURE TAKES IT OFF", whatever the word says (a curable -75%: amber word, blue edge).
 
@@ -76,7 +78,15 @@ function SG.List()
             end
         end
     end
-    if on("cure") then add("cure", "cure", {}, mine) end
+    if on("cure") then                                            -- by its TYPE: the game allows that, a list of spells it does not
+        local types, names = DC.MyTypes(), {}
+        for t in pairs(types) do names[#names + 1] = t end
+        table.sort(names)
+        if #names > 0 then
+            out[#out + 1] = { key = "cure", types = types, col = SG.COL.cure, edge = SG.COL.cure, words = {} }
+            parts[#parts + 1] = "cure " .. table.concat(names, "+")
+        end
+    end
     if on("reduce") then
         local cuts = DC.Cuts()                                   -- (the biggest cut first: made last, on top)
         for i = #cuts, 1, -1 do
@@ -321,8 +331,8 @@ function SG.Build(sp, g, list, plan)
     for i, d in ipairs(list) do
         local fit = plan[i]
         local sign = { col = d.col, edge = d.edge, word = fit and fit[1], size = fit and fit[2], pw = plan.pw }
-        local slot, road = DC.MakeSlot(row, "BiSSG" .. d.key, "HARMFUL", {
-            candidateFilters = { includeSpellIDs = d.ids },
+        local slot, road = DC.MakeSlot(row, "BiSSG" .. d.key, d.types and "HARMFUL|RAID_PLAYER_DISPELLABLE" or "HARMFUL", {
+            candidateFilters = d.types and { includeDispelTypes = d.types } or { includeSpellIDs = d.ids },
             initializeFrame = FA.Placed(function(b) SG.Dress(b, sp, g, sign, SG.Level(bar, i)) end, g.px, "LEFT", row, 0, 0),
         }, s, d.key)
         s.slots[d.key] = slot

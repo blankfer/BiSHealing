@@ -55,7 +55,7 @@ CU.LIST = {
       tip = "A debuff that wants them healed above a line (Grievous Garrote: 90%). The line on their bar, the gap you owe in red, the debuff's picture and PAST 90%, the edge pulsing until they are past it." },
     -- WHAT TO DO ABOUT A DEBUFF (DebuffCues.lua, 24 Nov 2026 - Arn's pick: one word across the bar, icons after the name)
     { key = "cure",   name = "Cure it",        cat = "DEBUFFS", start = true, kind = "line", word = "CURE", look = "word", sound = "off", say = "Cure",
-      needCure = true, tip = "A debuff the guides say to dispel now, of a type YOUR cures remove: the debuff's picture on their health, blue edge." },
+      needCure = true, tip = "A debuff of a type YOUR cures remove: the debuff's picture on their health, blue edge." },
     { key = "nocure", name = "Don't cure it",  cat = "DEBUFFS", start = true, kind = "line", word = "NO CURE", look = "word", sound = "off", say = "Don't cure",
       needCure = true, tip = "A debuff that does something bad when removed (Hyjal's Lunar / Umbral Mark): NO the debuff's picture on their health, blue edge." },
     { key = "reduce", name = "Heals weaker",   cat = "DEBUFFS", start = true, kind = "line", word = "-50%", look = "word", sound = "off", say = "Heals weaker",
@@ -64,7 +64,7 @@ CU.LIST = {
       tip = "Direct heals do nothing on them right now (Veil of Darkness): its picture and NO HEAL on their health." },
     { key = "mc",     name = "Mind controlled", cat = "DEBUFFS", start = true, kind = "line", word = "MIND CONTROL", look = "word", sound = "off", say = "Mind control",
       tip = "A friend the game now lets you attack: MIND CONTROL on their health. Not on the target boxes or pets." },
-    { key = "armor",  name = "Tank armor",     cat = "DEBUFFS", kind = "line", spell = 16177, word = "AF", look = "icon", sound = "off", say = "Armor",
+    { key = "armor",  name = "Tank armor",     cat = "DEBUFFS", start = true, kind = "line", spell = 16177, word = "AF", look = "icon", sound = "off", say = "Armor",
       tip = "Ancestral Fortitude / Inspiration, whoever's crit gave it: the icon after the name - on everyone (the tanks are who it is for)." },
 }
 CU.BY = {}
@@ -91,6 +91,7 @@ function CU.ForMe(key)
     if CU.showAll then return true end
     -- a cure cue only for someone with a cure (Arn: "all stuff that our class can do")
     if q.needCure and NS.FA and NS.FA.Cures and #NS.FA.Cures() == 0 then return false end
+    if NS.DC and NS.DC.Shut and NS.DC.Shut(key) then return false end      -- (the game locks it: a switch that does nothing)
     if not q.class then return true end
     local mine = CU.MyClass()
     return mine == nil or mine == q.class                 -- (class unknown: show it rather than hide it)

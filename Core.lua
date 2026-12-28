@@ -1967,6 +1967,21 @@ function NS.DO.trinkets(word)
     return nil
 end
 
+--- /bish bosstimes [on|off|test] - WHAT THE BOSS DOES NEXT (27 Dec 2026; BossTimes.lua). No word = what it has learned.
+function NS.DO.bosstimes(word)
+    local BT, RD = NS.BT, NS.RD
+    if not (BT and RD) then return nil end
+    if word == "test" then
+        Print("a made-up boss for half a minute, over your deck")
+        return BT.Test()
+    elseif word == "on" or word == "off" then
+        RD.SetSw("bosstimes", word == "on")
+        Print(word == "on" and "what the boss does next: on" or "what the boss does next: off")
+        return word == "on"
+    end
+    return BT.Say()
+end
+
 --- /bish bosswarn [on|off|test|log] - THE BOSS'S WARNINGS ON THE DECK (11 Dec 2026; BossWarn.lua): the game's own boss
 --- warning names someone, their box lights up. on / off = the deck's "Boss warnings" switch; no word flips it. `test`
 --- lights your own box for five seconds; `log` says what the last warnings brought (which fields came readable, and
@@ -2209,6 +2224,7 @@ function NS.DO.help()
     Print("  |cffb980ffefficiency|r which heal, mana for mana   |cffb980ffheals|r the probe behind it")
     Print("  |cffb980ffbuffs|r BiS> now's buff buttons   |cffb980fftrinkets|r your trinkets' priority list")
     Print("  |cffb980ffbosswarn|r on / off / test / log  a box lights up when the boss's warning names that person")
+    Print("  |cffb980ffbosstimes|r what each boss does and when; test shows the lines, on / off")
     Print("  |cffb980ffbossdebuff|r on / off  a boss's debuff as one big icon on the bar (dungeons and raids)")
     Print("  |cffb980ffcures|r |cffb980ffhover|r |cffb980ffflash|r |cffb980ffoverword|r |cffb980ffbetween|r  on or off")
     Print("  |cffb980ffoverword|r off / any / half / 75%   |cffb980ffoverbutton|r left / right / wheel / thumb1 / thumb2")
@@ -2246,7 +2262,7 @@ NS.SHORT = {
     buffsound = "bsnd", buffs = "bufs", markers = "mark", cures = "cure", trinkets = "trin",
     hover = "hov", flash = "flsh", overword = "ovw", overbutton = "ovb", clique = "clq", layout = "lay", pyramid = "pyr", columns = "cols",
     across = "rows", saved = "db", macro = "keep",
-    pvpmode = "pvp", healabsorb = "habs", bosswarn = "warn", bossdebuff = "bdeb",
+    pvpmode = "pvp", healabsorb = "habs", bosswarn = "warn", bossdebuff = "bdeb", bosstimes = "next",
 }
 local LONG = {}
 for long, short in pairs(NS.SHORT) do LONG[short] = long end
@@ -2532,6 +2548,8 @@ SlashCmdList.BISHEALING = function(input)
         NS.DO.ring(msg:match("^ring%s+(%S+)"))
     elseif msg == "bosswarn" or msg:match("^bosswarn%s") then
         NS.DO.bosswarn(msg:match("^bosswarn%s+(%a+)"))
+    elseif msg == "bosstimes" or msg:match("^bosstimes%s") then
+        NS.DO.bosstimes(msg:match("^bosstimes%s+(%a+)"))
     elseif msg == "bossdebuff" or msg:match("^bossdebuff%s") then
         NS.DO.bossdebuff(msg:match("^bossdebuff%s+(%a+)"))
     elseif msg == "trinkets" or msg:match("^trinkets%s") then

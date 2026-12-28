@@ -81,6 +81,9 @@ ResList.lua
 BossWarn.lua
 # a debuff a boss or a mob put on someone: one big icon on their bar, in a dungeon or a raid (switch "Boss debuffs")
 BossDebuffs.lua
+# what each boss does and when, learned from raid logs (dev/bosslearn.py writes the book), said a few seconds ahead
+BossBook.lua
+BossTimes.lua
 Mvp.lua
 # your watched buff gone (Water Shield): a red band across the deck's top, covered by the game while it is up; the REMINDERS switches
 ShieldAlarm.lua
