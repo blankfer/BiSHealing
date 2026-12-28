@@ -3632,7 +3632,11 @@ function RD.DeckLayout(T, order)
     local H = y - C.gap + C.pad
     f:SetSize(W, H)
     if NS.RU then NS.RU.Window(RU ~= nil, W, y0, place.h, H) end
-    if RU then RU.Snap() end
+    if RU then
+        RU.at = { l = ox, top = math.floor((C.pad + band) * M.k + 0.5), w = math.floor(place.w * M.k + 0.5),
+                  h = oy + math.floor(place.h * M.k + 0.5) - math.floor((C.pad + band) * M.k + 0.5) }
+        RU.Snap()
+    end
     return { W = W, H = H, tier = T, placed = placed, place = place, deck = true, rows = { tools = yt } }
 end
 
@@ -4441,6 +4445,7 @@ function RD.PlaceViewButton()
     if c then c:SetShown(not RD.Deck()) end                -- the deck and the engineer size themselves: no size button
     RD.PaintViewButton()
     RD.PlaceTopGrip()
+    if NS.RU and NS.RU.On() then NS.RU.Handles() end
 end
 
 --[[ THE TOP GRIP (17 Nov 2026, Arn: "make bis healing easier to drag and move from the header"). The deck has no title bar - its
@@ -5187,19 +5192,22 @@ end
 
 --- The tape `w` long wherever it was just anchored: its size, the scale, the ticks, the 30% lift and BINGO's window.
 --- The radar's rail (RD.SizeGauge) and the engineer's small strip on top (Engineer.lua, EN.Gauge) both shape it here.
-function RD.ShapeTape(w)
+function RD.ShapeTape(w, h)
     local g, G = RD.gauge, RD.GAUGE
     if not g then return nil end
-    g:SetSize(w, G.w)
+    h = h or G.w                                       -- (the ruler's strip: as tall as itself)
+    g:SetSize(w, h)
+    g.caret:SetHeight(h + (h == G.w and 3 or 0))
+    g.flag:SetHeight(h + (h == G.w and 3 or 0))
     RD.SizeHUD(w)
     for q, l in ipairs(g.ticks) do
         local x = (q / 4 - 0.5) * w
-        l:SetStartPoint("CENTER", g.tickFrame, x, -G.w / 2 - 2)
-        l:SetEndPoint("CENTER", g.tickFrame, x, G.w / 2 + 2)
+        l:SetStartPoint("CENTER", g.tickFrame, x, -h / 2 - 2)
+        l:SetEndPoint("CENTER", g.tickFrame, x, h / 2 + 2)
     end
     g.lift:ClearAllPoints()
     g.lift:SetPoint("BOTTOMLEFT", g, "BOTTOMLEFT", RD.BINGO * w, 0)
-    g.lift:SetSize(w, G.w)
+    g.lift:SetSize(w, h)
     g.hotClip:SetPoint("TOPRIGHT", g, "TOPRIGHT", RD.BINGO * w + 2, G.flag)
     g.len = w
     return w
@@ -9162,6 +9170,7 @@ function RD.PaintMana()
             num:SetText("")
         end
     end
+    if NS.RU and NS.RU.strip then NS.RU.PaintMana() end
     return handTo({ g.mana, g.ruler }, UnitPowerMax, UnitPower, "player", 0)
 end
 
@@ -9211,6 +9220,8 @@ function RD.PaintRegen()
     -- regen his fuel"): the clock is read ONCE - the dashes count it down, the chevron lights when it is out
     local left = (fight and FR and FR.Left) and FR.Left() or 0
     if g.regen then g.regen:SetText((left > 0 and FR.Text) and FR.Text(true) or "100%") end
+    local st = NS.RU and NS.RU.strip
+    if st and st.on then st.regen:SetText("+" .. ((left > 0 and FR.Text) and FR.Text(true) or "100%")) end
     RD.PaintFSR(left)
     if not fight or not (FR and FR.Left) then g.chev:SetAlpha(0) return 0 end
     local a = 1

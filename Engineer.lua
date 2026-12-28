@@ -125,6 +125,7 @@ end
 --- An alert's spot ("los", "range" or "over"): point, relative frame, relative point, x, y. LOS and RANGE are centred in
 --- their box; OVER/H's clipping window starts at its box's left edge (the word hangs 4 px in).
 function EN.HeadSpot(kind, sp)
+    if NS.RU and NS.RU.On() and NS.RU.sizes then return NS.RU.Spot(kind, sp) end
     -- the alert boxes switched off (16 Nov 2026): the word shows on the box it is about
     local RD = NS.RD
     if sp and sp.heal and RD and RD.Deck and RD.Deck() and RD.Sw and not RD.Sw("alerts") then
@@ -194,6 +195,7 @@ function EN.HeadBoxes()
         for _, h in ipairs(list) do if h.key == key then listed = true end end
         if not listed then q:Hide() end
     end
+    if con and NS.RU and NS.RU.On() then NS.RU.Heads(set) end
     if set.cc and set.cc:IsShown() then EN.LossPaint() end
     if set.rip and set.rip:IsShown() then EN.RipPaint() end
     if not con then
@@ -2070,6 +2072,7 @@ EN.jmpW = 0                                                        -- the room J
 --- How far the strip reaches over the console's top (the clamp keeps it on the screen); 0 when it is not there.
 function EN.GaugeTop()
     local RD = NS.RD
+    if NS.RU and NS.RU.On() then return NS.RU.Over() end
     if not (EN.rail and EN.rail:IsShown()) then return 0 end
     return EN.GAUGE.h + ((RD and RD.RAIL_GAP) or 2)
 end
@@ -2167,6 +2170,15 @@ function EN.Gauge(con)
     local RD = NS.RD
     local g, f = RD and RD.gauge, RD and RD.frame
     if not (g and f) then return false end
+    if NS.RU and NS.RU.Strip then
+        if con and NS.RU.On() then
+            local r = NS.RU.Strip()
+            NS.RU.Notices()
+            NS.RU.Handles()
+            return r
+        end
+        NS.RU.StripOff()
+    end
     local E, gap = EN.GAUGE, RD.RAIL_GAP or 2
     local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
     if con and RD.Deck and RD.Deck() and RD.Sw and not RD.Sw("fuel") then   -- the fuel strip switched off

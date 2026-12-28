@@ -44,6 +44,8 @@ Overheal.lua
 Ruler.lua
 # the engineer's boxes as health bars (class colour, range dim, the heal ghost)
 Engineer.lua
+# what stands round the deck's boxes: your mana and notices on top, the handles beside them
+Strip.lua
 # the class effects on the deck (Light's Vigil burst, Prayer of Mending hops, Prayer of Healing pulse, Wild Growth bloom), off by default
 Effects.lua
 MiniBars.lua
