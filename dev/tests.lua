@@ -19810,6 +19810,276 @@ do
             party()
             RD.Arm()
         end)()
+        -- WHAT YOUR SPEC LIKES, THE CONSUMES ROW, THE BARS ASK YOU (28 Dec 2026; Weights.lua, Eats.lua, Ask.lua)
+        ;(function()
+            local WT, EA, AS, RO = NS.WT, NS.EA, NS.AS, NS.RO
+            -- the words are the game's own, off Forever's files
+            local function gives(words, k, n) local g = WT.Read(words) ok(g[k] == n, "reads " .. k .. " " .. tostring(n) .. ": " .. words:sub(1, 40), g[k]) return g end
+            gives("Drink to regenerate 20 mana every 5 sec. Lasts for 1 hour.", "mp5", 20)
+            gives("Drink to increase healing done by spells and effects by up to 40. Lasts 1 hour.", "heal", 40)
+            gives("Restores 1,200 mana at the cost of 800 life.", "mana", 1200)
+            gives("Increases the player's maximum health by 1200 for 2 hours. You can only have the effect of one flask at a time.", "health", 1200)
+            gives("Increases damage done by magical spells and effects by up to 150 for 2 hours.", "spell", 150)
+            gives("Increases spell fire damage by up to 10 for 30 min.", "fire", 10)
+            gives("Increase the damage of a blunt weapon by 8 for 30 minutes.", "weapon", 8)
+            gives("Instantly restores 100 energy.", "energy", 100)
+            local soup = gives("Restores 448 health over 21 sec. Must remain seated while eating. If you spend at least 10 sec eating, you will become well fed and gain 22 Spell Damage for 15 min.", "spell", 22)
+            ok(soup.life == nil and soup.health == nil, "a meal is its Well Fed, not the health while you eat")
+            local grog = gives("Increases Spirit by 25, but decreases Intelligence by 5 for 10 min. Smoooooth.", "spi", 25)
+            ok(grog.int == nil, "what it takes away is not a gift")
+            local mong = gives("Increases Agility by 25 and chance to get a critical hit by 2%. Lasts for 1 hour.", "agi", 25)
+            ok(mong.crit == 2, "both halves of it", mong.crit)
+            ok(next(WT.Read("Increases Spell Damage by 105 against Elementals. Lasts 2 min.")) == nil, "good against one kind of foe: not for the row")
+            ok(next(WT.Read(nil)) == nil and next(WT.Read("Opens a door.")) == nil, "nothing it knows: nothing")
+            do
+                local keepL, w = _G.GetLocale, rawget(_G, "ITEM_MOD_AGILITY_SHORT")
+                _G.GetLocale, _G.ITEM_MOD_AGILITY_SHORT = function() return "deDE" end, "Beweglichkeit"
+                ok(WT.Read("Erhöht Beweglichkeit 1 Std. lang um 25.").agi ~= nil, "not in English: by the game's own names of the stats")
+                _G.GetLocale, _G.ITEM_MOD_AGILITY_SHORT = keepL, w
+            end
+            for class, s in pairs(WT.SPECS) do ok(#s == 3 or #s == 1, class .. " has its specs") end
+            ok(WT.Likes("SHAMAN", 3) == WT.LIKES.heal and WT.Likes("SHAMAN", 1) ~= WT.LIKES.heal and WT.Likes("MONK", 1) == nil and WT.Likes("PRIEST"), "each spec its own likes; the spec not known: the first")
+
+            local ITEM = {      -- id = name, class, sub, the words, the level it needs, its spell
+                [13444] = { "Major Mana Potion", 0, 1, "Restores 1800 mana.", 49, 17531 },
+                [13443] = { "Superior Mana Potion", 0, 1, "Restores 1200 mana.", 41, 17530 },
+                [20520] = { "Dark Rune", 7, 11, "Restores 1200 mana at the cost of 800 life.", 55, 27869 },
+                [250341] = { "Greater Mageblood Elixir", 0, 2, "Drink to regenerate 20 mana every 5 sec. Lasts for 1 hour.", 50, 1250948 },
+                [250333] = { "Greater Cleric's Elixir", 0, 2, "Drink to increase healing done by spells and effects by up to 40. Lasts 1 hour.", 50, 1250926 },
+                [8423] = { "Cerebral Cortex", 0, 8, "Increases Intellect by 25 when consumed. Effect lasts for 60 minutes.", 45, 10692 },
+                [13452] = { "Elixir of the Mongoose", 0, 2, "Increases Agility by 25 and chance to get a critical hit by 2%. Lasts for 1 hour.", 46, 17538 },
+                [13511] = { "Flask of Distilled Wisdom", 0, 3, "Increases the player's maximum Mana by 2000 for 2 hours.", 50, 17627 },
+                [20747] = { "Lesser Mana Oil", 0, 8, "While applied to target weapon it restores 10 mana to the caster every 5 seconds and increases healing by up to 20. Lasts for 30 minutes.", 40, 25120 },
+                [249870] = { "Sage's Tea", 0, 5, "Restores 611 mana over 21 sec. Must remain seated while drinking. If you spend at least 10 sec eating, you will become well fed and gain 44 Healing Power for 15 min.", 45, 1249001 },
+                [13442] = { "Mighty Rage Potion", 0, 1, "Increases Rage by 45 to 75 and increases Strength by 60 for 20 sec.", 46, 17528 },
+                [6948] = { "Hearthstone", 15, 0, "Returns you home.", 1, 8690 },
+            }
+            local HAVE, AURA, LVL, NOW, OIL, FED = {}, {}, 60, 9000, false, false
+            local bag = {}
+            local function carry(t) HAVE, bag = t, {} for id in pairs(t) do bag[#bag + 1] = id end table.sort(bag) end
+            local keep = { C = rawget(_G, "C_Container"), T = rawget(_G, "C_Timer"), wi = rawget(_G, "GetWeaponEnchantInfo"), aur = _G.C_UnitAuras, lvl = _G.UnitLevel, gt = _G.GetTime,
+                           ii = rawget(_G, "GetInstanceInfo"), api = rawget(_G, "BiSToolsAPI"), mine = NS.SPEC.Mine, fed = RD.WellFed, left = RD.BuffLeft, desc = C_Spell.GetSpellDescription, cls = _G.UnitClass, active = RD.Active }
+            local ci = {}
+            for _, k in ipairs({ "GetItemSpell", "GetItemInfo", "GetItemInfoInstant", "GetItemCount", "GetItemIconByID" }) do ci[k] = C_Item[k] end
+            local COOL = { 0, 0 }
+            _G.C_Container = { GetContainerNumSlots = function(b) return b == 0 and #bag or 0 end, GetContainerItemID = function(_, s) return bag[s] end, GetItemCooldown = function() return COOL[1], COOL[2] end }
+            C_Item.GetItemSpell = function(id) local i = ITEM[id] if i then return i[1], i[6] end end
+            C_Item.GetItemInfo = function(id) local i = ITEM[id] if i then return i[1], nil, 1, 1, i[5] end end
+            C_Item.GetItemInfoInstant = function(id) local i = ITEM[id] if i then return id, "", "", "", 1, i[2], i[3] end end
+            C_Item.GetItemCount = function(id) return HAVE[id] or 0 end
+            C_Item.GetItemIconByID = function(id) return ITEM[id] and 100000 + id or nil end
+            C_Spell.GetSpellDescription = function(sid) for _, i in pairs(ITEM) do if i[6] == sid then return i[4] end end return "" end
+            _G.C_UnitAuras = setmetatable({ GetPlayerAuraBySpellID = function(id) return AURA[id] end }, { __index = keep.aur })
+            _G.GetWeaponEnchantInfo = function() return OIL and true or false, OIL and OIL * 1000 or nil end
+            _G.UnitLevel = function() return LVL end
+            _G.GetTime = function() return NOW end
+            _G.GetInstanceInfo = function() return "Molten Core" end
+            local WHO = { player = "SHAMAN" }
+            _G.UnitClass = function(u) return "x", WHO[u] or "WARRIOR" end
+            _G.BiSToolsAPI = nil
+            NS.SPEC.Mine = function() return "SHAMAN", 3 end
+            RD.WellFed = function() return FED end
+            RD.BuffLeft = function() return FED and 1 or 0 end
+            local function ids(list) local o = {} for _, e in ipairs(list) do o[#o + 1] = e.id end return table.concat(o, " ") end
+            carry({ [13444] = 12, [13443] = 3, [20520] = 6, [250341] = 7, [250333] = 8, [13452] = 2, [13511] = 1, [20747] = 3, [249870] = 20, [13442] = 4, [6948] = 1 })
+
+            -- NOBODY TO ASK: the weights, off your own bags
+            local pick = WT.Pick(EA.Bag(), WT.Likes("SHAMAN", 3))
+            ok(ids(pick) == "13444 20520 20747 249870 250341 250333 13511", "a healer's row, in the order you use it: potion, rune, oil, food, elixirs, flask", ids(pick))
+            ok(ids(WT.Pick(EA.Bag(), WT.Likes("WARRIOR", 2))) == "13442 13452", "the same bags for a warrior", ids(WT.Pick(EA.Bag(), WT.Likes("WARRIOR", 2))))
+            ok(ids(WT.Pick(EA.Bag(), WT.Likes("ROGUE", 2))) == "13452", "a rage potion is no rogue's, whatever strength it gives", ids(WT.Pick(EA.Bag(), WT.Likes("ROGUE", 2))))
+            LVL = 45
+            ok(ids(WT.Pick(EA.Bag(), WT.Likes("SHAMAN", 3))) == "13443 20747 249870", "level 45: only what you can use, the smaller potion", ids(WT.Pick(EA.Bag(), WT.Likes("SHAMAN", 3))))
+            LVL = 60
+            carry({ [8423] = 5 })
+            ok(ids(WT.Pick(EA.Bag(), WT.Likes("SHAMAN", 3), EA.Given())) == "8423", "intellect with no mage in the group: yes")
+            WHO.party1 = "MAGE"
+            ok(#WT.Pick(EA.Bag(), WT.Likes("SHAMAN", 3), EA.Given()) == 0, "a mage gives it already: left out")
+            WHO.party1 = nil
+            ok(#WT.Pick(EA.Bag(), nil) == 0, "a class it does not know: no row, no error")
+            do
+                local w = EA.words
+                EA.words = {}
+                local d, asked = C_Spell.GetSpellDescription, 0
+                C_Spell.GetSpellDescription, C_Spell.RequestLoadSpellData = function() return "" end, function() asked = asked + 1 end
+                ok(#EA.Bag() == 0 and asked == 1 and next(EA.words) == nil, "the words are not here yet: asked for, and looked at again")
+                C_Spell.GetSpellDescription, C_Spell.RequestLoadSpellData = d, nil
+                ok(#EA.Bag() == 1, "then they are")
+                EA.words = w
+            end
+
+            -- THE QUESTION
+            carry({ [13444] = 12, [20520] = 6, [250341] = 7, [250333] = 8, [13511] = 1, [20747] = 3 })
+            local sw = RD.Sw
+            NS.DB().radar.sw = NS.DB().radar.sw or {}
+            local kSw = {} for k, v in pairs(NS.DB().radar.sw) do kSw[k] = v end
+            local S = NS.DB().radar
+            S.sw.eats, S.sw.cbtns, S.sw.ctimers, S.asks = nil, false, false, nil
+            RD.Active = function() return true end
+            STATE.instance = nil
+            RD.Arm()
+            ok(AS.Look() == false and not (AS.win and AS.win:IsShown()), "out in the world: the consumes are not asked about")
+            STATE.instance = "raid"
+            ok(AS.Look() == true and AS.win:IsShown() and AS.q.key == "eats" and AS.win.f.text.__text == "Molten Core. Your consumes under the bars?", "in a raid: asked once", AS.win and AS.win.f.text.__text)
+            ok(AS.win.f.pics[5]:IsShown() and #EA.Buttons() == 0, "with the pictures of what would come; no row yet")
+            local u = AS.u
+            for _, b in ipairs({ AS.win.f.yes, AS.win.f.no }) do ok(b:GetHeight() / u >= 18 and b:GetWidth() / u >= 34, "big enough to press") end
+            local from = AS.win.f.points[1][5]
+            AS.win:GetScript("OnUpdate")(AS.win, 1)
+            ok((from or 0) > 0 and AS.win.f.points[1][5] == 0 and AS.t == nil, "it drops in from the top, and then nothing runs", from)
+            AS.events:GetScript("OnEvent")(AS.events, "READY_CHECK")
+            ok(not AS.win:IsShown(), "a ready check: out of the way of the boss lines")
+            AS.Look()
+            AS.events:GetScript("OnEvent")(AS.events, "PLAYER_REGEN_DISABLED")
+            STATE.inCombat = true
+            ok(not AS.win:IsShown() and AS.Look() == false and AS.Answer(true) == false, "a pull: gone, and nothing is asked in a fight")
+            STATE.inCombat = false
+            AS.Look()
+            AS.win.f.no:GetScript("OnClick")(AS.win.f.no)
+            ok(not AS.win:IsShown() and RD.Sw("eats") == false and AS.Look() == false, "no: never asked again")
+            NS.SPEC.Mine = function() return "SHAMAN", 1 end
+            ok(AS.Look() == true, "another spec: asked for that one")
+            NS.SPEC.Mine = function() return "SHAMAN", 3 end
+            ok(AS.Look() == false, "back: the answer stands")
+            do      -- any question: never in a fight, never about what you switched yourself; what a yes brings is new
+                local list, fresh, setSw = AS.LIST, nil, RD.SetSw
+                AS.LIST = { { key = "cbtns", words = function() return "Buffs?" end, icons = function() return { 1 } end } }
+                ok(AS.Look() == false, "you switched it off yourself: never asked about")
+                S.sw.cbtns = nil
+                STATE.inCombat = true
+                ok(AS.Next() == nil and AS.Look() == false, "in a fight nothing is asked")
+                STATE.inCombat = false
+                ok(AS.Look() == true, "out of it: asked")
+                RD.SetSw = function(k, on) if k == "cbtns" then fresh = RO.fresh and on end end
+                STATE.inCombat = true
+                ok(AS.Answer(true) == false and fresh == nil, "a yes that comes just as the pull does: nothing is switched")
+                STATE.inCombat = false
+                AS.Answer(true)
+                ok(fresh == true and RO.fresh == nil, "a yes: what comes now rolls in")
+                RD.SetSw, AS.LIST, S.sw.cbtns = setSw, list, false
+                S.asks["SHAMAN3"].cbtns = nil
+            end
+            SlashCmdList.BISHEALING("ask")
+            ok(AS.win:IsShown(), "/bish ask: once more")
+            RO.quiet, RO.looked = 0, true
+            RD.SetSw("roll", true)
+            AS.win.f.yes:GetScript("OnClick")(AS.win.f.yes)
+            ok(RD.Sw("eats") and not AS.win:IsShown() and EA.btn.w20520:IsShown() and EA.live, "yes: the row stands at once")
+            ok(EA.btn.w20520.roll and EA.btn.w20520.roll:IsShown() and not EA.btn.w20520.roll.say:IsShown(), "and rolls in, with no +6: nobody gave you anything")
+            for _ = 1, 4 do RO.SmallTick(1) end
+
+            -- THE ROW
+            local function shown() local o = {} for _, e in ipairs(EA.list) do local b = EA.btn[e.key] if b and b:IsShown() then o[#o + 1] = e.id end end for _, b in pairs(EA.btn) do if b:IsShown() and #EA.list == 0 then o[#o + 1] = "left" end end return table.concat(o, " ") end
+            local held = RD.Sw("tools") and RD.potion.item
+            ok(shown() == (held and "" or "13444 ") .. "20520 20747 250341 250333 13511", "what you carry; the mana potion only when the bars have none", shown())
+            do
+                local tools, was = RD.Sw, RD.potion.item
+                RD.Sw = function(k) if k == "tools" then return true end return tools(k) end
+                RD.potion.item = 13444
+                local n = ids(EA.Rows())
+                RD.potion.item = nil
+                ok(not n:find("13444") and ids(EA.Rows()):find("13444"), "the potion the bars already hold is not there twice", n)
+                RD.potion.item, RD.Sw = was, tools
+                STATE.instance = "pvp" ok(not EA.On(), "a battleground is no place for it") STATE.instance = "raid"
+            end
+            local by = {}
+            local function look() by = {} for _, b in pairs(EA.btn) do if b:IsShown() then by[b.eat.id] = b end end end
+            look()
+            local low = 0
+            for _, t in ipairs({ RD.TOOL_KEYS or {} }) do for _, k in ipairs(t) do local b = RD[k] if b and b:IsShown() and b.points[1] then low = math.min(low, b.points[1][5] or 0) end end end
+            local y = by[20520].points[1][5]
+            for _, b in pairs(by) do ok(b.points[1][5] == y, "all on one line") end
+            ok(y < low, "a line of its own, under the other mini action bars", y)
+            do local M = NS.RU.sizes local at, says = NS.RU.BarPlaces(M, 434, { 3, 4 }, { 30, 60 }, true, { nil, true }) local s0 = math.floor(NS.RU.BTN * M.k + 0.5)
+                ok(at[2][1].x == 0 and at[2][1].y - (says[1].y + M.name) > says[1].y - (at[1][1].y + s0), "a word stands nearer to its own buttons than to the line under it", at[2][1].y) end
+            ok(by[20747]:GetAttribute("*macrotext1") == "/use item:20747\n/use 16" and by[250341]:GetAttribute("*macrotext1") == "/use item:250341", "the oil goes on the weapon, the rest is drunk")
+            ok(by[20520].text.__text == 6 and by[13511].text.__text == 1 and by[20520].text.__size == NS.RU.LEAST * NS.RU.sizes.u, "how many, in letters you can read", by[20520].text.__text)
+            local function red(b) return b.text.__color and b.text.__color[2] < 0.5 end
+            ok(red(by[20747]) and not red(by[20520]) and not red(by[250341]), "three oils left: red; six runes: not")
+            by[13511].eat.need = 1 EA.Paint(by[13511])
+            ok(not red(by[13511]), "one flask is all a night takes: not red")
+            ok(by[250341].face.__alpha == 1, "not on you: bright")
+            AURA[1250948] = { expirationTime = NOW + 3000 } EA.PaintAll()
+            ok(by[250341].face.__alpha < 0.5, "on you: dark", by[250341].face.__alpha)
+            AURA[1250948] = { expirationTime = NOW + 200 } EA.PaintAll()
+            ok(by[250341].face.__alpha == 1, "three minutes left: bright again")
+            OIL = 1500 EA.PaintAll() ok(by[20747].face.__alpha < 0.5, "the weapon has its oil: dark")
+            OIL = 100 EA.PaintAll() ok(by[20747].face.__alpha == 1, "nearly gone: bright")
+            -- a fight: the game hides your buffs
+            STATE.inCombat = true
+            _G.C_UnitAuras.GetPlayerAuraBySpellID = function() return secret() end
+            EA.PaintAll()
+            ok(by[250341].face.__alpha == 1 and by[250333].face.__alpha == 1, "in a fight it keeps the last answer")
+            EA.events:GetScript("OnEvent")(EA.events, "UNIT_SPELLCAST_SUCCEEDED", "player", "x", 1250926)
+            ok(by[250333].face.__alpha < 0.5 and by[250341].face.__alpha == 1, "your own press darkens it, in a fight too")
+            HAVE[20520] = 5 COOL = { secretNumber(1), secretNumber(2) }
+            ok(EA.OnCast(27869) and by[20520].text.__text == 5 and by[20520].face.__alpha == 1, "a rune: one fewer; its wait is the game's own sweep")
+            ok(EA.OnCast(secret()) == false and EA.OnCast(nil) == false, "a cast it may not read: nothing")
+            STATE.inCombat = false
+            COOL = { 0, 0 }
+            _G.C_UnitAuras.GetPlayerAuraBySpellID = function(id) return AURA[id] end
+            local calls = dofile("../_bisdev/dev/cost.lua").Count(function() EA.PaintAll() end)
+            print(("   cost: the consumes row looked at once = %d calls"):format(calls))
+            ok(calls <= 220, "one look: in its budget", calls)
+            -- used up, and more of it
+            HAVE[20520] = nil carry(HAVE)
+            RU.BarsCheck()
+            look()
+            ok(by[20520] and by[20520].text.__text == 0 and red(by[20520]) and by[20520].face.__alpha < 0.5, "used up: it keeps its place, dark, a red 0")
+            HAVE[250341] = 27 carry(HAVE) RO.quiet = 0
+            RU.BarsCheck()
+            look()
+            ok(by[250341].roll:IsShown() and by[250341].roll.text.__text == "+20", "twenty more: they roll in and say so", by[250341].roll.text.__text)
+            for _ = 1, 4 do RO.SmallTick(1) end
+            local rune = by[20520]
+            HAVE[13443], HAVE[13444] = 5, nil carry(HAVE)
+            local early = {}
+            _G.C_Timer = { After = function(_, f) early[#early + 1] = f end }
+            RU.BarsCheck() for _, f in ipairs(early) do f() end
+            look()
+            ok(by[20520] == rune and not by[250333].roll:IsShown() and not by[13511].roll:IsShown(), "something new in the row: the others stay what they are, and say nothing")
+            -- out of the raid, and in again
+            local timers = {}
+            _G.C_Timer = { After = function(s, f) timers[#timers + 1] = f end }
+            local function run() for _ = 1, 5 do local t = timers timers = {} for _, f in ipairs(t) do f() end end end
+            STATE.instance = nil
+            EA.events:GetScript("OnEvent")(EA.events, "PLAYER_ENTERING_WORLD") run()
+            ok(shown() == "" and EA.heard == false and #EA.list == 0, "you walk out: the row leaves, and nothing is listened to", shown())
+            STATE.instance = "party"
+            EA.events:GetScript("OnEvent")(EA.events, "PLAYER_ENTERING_WORLD") run()
+            ok(shown() ~= "" and EA.heard and AS.Look() == false, "the next dungeon: it comes by itself, no question", shown())
+            look()
+            ok(by[250341].roll:IsShown() and not by[250341].roll.say:IsShown(), "it rolls in, and says no +27: you had them already")
+            ok(not shown():find("20520"), "what you ran out of last time is forgotten")
+
+            -- THE PHONE KNOWS BETTER
+            local guess, mine = false, NS.SPEC.Mine
+            _G.BiSToolsAPI = { Consumes = function() return { spec = "Resto", guess = guess, { group = "ammo", kind = "bag", ids = { 20747 }, need = 1 }, { group = "flask", kind = "buff", name = "Flask", ids = { 13511 }, need = 1 }, { group = "elixir", kind = "buff", ids = { 250341, 250333 }, need = 10 },
+                { group = "potion", kind = "bag", ids = { 13444, 13443 }, need = 10 } } end }
+            EA.Forget()
+            local rows, who = EA.Rows()
+            ok(who == "phone" and ids(rows):sub(1, 12) == "13511 250341" and not ids(rows):find("20747"), "BiS>OS's list, its order, no arrows", ids(rows))
+            guess = true EA.Forget()
+            ok(select(2, EA.Rows()) == "weights", "the phone only guesses your spec: the weights know better")
+            _G.BiSToolsAPI.Consumes = function() error("broke") end EA.Forget()
+            ok(select(2, EA.Rows()) == "weights", "the phone breaks: the row does not")
+
+            -- back to the old deck's bars: no button of ours is left
+            RU.BarsOff()
+            ok(shown() == "", "the bars go: the row too")
+            for k in pairs(S.sw) do S.sw[k] = nil end
+            for k, v in pairs(kSw) do S.sw[k] = v end
+            S.asks = nil
+            STATE.instance = nil
+            EA.Listen()
+            _G.C_Container, _G.C_Timer, _G.GetWeaponEnchantInfo, _G.C_UnitAuras, _G.UnitLevel, _G.GetTime = keep.C, keep.T, keep.wi, keep.aur, keep.lvl, keep.gt
+            _G.GetInstanceInfo, _G.BiSToolsAPI, _G.UnitClass = keep.ii, keep.api, keep.cls
+            NS.SPEC.Mine, RD.WellFed, RD.BuffLeft, RD.Active, C_Spell.GetSpellDescription = keep.mine, keep.fed, keep.left, keep.active, keep.desc
+            for k, v in pairs(ci) do C_Item[k] = v end
+            for _, k in ipairs({ "GetItemSpell", "GetItemInfo", "GetItemInfoInstant", "GetItemCount", "GetItemIconByID" }) do if ci[k] == nil then C_Item[k] = nil end end
+            AS.Hide()
+            RD.Arm()
+        end)()
         -- NO EDGE ON THE DEAD, a word on solid ground, inside the clear part
         local p1 = spOf("party1")
         STATE.dead = { party1 = true }

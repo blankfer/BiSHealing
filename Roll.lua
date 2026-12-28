@@ -210,6 +210,7 @@ end
 function RO.Shows(b, kind)
     if kind == "totem" then return b.base and b.base.GetTexture and b.base:GetTexture() or nil, b.totem end
     if kind == "buff" then return b.picTex, b.picTex end
+    if kind == "eat" then return b.picTex, b.eat.id, count(b.eat.id), true end
     if kind ~= "tool" then return nil end
     local uses = b == RD.potion or b == RD.fuel or b == RD.rations
     return b.shieldTex or b.iconTex, b.item or (not uses and (b.shieldTex or b.iconTex)) or nil, uses and count(b.item) or nil, uses
@@ -230,9 +231,13 @@ function RO.Bars(set)
         for _, it in ipairs(g.items) do
             local b = it.b
             local tex, id, n, uses = RO.Shows(b, it.kind)
-            local was = RO.seen[b] or (RO.looked and it.kind == "tool" and {}) or nil      -- (a button that was not there before)
-            if it.kind == "tool" or it.kind == "timer" then RO.Cover(b) end       -- (made now: ready again may come in a fight)
-            if tex and was and not quiet and id then
+            local was = RO.seen[b] or (RO.looked and (it.kind == "tool" or it.kind == "eat") and {}) or nil      -- (a button that was not there before)
+            if it.kind == "tool" or it.kind == "timer" or it.kind == "eat" then RO.Cover(b) end       -- (made now: ready again may come in a fight)
+            local comes = not RO.seen[b] and RO.On() and (RO.fresh or (it.kind == "eat" and not NS.EA.live))
+            if comes then                                                 -- (you said yes to it, or walked in: it comes, nobody gave it)
+                local face = tex or b.picTex or (b.pic and b.pic.GetTexture and b.pic:GetTexture())
+                if RO.Pic(b, nil, face, nil, false) then rolled = rolled + 1 end
+            elseif tex and was and not quiet and id then
                 local gain = RO.Came(was, id, n)
                 if (gain or was.id ~= id) and RO.Pic(b, was.tex, tex, gain, false) then rolled = rolled + 1 end
             end

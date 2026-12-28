@@ -101,6 +101,11 @@ Pump.lua
 Roll.lua
 # Water Walking, Unending Breath: press and press, each press the next player nearby without it (28 Dec)
 Gifts.lua
+# what each way of playing likes, for who has no raid list (28 Dec), and the consumes row under the mini action bars
+Weights.lua
+Eats.lua
+# yes or no, one question at a time, above the deck
+Ask.lua
 # BiS Studio's shot list (BiSHealingAPI.StudioShots): the deck and the cells staged with a pretend group, shown never saved
 Studio.lua
 # last before the UI-only files: BiSHealingAPI, for other addons (playbook 5a)

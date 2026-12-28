@@ -800,6 +800,12 @@ function NS.DO.give(word)
     return on
 end
 
+--- /bish ask: the deck's yes / no questions once more (Ask.lua).
+function NS.DO.ask()
+    if not NS.AS then return end
+    if NS.AS.Again() then Print("above your deck: yes or no") else Print("nothing to ask now: what fits you is on already (the consumes are asked inside a dungeon or raid)") end
+end
+
 --- /bish vip (your target, on or off) | list | clear: the people you want up with the tanks (RD.IsVip).
 function NS.DO.vip(word)
     local RD = NS.RD
@@ -2536,6 +2542,8 @@ SlashCmdList.BISHEALING = function(input)
         NS.DO.deck(msg:match("^deck%s+(%a+)$"))
     elseif msg == "give" or msg:match("^give%s+%a+$") then
         NS.DO.give(msg:match("^give%s+(%a+)$"))
+    elseif msg == "ask" then
+        NS.DO.ask()
     elseif msg == "vip" or msg:match("^vip%s+%a+$") then
         NS.DO.vip(msg:match("^vip%s+(%a+)$"))
     elseif msg == "now" then

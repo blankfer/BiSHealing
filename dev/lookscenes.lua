@@ -53,7 +53,7 @@ local STR = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCR
 local LAY = { BACKGROUND = 1, BORDER = 2, ARTWORK = 3, OVERLAY = 4, HIGHLIGHT = 9 }
 local function css(c, a) c = c or { 1, 1, 1, 1 } return ("rgba(%d,%d,%d,%.3f)"):format((num(c[1], 1)) * 255, (num(c[2], 1)) * 255, (num(c[3], 1)) * 255, num(c[4], 1) * a) end
 local function seen(o) local p = o while p do if p.__shown == false then return false end p = p.__parent end return true end
-local function under(o) local p = o while p do if p == RD.frame then return true end p = p.__parent end return false end
+local function under(o) local p = o while p do if p == RD.frame or (NSX.AS and p == NSX.AS.win) then return true end p = p.__parent end return false end
 local function alphaOf(o) local a, p = 1, o while p do a = a * num(p.__alpha, 1) if p.__ignoreParentAlpha then break end p = p.__parent end return a end
 local function strata(o) local p = o while p do if p.__strata then return STR[p.__strata] or 3 end p = p.__parent end return 3 end
 local function clipOf(o) local p, c = o, nil while p do if p.__clips then local l, t, r, b = rect(p) if l then c = c and { math.max(c[1], l), math.max(c[2], t), math.min(c[3], r), math.min(c[4], b) } or { l, t, r, b } end end p = p.__parent end return c end
@@ -110,13 +110,14 @@ function SHOOT(name, zoom, note)
                     end
                 end
                 for _, s in ipairs(fr.__fontstrings or {}) do
+                    if type(s.__text) == "number" then s.__text = tostring(s.__text) end
                     if s.__shown ~= false and type(s.__text) == "string" and s.__text ~= "" then
                         local L, T, R, B = rect(s)
                         local sa = a * num(s.__alpha, 1)
                         if L and sa > 0.01 then
                             local k = fr:GetEffectiveScale() / UIParent:GetEffectiveScale()
                             local t = s.__text:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub("|c%x%x(%x%x%x%x%x%x)", "<span style='color:#%1'>"):gsub("|r", "</span>")
-                            local ol = (s.__flags or ""):find("OUTLINE") and "text-shadow:1px 0 #000,-1px 0 #000,0 1px #000,0 -1px #000,1px 1px #000,-1px -1px #000;" or "text-shadow:1px 1px 0 #000a;"
+                            local ol = (s.__flags or ""):find("OUTLINE") and "text-shadow:1px 0 #000,-1px 0 #000,0 1px #000,0 -1px #000,1px 1px #000,-1px -1px #000;" or ""
                             local j = s.__justify or ((#(s.points or {}) > 0 and tostring(s.points[1][1]):find("LEFT")) and "LEFT" or tostring(s.points and s.points[1] and s.points[1][1]):find("RIGHT") and "RIGHT" or "CENTER")
                             put(s, fr, "OVERLAY", 5, ("<b style='font:%.2fpx/%.2fpx Arial Narrow,Arial;color:%s;text-align:%s;%s%s'>%s</b>"):format(s.__size * k, B - T, css(s.__color, sa), j:lower(), ol, s.__w and "overflow:hidden;" or "", t), L, T, R, B)
                         end
@@ -224,6 +225,37 @@ SC[#SC + 1] = { "rollbars", function()
     RO.Pic(RD.trink1, "pic:old", "pic:trinket13", nil, false)
     RO.PicDraw(RD.trink1.roll, 0.5)
 end, 6 }
+-- the consumes row under the bars, and the question above the deck (28 Dec)
+local function eats(ask)
+    shaman()
+    local EA, AS = NSX.EA, NSX.AS
+    local HAVE = { [20520] = 6, [20747] = 3, [249870] = 20, [250341] = 7, [250333] = 0, [250338] = 4, [13511] = 1 }
+    local keepN, keepI = C_Item.GetItemCount, C_Item.GetItemIconByID
+    C_Item.GetItemCount = function(id) return HAVE[id] or keepN and keepN(id) or 0 end
+    C_Item.GetItemIconByID = function(id) return "pic:item" .. id end
+    STATE.instance = "raid"
+    GetInstanceInfo = function() return "Molten Core" end
+    EA.list = {}
+    BiSToolsAPI = { Consumes = function()
+        local o = { spec = "Resto" }
+        for i, id in ipairs({ 20520, 20747, 249870, 250341, 250333, 250338, 13511 }) do o[i] = { group = "x", kind = "bag", ids = { id }, need = id == 13511 and 1 or 10 } end
+        return o
+    end }
+    EA.list = { { key = "p250333", id = 250333 } }
+    RD.SetSw("eats", not ask)
+    RD.Arm()
+    for _ = 1, 4 do NSX.RO.SmallTick(1) end
+    for _, b in pairs(EA.btn) do if b.eat and b.eat.id == 250341 then b.face:SetAlpha(RD.Faded()) end end
+    if ask then
+        local r = NSX.DB().radar
+        r.asks, r.sw.eats, r.sw.cbtns, r.sw.ctimers = nil, nil, false, false
+        RD.Active = function() return true end
+        AS.Look()
+        if AS.win then AS.Draw(1) end
+    end
+end
+SC[#SC + 1] = { "eats", function() eats(false) end, 6 }
+SC[#SC + 1] = { "ask", function() eats(true) end, 6 }
 SC[#SC + 1] = { "barsfight", function()
     shaman()
     RD.Arm()

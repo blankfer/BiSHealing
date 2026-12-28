@@ -73,6 +73,12 @@ function SP.Mine()
     return class, best
 end
 
+--- The same, safe to ask from anywhere (`a and f()` would lose the second answer).
+function NS.MySpec()
+    if not SP.Mine then return nil end
+    return SP.Mine()
+end
+
 --- The picture for the minimap button.
 function SP.Icon()
     local class, at = SP.Mine()

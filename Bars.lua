@@ -33,6 +33,7 @@ RU.JOBS = {
     { key = "you", word = "YOU", tools = { "shield", "rations" }, buffs = true },
     { key = "give", word = "GIVE", gives = true },
     { key = "totems", word = "TOTEMS", totems = true },
+    { key = "eats", word = "CONSUMES", eats = true, line = true },     -- (a line of its own under the others: Eats.lua)
 }
 RU.TOOL_KEYS = { "tide", "reserve", "potion", "fuel", "chaff", "trink1", "trink2", "res", "shield", "rations" }
 
@@ -111,6 +112,7 @@ function RU.Buttons()
                 add(b, "give", def.key)
             end
         end
+        if job.eats and NS.EA then for _, b in ipairs(NS.EA.Buttons()) do add(b, "eat", b.eat.key) end end
         if job.totems then
             local any
             for _, b in ipairs(RD.TOTEMS or {}) do
@@ -189,7 +191,7 @@ function RU.Rest(b)
 end
 local function whole(t, b) if t then t:ClearAllPoints() t:SetAllPoints(b) end end
 
---- One button in the bars' dress. `kind` = tool / buff / timer / totem.
+--- One button in the bars' dress. `kind` = tool / buff / give / eat / timer / totem.
 function RU.Dress(b, kind, M)
     b.ruKind = kind
     if kind == "tool" then
@@ -232,6 +234,10 @@ function RU.Dress(b, kind, M)
         whole(b.pic, b)
     elseif kind == "give" then
         NS.GF.Dress(b, M)
+        rest(b, b.picTex)
+        whole(b.pic, b)
+    elseif kind == "eat" then
+        NS.EA.Dress(b, M)
         rest(b, b.picTex)
         whole(b.pic, b)
     elseif kind == "timer" then
@@ -335,21 +341,21 @@ function RU.Words(today)
 end
 
 --- Where each group and button goes, in screen pixels from the bars' own corner, in a strip `w` wide: groups side by side,
---- the next line when one does not fit; a group longer than a whole line breaks inside.
+--- the next line when one does not fit; a group longer than a whole line breaks inside. `own[i]` = that group starts a line.
 --- `n` = the buttons of each group, `ww` = the width of each group's word (0 = none). Answers places, words, height.
-function RU.BarPlaces(M, w, n, ww, lines)
+function RU.BarPlaces(M, w, n, ww, lines, own)
     local s = math.max(16, math.floor(RU.BTN * M.k + 0.5))
     local g, kind = math.max(2, math.floor(RU.BGAP * M.k + 0.5)), math.max(6, math.floor(RU.KIND * M.k + 0.5))
     local words = false
     for _, x in ipairs(ww) do if x > 0 then words = true end end
     local low = (lines and RU.LinePx(M) + 1 or 0)
-    local step = s + low + (words and M.name + 5 or g + 2)
+    local step = s + low + (words and M.name + 5 + kind or g + 2)     -- (a word stands nearer to its own buttons than to the next line)
     local most = math.max(1, math.floor((w + g) / (s + g)))
     local at, says, x, y = {}, {}, 0, 0
     for i, count in ipairs(n) do
         local first = math.min(count, most)
         local wide = math.max(first * (s + g) - g, ww[i])
-        if x > 0 and x + wide > w then x, y = 0, y + step end
+        if x > 0 and (x + wide > w or (own and own[i])) then x, y = 0, y + step end
         at[i] = {}
         says[i] = { x = x, y = y + s + low + 2 }
         for j = 1, count do
@@ -382,7 +388,7 @@ function RU.Bars(M, l, top, w)
         hold.w = {}
         RU.barWords = hold
     end
-    local n, ww = {}, {}
+    local n, ww, own = {}, {}, {}
     for i = 1, math.max(#set, #hold.w) do
         local fs = hold.w[i]
         if not fs then
@@ -400,7 +406,7 @@ function RU.Bars(M, l, top, w)
         fs:SetShown(g ~= nil and words)
         fs.back:SetShown(g ~= nil and words)
         if g then
-            n[i] = #g.items
+            n[i], own[i] = #g.items, g.job.line
             local okW, wide = pcall(fs.GetStringWidth, fs)
             ww[i] = words and math.ceil(((okW and type(wide) == "number") and wide or 40) * M.k) + 6 or 0
         end
@@ -408,7 +414,7 @@ function RU.Bars(M, l, top, w)
     if #set == 0 then return 0 end
     local lines = false
     for _, g in ipairs(set) do for _, it in ipairs(g.items) do if it.kind == "totem" then lines = true end end end
-    local places, says, high, s = RU.BarPlaces(M, w, n, ww, lines)
+    local places, says, high, s = RU.BarPlaces(M, w, n, ww, lines, own)
     for i, g in ipairs(set) do
         for j, it in ipairs(g.items) do
             local p, b = places[i][j], it.b
@@ -442,6 +448,7 @@ function RU.HideOthers(set)
         for _, b in pairs(CR.btn) do off(b) end
         for _, t in pairs(CR.box) do off(t) end
     end
+    if NS.EA then for _, b in pairs(NS.EA.btn) do off(b) end end
     if RD.manaBox then RD.manaBox:Hide() end
     if RD.kitBox then RD.kitBox:Hide() end
     RD.toolCols = nil
@@ -514,6 +521,7 @@ function RU.BarsOff()
         end
         if t.cd then t.cd:SetAlpha(1) end
     end
+    if NS.EA then for _, b in pairs(NS.EA.btn) do off(b) b:Hide() end end
     if CR then
         for _, b in pairs(CR.btn) do off(b) end
         for _, t in pairs(CR.box) do
