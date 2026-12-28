@@ -4674,6 +4674,7 @@ end
 --- A switch row in the DECK list: yours (RD.SwForMe) and not a cue - a cue lives on the CUES / DEBUFFS tabs only (Arn,
 --- 24 Nov, sketch B: "One window, three tabs"; the seven rows that were both a switch and a cue). Cues.lua sets RD.SwOwned.
 function RD.SwInList(s)
+    if s.key == "head" and NS.RU and NS.RU.old == false then return false end      -- (the ruler's boxes have no header)
     return RD.SwForMe(s) and not (RD.SwOwned and RD.SwOwned(s.key))
 end
 

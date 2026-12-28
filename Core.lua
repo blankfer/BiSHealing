@@ -778,6 +778,15 @@ function NS.DO.tank()
     if NS.FN and NS.FN.TankWhy then NS.FN.TankWhy() end
 end
 
+--- /bish deck old | new: the deck as it was before 27 Dec 2026, or the new one. Saved; the /reload builds it clean.
+function NS.DO.deck(word)
+    local d = NS.DB()
+    d.radar = type(d.radar) == "table" and d.radar or {}
+    if word == "old" then d.radar.oldDeck = true elseif word == "new" then d.radar.oldDeck = nil
+    else Print("the %s deck.  /bish deck %s for the other one", d.radar.oldDeck and "old" or "new", d.radar.oldDeck and "new" or "old") return end
+    Print("the %s deck after a /reload", word)
+end
+
 --- /bish vip (your target, on or off) | list | clear: the people you want up with the tanks (RD.IsVip).
 function NS.DO.vip(word)
     local RD = NS.RD
@@ -2509,6 +2518,8 @@ SlashCmdList.BISHEALING = function(input)
         NS.DO.holds()
     elseif msg == "tank" then
         NS.DO.tank()
+    elseif msg == "deck" or msg:match("^deck%s+%a+$") then
+        NS.DO.deck(msg:match("^deck%s+(%a+)$"))
     elseif msg == "vip" or msg:match("^vip%s+%a+$") then
         NS.DO.vip(msg:match("^vip%s+(%a+)$"))
     elseif msg == "now" then

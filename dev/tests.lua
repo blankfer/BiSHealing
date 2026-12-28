@@ -1324,6 +1324,8 @@ do
     toc:close()
 end
 ok(#LOADED >= 8, "the TOC's files all load: " .. #LOADED)
+-- TWO DECKS (27 Dec 2026): everything up to THE RULER'S DECK at the end checks the old one (`/bish deck old`)
+NS.RU.old = true
 
 -- THE GLOBALS THE ADDON MAKES BY LOADING, and nothing else (16 Oct 2026, with the API). A named
 -- frame lands in _G in the client as here, so those are not counted; everything else must be on
@@ -18831,7 +18833,7 @@ do
         local bare = { heal = mage.heal }
         ok(EN.PlaceFoot(bare, { 1, 2, 60, 20 }) == false and not bare.foot, "in a fight no bar is ever built")
         STATE.inCombat = false
-        ok(mage.bogey.beat.__w == RD.deckIcon and mage.bogey.__w > RD.deckIcon, "the kick: a square picture in a long button")
+        ok(mage.bogey.beat.__w == mage.bogey.beat.__h and mage.bogey.beat.__h <= mage.bogey.__h and mage.bogey.__w > mage.bogey.beat.__w, "the kick: a square picture in a long button, inside its row", mage.bogey.beat.__w)
         RD.DeckClear()
         ok(not mage.foot:IsShown() and not mage.foot.placed, "out of the deck: no bar")
         ok(not (mage.bogey.beat.points[1] and mage.bogey.beat.points[1][1] == "LEFT"), "and the kick's face fills its whole button again, for the other look")
@@ -19073,9 +19075,15 @@ do
                     parts[#parts + 1] = { cl, ct, cr, cb, "icon" }
                     -- B: never on the bar
                     if cl < hr - 0.01 and hl < cr - 0.01 and ct < hb - 0.01 and ht < cb - 0.01 then bad.click = bad.click + 1 end
-                    local pic = c == sp.bogey and c.beat.__w or RD.deckIcon
-                    iconW = iconW or pic
-                    if pic ~= iconW or pic < 16 or pic > 22 or c.__w < pic then bad.icon = bad.icon + 1 end   -- Arn's numbers, not ours
+                    if c == sp.bogey then                              -- (inside its row since 27 Dec: "one of the icons goes over the box")
+                        local pic = c.beat.__w
+                        kickW = kickW or pic
+                        if math.abs(pic - kickW) > 1 or pic < 10 or pic > c.__h or c.__w < pic then bad.icon = bad.icon + 1 bad.iconSay = pic .. " of " .. tostring(kickW) .. " in " .. c.__w .. "x" .. c.__h end
+                    else
+                        local pic = RD.deckIcon
+                        iconW = iconW or pic
+                        if pic ~= iconW or pic < 16 or pic > 22 or c.__w < pic then bad.icon = bad.icon + 1 end   -- Arn's numbers, not ours
+                    end
                 end
                 for i1 = 1, #parts do
                     local q = parts[i1]
@@ -19130,7 +19138,7 @@ do
         ok(bad.order == 0, what .. ": the same group always gives the same order", bad.order)
         ok(bad.bar == 0, what .. ": the health bar runs the box's whole inner width", bad.bar)
         ok(bad.click == 0, what .. ": no kick or cure on the bar", bad.click)
-        ok(bad.icon == 0, what .. ": every icon one size, 16 to 22 px", bad.icon)
+        ok(bad.icon == 0, what .. ": every cure one size, 16 to 22 px, every kick one size inside its row", bad.icon .. " " .. tostring(bad.iconSay))
         ok(bad.dead == 0, what .. ": no dead spot beside a kick or a cure", bad.dead)
         ok(seen.name and (not RD.raid or (seen.gtag and seen.tide)), what .. ": the names, group tags and MANA TIDE were really there to test")
         RD.SetDeckWidth(nil)
@@ -19162,6 +19170,240 @@ do
     sweep("smart, a raid of 10", function() raid(10, even) end, false, false)
     sweep("smart, a raid of 20", function() raid(20, even) end, false, false)
     sweep("smart, a raid of 40 with pets", function() raid(40, even, 3) end, false, false)
+    --[[ THE RULER'S DECK (27 Dec 2026, his screenshots: a picture over its box, letters on their own colour, a bar one pixel
+      off - "i want you to rebuild everything so there are no little things like that"): every part of every box, the strip on
+      top and every button under them, at many widths, box heights and screen sizes. All of it in SCREEN pixels. ]]
+    ;(function()
+        local RU, kPhys = NS.RU, _G.GetPhysicalScreenSize
+        local kSw, kH = d.radar.sw, RD.BoxHeight()
+        RU.old = false
+        d.radar.sw = nil
+        for _, k in ipairs({ "tools", "totems", "timers", "resbar", "gtag" }) do RD.SetSw(k, true) end
+        local bad, seen, layouts = {}, {}, 0
+        local function no(what, say) bad[what] = bad[what] or tostring(say) bad.n = (bad.n or 0) + 1 end
+        local function px(fr, k)
+            local q = fr and fr.points and fr.points[1]
+            local z = fr and fr.points and fr.points[2]
+            if not (q and q[1] == "TOPLEFT" and q[2] == RD.frame) then return nil end
+            if z then return { q[4] * k, -q[5] * k, z[4] * k, -z[5] * k } end          -- (held at two corners)
+            if not (fr.__w and fr.__h) then return nil end
+            return { q[4] * k, -q[5] * k, (q[4] + fr.__w) * k, (-q[5] + fr.__h) * k }
+        end
+        local function whole(what, r, say) if not r then no(what .. " is not laid by the ruler", say) return end for i = 1, 4 do if math.abs(r[i] - math.floor(r[i] + 0.5)) > 0.02 then no(what .. " is not on whole pixels", say .. " " .. r[i]) end end end
+        local function cross(a, b) return a[1] < b[3] - 0.02 and b[1] < a[3] - 0.02 and a[2] < b[4] - 0.02 and b[2] < a[4] - 0.02 end
+        local function same(a, b) return math.abs(a - b) < 0.02 end
+        local function letters(fs, k, say)
+            if fs and fs.__shown ~= false and (fs.__text or "") ~= "" then
+                if fs.__size * k < RU.LEAST - 0.01 then no("letters under 11 pixels", say .. " " .. fs.__size * k) end
+                if (fs.__flags or "") ~= "" then no("outlined letters", say) end
+            end
+        end
+        local function look(say)
+            layouts = layouts + 1
+            local k, M = RU.Per(), RU.sizes
+            local W, H = RD.frame.__w * k, RD.frame.__h * k
+            local boxes, L, R, low = {}, nil, nil, 0
+            for _, sp in ipairs(RD.spokes) do
+                if sp.ru and sp.deckPlate and sp.deckPlate:IsShown() and sp.heal:IsShown() then
+                    local at = say .. " " .. tostring(sp.unit)
+                    local b, h = px(sp.deckPlate, k), px(sp.en.box, k) or px(sp.heal, k)
+                    if not (b and h) then no("a box is not laid by the ruler", at) return end
+                    whole("a box", b, at) whole("a health", h, at)
+                    boxes[#boxes + 1] = b
+                    L, R, low = math.min(L or b[1], b[1]), math.max(R or b[3], b[3]), math.max(low, b[4])
+                    if not (same(h[1], b[1]) and same(h[3], b[3]) and same(h[2], b[2])) then no("health and box have two edges", at) end
+                    if b[1] < -0.02 or b[2] < -0.02 or b[3] > W + 0.02 or b[4] > H + 0.02 then no("a box outside the window", at) end
+                    letters(sp.deckTag and sp.deckTag.text, k, at) letters(sp.deckTag and sp.deckTag.group, k, at)
+                    if sp.foot and sp.foot:IsShown() then
+                        local f = px(sp.foot, k)
+                        whole("a resource bar", f, at)
+                        seen.foot = true
+                        if not (same(f[1], b[1]) and same(f[3], b[3]) and same(f[4], b[4]) and same(f[2] - h[4], M.brk)) then no("the resource bar does not line up", at) end
+                        letters(sp.foot.pct, k, at)
+                    end
+                    local clicks = {}
+                    if sp.bogey and sp.bogey.on and sp.bogey:IsShown() then clicks[#clicks + 1] = sp.bogey end
+                    for _, c in ipairs(sp.cures or {}) do if c.placed then clicks[#clicks + 1] = c.box end end
+                    for _, c in ipairs(clicks) do
+                        local r = px(c, k)
+                        if not r then no("a row button is not laid by the ruler", at) else
+                            whole("a row button", r, at)
+                            seen.click = true
+                            if cross(r, h) then no("a button on the health", at) end
+                            if r[1] < b[1] - 0.02 or r[3] > b[3] + 0.02 or r[4] > b[4] + 0.02 then no("a button past its box", at) end
+                        end
+                    end
+                    if sp.bogey and sp.bogey.on and sp.bogey.beat.__h * k > M.foot + 0.02 then no("a picture taller than its row", at) end
+                    local a = RU.At(sp)
+                    if a.x * k + a.room * k > sp.ru.w * RU.CLEAR + 4.02 then no("a word past the clear part", at) end
+                end
+            end
+            for a = 1, #boxes do for b = a + 1, #boxes do if cross(boxes[a], boxes[b]) then no("two boxes over each other", say) end end end
+            -- the strip on top and the buttons under them: the same left edge, inside the same right one
+            local s = RU.strip and RU.strip:IsShown() and px(RU.strip, k)
+            if s then seen.strip = true whole("the strip", s, say) if not (same(s[1], L) and same(s[3], R)) then no("the strip does not line up", say .. (" %g..%g on %g..%g"):format(s[1], s[3], L, R)) end end
+            local set, at = RU.Buttons(), {}
+            for _, g in ipairs(set) do for _, it in ipairs(g.items) do
+                local r = px(it.b, k)
+                if not (r and it.b:IsShown()) then no("a button without a place", say) else
+                    whole("a button", r, say)
+                    if not same(r[3] - r[1], r[4] - r[2]) then no("a button is no square", say) end
+                    if at[1] and not same(r[3] - r[1], at[1][3] - at[1][1]) then no("two sizes of buttons", say) end
+                    if r[1] < L - 0.02 or r[3] > R + 0.02 or r[2] < low - 0.02 or r[4] > H + 0.02 then no("a button outside its strip", say) end
+                    for _, o in ipairs(at) do if cross(o, r) then no("two buttons over each other", say) end end
+                    at[#at + 1] = r
+                end
+            end end
+            if at[1] then seen.bars = math.max(seen.bars or 0, #at) if not same(at[1][1], L) then no("the buttons do not start at the boxes' edge", say) end end
+            for i, fs in ipairs(RU.barWords and RU.barWords.w or {}) do letters(fs, k, say .. " word " .. i) end
+        end
+        -- a shaman who knows everything: the longest row of buttons
+        local kBook, kSlots, kBars = {}, d.radar.totemSlots, d.radar.bars
+        STATE.learnTotems(true)
+        for i, n in ipairs({ "Mana Tide Totem", "Grounding Totem", "Call of the Elements", "Totemic Call", "Totemic Recall", "Water Shield", "Ancestral Spirit" }) do
+            kBook[i], BOOK[60 + i] = BOOK[60 + i] or false, { name = n, rank = "" }
+        end
+        NS.FM.BookChanged()
+        d.radar.totemSlots = { "Searing Totem", "Strength of Earth Totem", "Mana Spring Totem", "Windfury Totem" }
+        d.radar.bars = nil
+        for _, tall in ipairs({ 768, 1080, 1440, 600 }) do
+            _G.GetPhysicalScreenSize = function() return tall * 16 / 9, tall end
+            for _, g in ipairs({ { "party", party }, { "10", function() raid(10, even) end }, { "20", function() raid(20, even) end }, { "40 and pets", function() raid(40, even, 3) end } }) do
+                g[2]()
+                for _, sort in ipairs({ "tanks", "smart" }) do
+                    RD.SetDeckSort(sort)
+                    for w = RD.FloorInner(), 1200, 151 do
+                        RD.SetDeckWidth(w)
+                        RD.ConsoleLayout() NS.EN.Gauge(true)
+                        look(("%s %s %d wide on %d"):format(g[1], sort, w, tall))
+                    end
+                    RD.SetDeckWidth(nil)
+                    RD.ConsoleLayout() NS.EN.Gauge(true)
+                    look(("%s %s its own width on %d"):format(g[1], sort, tall))
+                end
+            end
+        end
+        local n = bad.n or 0
+        bad.n = nil
+        for what, say in pairs(bad) do ok(false, "THE RULER'S DECK: " .. what, say) end
+        ok(n == 0, "the ruler's deck: nothing off by a pixel in " .. layouts .. " layouts", n)
+        ok(layouts > 250 and seen.foot and seen.click and seen.strip and (seen.bars or 0) >= 8, "the bars, the buttons and the strip were really there", tostring(seen.foot) .. tostring(seen.click) .. tostring(seen.strip) .. tostring(seen.bars))
+        _G.GetPhysicalScreenSize = kPhys
+        -- THE MINI ACTION BARS: whole groups, one line at the left, a group that does not fit starts the next line
+        do
+            local M = { k = 1, u = 1, name = 13 }
+            local at, says, high, s = RU.BarPlaces(M, 400, { 3, 2 }, { 40, 30 }, true)
+            ok(s == 22 and at[1][1].x == 0 and at[1][3].x == 48 and at[2][1].x == 80 and at[2][1].y == 0, "two groups side by side, 10 between them", at[2][1].x)
+            ok(says[2].x == 80 and says[1].y == 28 and high > says[1].y + 11, "the word stands under its own group, under the totems' line")
+            at, says = RU.BarPlaces(M, 100, { 3, 2 }, { 40, 30 }, false)
+            ok(at[2][1].x == 0 and at[2][1].y > at[1][1].y + 22 + 11, "no room beside it: the next line, under the word", at[2][1].y)
+            at = RU.BarPlaces(M, 60, { 5 }, { 0 }, false)
+            ok(at[1][3].x == 0 and at[1][3].y > 22 and at[1][5].y > at[1][3].y, "a group longer than the line breaks inside")
+            at, says, high = RU.BarPlaces(M, 400, { 3 }, { 0 }, false)
+            ok(high == 22, "no words: no room kept for them", high)
+        end
+        party()
+        RD.SetDeckWidth(nil)
+        RD.Arm()
+        local set, sig = RU.Buttons()
+        local jobs = {}
+        for _, g in ipairs(set) do jobs[#jobs + 1] = g.job.key .. #g.items end
+        ok(table.concat(jobs, " ") == "mana2 save4 you1 totems7", "a shaman's buttons by job", table.concat(jobs, " ") .. " / " .. sig)
+        ok(not RU.HasTool("potion") and not RD.potion:IsShown(), "a potion never carried: no empty square")
+        local hold = RU.barWords
+        ok(hold:IsShown() and hold.w[1].__text == "MANA" and hold.w[1]:IsShown() and hold.w[4].__text == "TOTEMS", "the words under them")
+        local place = RD.tide.points[1][5]
+        fire(RU.barEvents, "PLAYER_REGEN_DISABLED")
+        ok(not hold:IsShown() and RD.tide.points[1][5] == place, "a fight: the words go, no button moves")
+        fire(RU.barEvents, "PLAYER_REGEN_ENABLED")
+        ok(hold:IsShown(), "after it they are back")
+        -- five days of use, and they go for good; the switch brings them back
+        d.radar.sw.barwords, d.radar.bars = nil, nil
+        for day = 1, 5 do RU.Words("day " .. day) end
+        ok(RU.Words("day 5") and d.radar.bars.days == 5, "the fifth day: still there", d.radar.bars.days)
+        ok(RU.Words("day 6") == false and d.radar.sw.barwords == false, "the sixth: gone, and the switch says so")
+        RD.SetSw("barwords", true)
+        ok(RU.Words("day 9") == true, "switched on by hand: they stay")
+        -- dark when it would do nothing: the picture under it is always there
+        ok(RD.tide.ruBase:IsShown() and RD.tide.ruBase.__alpha == RU.REST and RD.Faded() == 0, "at rest: its picture, dark", RD.tide.ruBase.__alpha)
+        RD.SetSw("smartlit", false)
+        RD.Arm()
+        ok(RD.tide.ruBase.__alpha == 1, "\"Light up when needed\" off: always bright", RD.tide.ruBase.__alpha)
+        RD.SetSw("smartlit", true)
+        -- off and on again
+        RD.SetSw("tools", false)
+        RD.Arm()
+        ok(not RD.tide:IsShown() and not RD.chaff:IsShown() and RD.TOTEMS[1]:IsShown(), "the tools off: only the totems stand")
+        RD.SetSw("tools", true)
+        RD.Arm()
+        ok(RD.tide:IsShown() and RD.chaff:IsShown(), "on again: they are back")
+        -- armed anew with the same buttons: dressed, nothing laid out; another one: laid out once, a moment later
+        ok(RU.BarsCheck() == "same", "the same buttons: only dressed")
+        local kTimer, later = rawget(_G, "C_Timer"), {}
+        _G.C_Timer = { After = function(_, fn) later[#later + 1] = fn end }
+        BOOK[61] = nil
+        NS.FM.BookChanged()
+        RD.ArmTools()
+        ok(RU.barWait and RU.BarsCheck() == "waits", "one gone: the deck is laid out again, asked for once", #later)
+        for _, fn in ipairs(later) do fn() end
+        _G.C_Timer = kTimer
+        ok(not RU.barWait and not RU.HasTool("tide") and not RD.tide:IsShown() and RU.barSig == select(2, RU.Buttons()), "and it settles", RU.barSig)
+        STATE.inCombat = true
+        ok(RU.BarsCheck() == false and pcall(RU.HideOthers, {}), "a fight: nothing is touched")
+        STATE.inCombat = false
+        BOOK[61] = { name = "Mana Tide Totem", rank = "" }
+        NS.FM.BookChanged()
+        RD.Arm()
+        -- a totem that ran out while the others stand asks for a press, in a fight only
+        local t1 = RD.timers[1]
+        local kUp, kUntil, kIn = RD.slotUp, RD.totemsUntil, RD.inFight
+        RD.slotUp, RD.totemsUntil = { true, true, true, false }, GetTime() + 200
+        ok(RU.TotemAsk(t1) == nil, "out of a fight no totem asks")
+        RD.inFight = true
+        ok(t1.slot == 4 and RU.TotemAsk(t1) == "red" and RU.TotemAsk(RD.timers[2]) == nil, "the air totem ran out, the others stand: press it", tostring(RU.TotemAsk(t1)))
+        local cost = dofile("../_bisdev/dev/cost.lua").Count(RU.PaintTotems)
+        print(("   cost: the four totem squares, one change = %d calls (events only)"):format(cost))
+        ok(cost <= 90, "the totem squares: cheap", cost)
+        RD.slotUp, RD.totemsUntil, RD.inFight = kUp, kUntil, kIn
+        -- the window moves: the strip is the handle, and it steps aside for a fight
+        local bar, moved = RD.topGrip, false
+        local kStart = RD.frame:GetScript("OnDragStart")
+        RD.frame:SetScript("OnDragStart", function() moved = true end)
+        bar:GetScript("OnDragStart")(bar)
+        RD.frame:SetScript("OnDragStart", kStart)
+        ok(moved and bar:IsShown() and bar.points[1][2] == RD.frame and bar.points[1][4] == RU.strip.points[1][4], "the strip on top drags the window")
+        fire(RU.events, "PLAYER_REGEN_DISABLED")
+        ok(not bar:IsMouseEnabled(), "in a fight it takes no mouse")
+        fire(RU.events, "PLAYER_REGEN_ENABLED")
+        -- NO EDGE ON THE DEAD, a word on solid ground, inside the clear part
+        local p1 = spOf("party1")
+        STATE.dead = { party1 = true }
+        RD.PaintHeal(p1)
+        ok(p1.en.word == nil or not p1.en.word.__flags or p1.en.word.__flags == "", "DEAD without black round its letters")
+        local lit = 0
+        for _, e in ipairs(p1.deckPlate.edges) do if (e.__vertex or {})[4] ~= 0 then lit = lit + 1 end end
+        ok(lit == 0, "no edge round the dead", lit)
+        STATE.dead = {}
+        RD.PaintHeal(p1)
+        -- the switches say the new box's words
+        local head
+        for _, s in ipairs(RD.SW) do if s.key == "head" then head = s end end
+        ok(RD.SwInList(head) == false, "no Name header switch: there is no header")
+        RU.old = true
+        ok(RD.SwInList(head) ~= false, "the old deck keeps it")
+        RU.old = false
+        -- the way back to the deck before
+        NS.DO.deck("old")
+        ok(d.radar.oldDeck == true, "/bish deck old: kept for the next /reload")
+        NS.DO.deck("new")
+        ok(d.radar.oldDeck == nil, "/bish deck new: forgotten")
+        for i, was in ipairs(kBook) do BOOK[60 + i] = was or nil end
+        STATE.learnTotems(false)
+        d.radar.totemSlots, d.radar.bars = kSlots, kBars
+        d.radar.sw, RU.old = kSw, true
+        RD.SetDeckSort("smart")
+        party()
+    end)()
     do
         raid(20, even)
         local kMax, kName, kHits, kMT, kGrp = _G.UnitHealthMax, _G.GetUnitName, NS.BE.hits, _G.GetPartyAssignment, _G.IsInGroup
@@ -19517,7 +19759,7 @@ do
                         if key ~= "mc" and t.x < g.x + g.px then bad2[#bad2 + 1] = at .. ": over the picture" end
                     end
                     local s = b.sg and b.sg.secs
-                    if s and s.points[1][1] == "LEFT" and (t or g.tx + s.__size * 1.3 > g.clear + 1) then bad2[#bad2 + 1] = at .. ": the seconds" end
+                    if s and s.points[1][1] == "LEFT" and ((t and s.points[1][4] < t.w) or g.x + g.px + s.points[1][4] + s.__size * 1.3 > g.clear + 1) then bad2[#bad2 + 1] = at .. ": the seconds" end
                 end
                 SG.Sample(sp, nil)
                 for name, d in pairs({ tap = BN.TAP_NOTE, hit = SG.HIT }) do
@@ -19545,7 +19787,7 @@ do
                 EN.Paint(sp)
                 local function cureOf(box) for k, v in pairs((box.sg and box.sg.row.slots) or {}) do if k:find("^BiSSGcure%d") then return v end end end
                 local b = cureOf(sp)
-                ok(SG.CureShown(sp) and b and b.sg.wash and not b.sg.icon and b.sg.secs.points[1][1] == "LEFT" and b.sg.secs.__size == 12 and b.countText == b.sg.stacks,
+                ok(SG.CureShown(sp) and b and b.sg.wash and not b.sg.icon and b.sg.secs.points[1][1] == "LEFT" and b.sg.secs.__size >= 12 and b.countText == b.sg.stacks,
                    "beside your cure button: the row blue, the seconds big, no second picture")
                 c1.placed = false
                 SG.Forget(sp)

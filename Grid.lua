@@ -245,7 +245,7 @@ function FG.DeckPlace(nTanks, nRest, party, m, W, noTarget, noTankRow)
         return pl
     end
     if noTankRow and nTanks == 0 then return FG.DeckPlaceSplit(0, nRest, party, m, W, noTarget, true) end
-    if noTarget or W < FG.TOP_SPLIT then return FG.DeckPlaceSplit(nTanks, nRest, party, m, W, noTarget) end
+    if noTarget or W < FG.TOP_SPLIT * (m.k or 1) then return FG.DeckPlaceSplit(nTanks, nRest, party, m, W, noTarget) end
     -- THE TOP ROW IN EQUAL SHARES (Arn, 15 Nov: "as wide as the boxes need to fit, so for us thats 3 boxes so thats how wide
     -- each box gets"): the tanks, your target and its target split the row evenly - one tank = thirds, two = quarters. No
     -- tank still keeps a tank's share empty, so the target pair never grows past two thirds. The pair has no outline of its
@@ -265,6 +265,7 @@ function FG.DeckPlace(nTanks, nRest, party, m, W, noTarget, noTankRow)
         -- row they get longer. if 2 tanks the next row is 3 people longer to fill in"): a short row's people share the
         -- whole width; a raid's rows keep their columns, so the groups line up.
         local n = math.min(per, nRest - i + 1)
+        if party and m.k then n = math.ceil((nRest - i + 1) / math.ceil((nRest - i + 1) / per)) end   -- (the ruler's: 2 and 2, never 3 and 1)
         local cols = party and n or per
         local w = math.floor((W - (cols - 1) * P) / cols)
         for c = 1, n do
@@ -370,7 +371,7 @@ function FG.DeckSmart(nTanks, nRest, m, W, noTarget)
     local topH = math.max(m.tank, math.floor(m.row * FG.SMART_TOP + 0.5))
     local tanks, rest, y = {}, {}, 0
     local target, tot, box = nil, nil, { x = 0, y = 0, w = 0, h = 0 }
-    local beside = not noTarget and W >= FG.TOP_SPLIT
+    local beside = not noTarget and W >= FG.TOP_SPLIT * (m.k or 1)
     if nTanks > 0 then
         local w = beside and math.floor((W - P) / 2) or W
         tanks[1] = { x = 0, y = 0, w = w, h = topH }
@@ -410,7 +411,7 @@ function FG.DeckBlocks(nTanks, blocks, m, W, noTarget, cols, noTankRow)
     local P = m.gap
     W = W or (5 * m.cell + 4 * P)
     local top
-    if noTarget or W < FG.TOP_SPLIT or (noTankRow and nTanks == 0) then
+    if noTarget or W < FG.TOP_SPLIT * (m.k or 1) or (noTankRow and nTanks == 0) then
         top = FG.DeckPlaceSplit(nTanks, 0, false, m, W, noTarget, noTankRow)
     else
         top = FG.DeckPlace(nTanks, 0, true, m, W, noTarget)     -- the top row in equal shares, as a party's
@@ -418,7 +419,8 @@ function FG.DeckBlocks(nTanks, blocks, m, W, noTarget, cols, noTankRow)
     local y0 = 0
     for _, r in ipairs(top.tanks) do y0 = math.max(y0, r.y + r.h + P) end
     if top.target then y0 = math.max(y0, top.target.y + top.target.h + P) end
-    local n, G = #blocks, FG.BLOCK_GAP
+    local U = m.k or 1                                    -- (the ruler's places are screen pixels: these three are the window's)
+    local n, G, least = #blocks, math.floor(FG.BLOCK_GAP * U + 0.5), math.ceil(FG.BOX_MIN_W * U)
     local out, y = {}, y0
     if n > 0 then
         local minW = cols and m.cell or (5 * m.cell + 4 * P)
@@ -429,8 +431,8 @@ function FG.DeckBlocks(nTanks, blocks, m, W, noTarget, cols, noTankRow)
         local lineH = cols and (5 * m.row + 4 * P) or m.row
         -- the gap inside a block: closed at the floor so five boxes stay at least FG.BOX_MIN_W
         local Pi = P
-        if not cols and math.floor((bw - 4 * Pi) / 5) < FG.BOX_MIN_W then
-            Pi = math.max(0, math.floor((bw - 5 * FG.BOX_MIN_W) / 4))
+        if not cols and math.floor((bw - 4 * Pi) / 5) < least then
+            Pi = math.max(0, math.floor((bw - 5 * least) / 4))
         end
         for b = 1, n do
             local c, ln = (b - 1) % per, math.floor((b - 1) / per)

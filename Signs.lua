@@ -353,8 +353,8 @@ function SG.Dress(button, sp, g, sign, lvl)
     out.stacks:SetPoint("BOTTOMRIGHT", hold, "BOTTOMRIGHT", 0, 1)
     hand("SetApplicationCount", out.stacks)
     -- the seconds on the row, big: in the word's place, or right of it. No room for that: the shade over the picture tells it
-    local after = g.row and sign.word and sign.pw or 0
-    local beside = g.row and g.room - after >= SG.SECS_MIN
+    local after = g.row and sign.word and sign.pw + 2 or 0
+    local beside = g.row and g.room - after >= math.max(SG.SECS_MIN, 1.3 * math.min(13, g.h - 4))
     if beside or not g.row and g.px >= SG.SECS_MIN then
         out.secs = top:CreateFontString(nil, "OVERLAY")
         SG.Letters(out.secs, beside and math.min(13, g.h - 4) or small, beside)

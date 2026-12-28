@@ -47,9 +47,27 @@ RU.GAP, RU.BREAK, RU.EDGE = 5, 4, 2                -- between boxes / between a 
 local function plain(v) if v == nil or (NS.Secret and NS.Secret(v)) then return nil end return v end
 local function num(v) v = plain(v) return type(v) == "number" and v or nil end
 
+--- The switches whose words told of the old box: the same switches, the new box's words.
+function RU.Rename()
+    for _, s in ipairs(NS.RD and NS.RD.SW or {}) do
+        if s.key == "headmana" then
+            s.name, s.tip = "Mana %", "That person's mana in numbers, at the left of their resource bar. Boxes too narrow for it show the bar alone."
+        elseif s.key == "smartlit" then
+            s.name, s.tip = "Dark until useful", "A button stays dark while a press would do nothing: a potion at full mana, a shield that is still on you, a totem that still stands. Off: always bright. The red edge still says press now."
+        end
+    end
+end
+
 --- Does this ruler lay the deck? (The engineer's short boxes and the old radar keep their own ways.)
+--- `/bish deck old` = the deck as it was before 27 Dec 2026, until the new one has been through raids (RU.old; saved).
 function RU.On()
     local RD = NS.RD
+    if RU.old == nil and NS.DB then
+        local d = NS.DB()
+        RU.old = type(d) == "table" and type(d.radar) == "table" and d.radar.oldDeck == true
+        if not RU.old then RU.Rename() end
+    end
+    if RU.old then return false end
     return RD and RD.Deck and RD.Deck() and not RD.Compact() or false
 end
 
@@ -166,6 +184,7 @@ end
 --- The tag in the health's corner: the raid group's number or a pet's paw, then the name.
 function RU.Tag(sp, M, c, group, paw)
     local RD, t = NS.RD, sp.deckTag
+    if t and not t.hold then t:Hide() t = nil end          -- (the old deck's: another shape)
     if not t then
         t = CreateFrame("Frame", nil, sp.deckPlate)        -- the whole box; the small icons hang on it too. Takes no click.
         t:SetAllPoints(sp.deckPlate)
