@@ -93,6 +93,8 @@ BossTimes.lua
 Mvp.lua
 # your watched buff gone (Water Shield): a red band across the deck's top, covered by the game while it is up; the REMINDERS switches
 ShieldAlarm.lua
+# A missing buff of yours rolls in, any class (28 Dec 2026)
+RollIn.lua
 # what the hits still tell: who is hit, bounces, rhythms (27 Dec)
 Beats.lua
 # who does the most damage stands higher: the sort "Smart: best damage first" (27 Dec)

@@ -180,6 +180,16 @@ local function line(i)
     BT.win.lines[i] = l
     return l
 end
+--- The deck's top edge (your mana's strip hangs over its frame) and its foot; nil with no deck on the screen.
+function BT.Head()
+    local h = host()
+    if not h then return nil end
+    -- the mana strip hangs over the deck's frame, the black box under it (Arn, 27 Dec, a picture: the line lay on his mana)
+    local function shown(x) return x and x.IsShown and x:IsShown() and x or h end
+    local head, foot = shown(NS.EN and NS.EN.rail), shown(RD.bbRail)
+    if head == h and NS.RU and NS.RU.On() then head = shown(NS.RU.strip) end      -- (no mana strip: its row still stands there)
+    return head, foot, h
+end
 --- The window: over the deck's top edge, under its foot when the screen ends there, high on the screen with no deck.
 function BT.Place()
     local w, h = BT.win, host()
@@ -195,10 +205,7 @@ function BT.Place()
     w:ClearAllPoints()
     BT.under = false
     if h then
-        -- the mana strip hangs over the deck's frame, the black box under it (Arn, 27 Dec, a picture: the line lay on his mana)
-        local function shown(x) return x and x.IsShown and x:IsShown() and x or h end
-        local head, foot = shown(NS.EN and NS.EN.rail), shown(RD.bbRail)
-        if head == h and NS.RU and NS.RU.On() then head = shown(NS.RU.strip) end      -- (no mana strip: its row still stands there)
+        local head, foot = BT.Head()
         local need = BT.MAX * (BT.H + BT.GAP)
         local ok, top, wide = pcall(function() return head:GetTop() * head:GetEffectiveScale(), h:GetWidth() end)
         local okS, screen = pcall(function() return UIParent:GetHeight() * UIParent:GetEffectiveScale() end)
@@ -210,7 +217,10 @@ function BT.Place()
         BT.under = (top and screen and top + need * (plain(scale) or 1) > screen) and true or false
         w:SetWidth(math.max(BT.MIN_W, math.min(BT.MAX_W, wide or BT.MIN_W)))
         if BT.under then w:SetPoint("TOPLEFT", foot, "BOTTOMLEFT", 0, -BT.GAP - 1)
-        else w:SetPoint("BOTTOMLEFT", head, "TOPLEFT", 0, BT.GAP + 1) end
+        else
+            local room = NS.RI and NS.RI.Room and NS.RI.Room() or 0      -- (a missing buff's letters stand there: over them)
+            w:SetPoint("BOTTOMLEFT", head, "TOPLEFT", 0, BT.GAP + 1 + room / (okC and plain(scale) and scale > 0 and scale or 1))
+        end
     else
         w:SetScale(1)
         w:SetWidth(BT.MIN_W + 40)

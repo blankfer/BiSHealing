@@ -35,6 +35,7 @@ _G.__RULER = wide
 function rect(o)
     if not o then return nil end
     if o == RD.frame then return 0, 0, (o.__w or 0) * (o.__scale or 1), (o.__h or 0) * (o.__scale or 1) end
+    if o == UIParent then local w = (RD.frame.__w or 0) * (RD.frame.__scale or 1) / 2 return w - 900, -560, w + 900, 440 end      -- (the screen: the deck a bit under its middle)
     if rects[o] then return unpack(rects[o]) end
     rects[o] = {}
     local own = o.__kind and o or parentOf(o)
@@ -53,7 +54,7 @@ local STR = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCR
 local LAY = { BACKGROUND = 1, BORDER = 2, ARTWORK = 3, OVERLAY = 4, HIGHLIGHT = 9 }
 local function css(c, a) c = c or { 1, 1, 1, 1 } return ("rgba(%d,%d,%d,%.3f)"):format((num(c[1], 1)) * 255, (num(c[2], 1)) * 255, (num(c[3], 1)) * 255, num(c[4], 1) * a) end
 local function seen(o) local p = o while p do if p.__shown == false then return false end p = p.__parent end return true end
-local function under(o) local p = o while p do if p == RD.frame or (NSX.AS and p == NSX.AS.win) then return true end p = p.__parent end return false end
+local function under(o) local p = o while p do if p == RD.frame or (NSX.AS and p == NSX.AS.win) or (NSX.RI and p == NSX.RI.host) or (p.__pic) then return true end p = p.__parent end return false end
 local function alphaOf(o) local a, p = 1, o while p do a = a * num(p.__alpha, 1) if p.__ignoreParentAlpha then break end p = p.__parent end return a end
 local function strata(o) local p = o while p do if p.__strata then return STR[p.__strata] or 3 end p = p.__parent end return 3 end
 local function clipOf(o) local p, c = o, nil while p do if p.__clips then local l, t, r, b = rect(p) if l then c = c and { math.max(c[1], l), math.max(c[2], t), math.min(c[3], r), math.min(c[4], b) } or { l, t, r, b } end end p = p.__parent end return c end
@@ -346,6 +347,39 @@ local function busy()
 end
 SC[#SC + 1] = { "busy", function() party() RD.SetSw("bb", false) busy() end, 3 }
 SC[#SC + 1] = { "busyraid", function() raid(20) RD.SetSw("bb", false) RD.SetSw("gtag", true) busy() end, 3 }
+-- a missing buff of yours rolls in (28 Dec): the three looks, both plans, standing, half way, and the page
+local function gone(look, many, part)
+    shaman()
+    BOOK[80], BOOK[81] = { name = "Lightning Shield", rank = "" }, { name = "Windfury Weapon", rank = "" }
+    NSX.FM.BookChanged()
+    RD.SetSw("rollin", true)
+    RD.Arm()
+    RD.frame:Show()
+    local RI = NSX.RI
+    d.radar.rollin = { look = look, many = many, when = "always", list = { "water", "lightning", "imbue" } }
+    RI.host = nil
+    local cf = CreateFrame
+    CreateFrame = function(k, ...) if k == "AuraContainer" then return cf("Frame", nil, UIParent) end return cf(k, ...) end
+    if not RI.Build() then print("BROKE rollin", RI.failed) end
+    CreateFrame = cf
+    local h = RI.host
+    for i, row in ipairs(h.rows) do                       -- (drawn where the game puts them with all three gone)
+        row:ClearAllPoints()
+        row:SetPoint("BOTTOMLEFT", h, "BOTTOMLEFT", 0, many == "all" and (i - 1) * h.h or 0)
+        row:SetShown(many == "all" or i == 1)
+        if part then for j, w in ipairs(row.wheels) do
+            local p = math.max(0, math.min(1, part - j * 0.25))
+            local tall = row.__h - 4
+            w.a:ClearAllPoints() w.a:SetPoint("TOPLEFT", w, "TOPLEFT", 0, 0) w.a:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", 0, tall * (1 - p))
+        end end
+    end
+end
+SC[#SC + 1] = { "gonetile", function() gone("tile", "first") end, 3 }
+SC[#SC + 1] = { "gonepart", function() gone("tile", "first", 2) end, 3 }
+SC[#SC + 1] = { "goneall", function() gone("tile", "all") end, 3 }
+SC[#SC + 1] = { "gonewords", function() gone("words", "first") end, 2 }
+SC[#SC + 1] = { "gonepic", function() gone("pic", "first") end, 2 }
+SC[#SC + 1] = { "gonepage", function() gone("tile", "first") NSX.CU.Open("buffs") NSX.CU.card.__pic = true end, 2 }
 local want = {}
 for i = 2, select("#", ...) do want[select(i, ...)] = true end
 for _, s in ipairs(SC) do

@@ -48,7 +48,7 @@ FI.STEPS = {
 FI.SHOWN = 8                                                         -- seconds a pretend light stays
 FI.BY = {}
 for _, s in ipairs(FI.STEPS) do FI.BY[s.key] = s end
-FI.REST = { "pets", "bb", "jmp", "handout", "eats", "shieldalarm" }                    -- seen on a deck and asked by nobody here
+FI.REST = { "pets", "bb", "jmp", "handout", "eats", "shieldalarm", "rollin" }                    -- seen on a deck and asked by nobody here
 FI.HOW = { { "rows", "Rows", "Each group side by side.", "tanks", false }, { "cols", "Columns", "Each group under each other.", "tanks", true },
            { "smart", "Smart", "Tanks on top, healers last.", "smart", false } }
 

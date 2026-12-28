@@ -1157,7 +1157,8 @@ function CU.Paint()
     end
     local q = CU.BY[CU.sel]
     c.name:SetText(q.name .. "  |cff8d94b1" .. q.cat:lower() .. "|r")
-    c.note:SetText((fight() and "after this fight") or (CU.On(CU.sel) and "" or "this cue is off"))
+    local own = CU.tab == "trinkets" or CU.tab == "buffs"            -- (no cue on those pages)
+    c.note:SetText((fight() and "after this fight") or ((own or CU.On(CU.sel)) and "" or "this cue is off"))
     CU.PaintPicker(c.look)
     CU.PaintPicker(c.sound)
     for _, b in ipairs(c.voices) do
@@ -1231,7 +1232,7 @@ end
   cue tabs only (RD.SwOwned). The switches button opens it on DECK, /bish cues on CUES; it opens where you last dragged
   it, else against the deck's right edge (where the switches opened), else the middle. ]]
 CU.TABS = { { id = "deck", name = "DECK" }, { id = "cues", name = "CUES" }, { id = "debuffs", name = "DEBUFFS" },
-            { id = "trinkets", name = "TRINKETS" } }   -- (26 Nov 2026: the trinket priority list, Trinkets.lua TR.Page)
+            { id = "trinkets", name = "TRINKETS" }, { id = "buffs", name = "BUFFS" } }   -- (26 Nov 2026: the trinket priority list, Trinkets.lua TR.Page)
 CU.tab = "cues"
 
 --- The cues on the open tab, in row order (your class only, as CU.Shown).
@@ -1249,7 +1250,7 @@ function CU.BuildTabs(c)
     c.tabs = {}
     local x = 84
     for i, t in ipairs(CU.TABS) do
-        local w = 18 + #t.name * 6
+        local w = 15 + #t.name * 6
         local b = button(c, w, 16, t.name, function() CU.SetTab(t.id) end)
         b:SetPoint("TOPLEFT", c, "TOPLEFT", x, -4)
         b.id = t.id
@@ -1307,6 +1308,7 @@ function CU.SetTab(id)
     local RD = NS.RD
     CU.tab = id
     if id ~= "trinkets" and NS.TR and NS.TR.page then NS.TR.page:Hide() end
+    if id ~= "buffs" and NS.RI and NS.RI.page then NS.RI.page:Hide() end
     if id == "deck" and RD and RD.BuildSwitches then
         local p = CU.Host(RD.BuildSwitches())
         c.page:Hide()
@@ -1316,12 +1318,13 @@ function CU.SetTab(id)
         c.code:ClearAllPoints()
         c.code:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", 8, 5)
         c.code:SetPoint("BOTTOMRIGHT", c, "BOTTOMRIGHT", -8, 5)
-    elseif id == "trinkets" and NS.TR and NS.TR.Page then
+    elseif id == "trinkets" and NS.TR and NS.TR.Page or id == "buffs" and NS.RI and NS.RI.Page then
         if RD and RD.swPanel and RD.swPanel.hosted then RD.swPanel:Hide() end
         c:SetSize(CU.CARD_W, CU.CARD_H)
         c.page:Hide()
-        local tp = NS.TR.Page(c)
-        if tp then tp:Show() NS.TR.Paint() end
+        local own = id == "buffs" and NS.RI or NS.TR           -- (RollIn.lua: which buffs of yours roll in when they are gone)
+        local tp = own.Page(c)
+        if tp then tp:Show() own.Paint() end
         c.code:ClearAllPoints()
         c.code:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", 8, 5)
         c.code:SetPoint("BOTTOMRIGHT", c, "BOTTOMRIGHT", -8, 5)

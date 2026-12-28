@@ -24304,6 +24304,341 @@ end)()
     _G.GetTime, NS.BOSSBOOK, _G.IsInRaid = keep.T, keep.book, keep.raid
 end)()
 
+-- ROLLIN: a missing buff of yours rolls in, any class (Arn, 28 Dec 2026)
+;(function()
+    local RI, RD, FU = NS.RI, NS.RD, NS.FU
+    ok(RI ~= nil, "RollIn.lua is loaded")
+    if not RI then return end
+    local d = NS.DB()
+    d.radar = d.radar or {}
+    local keep = { cf = _G.CreateFrame, class = UnitClass, aura = _G.C_UnitAuras, timer = _G.C_Timer, item = _G.GetInventoryItemID, tex = _G.GetInventoryItemTexture,
+                   ri = d.radar.rollin, sw = d.radar.sw, self = d.selfBuffs, book = {}, under = RI.Under, fi = NS.FI and NS.FI.on, mounted = _G.IsMounted }
+    for k, v in pairs(BOOK) do keep.book[k] = v end
+    if NS.FI then NS.FI.on = nil end
+    d.radar.sw, d.radar.rollin, d.selfBuffs = {}, nil, nil
+    local boxes, late = {}, {}
+    _G.CreateFrame = function(kind, name, parent, template)
+        local f = keep.cf(kind, name, parent, template)
+        if kind == "AuraContainer" and template == "CustomAuraContainerTemplate" then
+            boxes[#boxes + 1] = f
+            f.groups, f.enchants = {}, {}
+            function f:SetFlowLayoutPadding(l, r, t, b) self.padW, self.padH = l + r, t + b end
+            function f:AddAuraGroup(key, filter, o) self.groups[#self.groups + 1] = { key = key, filter = filter, o = o } end
+            function f:SetItemEnchantmentLayout(o) self.enchantLay = o end
+            function f:AddItemEnchantment(slot, o) self.enchants[#self.enchants + 1] = slot end
+        end
+        return f
+    end
+    _G.C_Timer = { After = function(_, fn) late[#late + 1] = fn end }
+    local function run() local l = late late = {} for _, fn in ipairs(l) do fn() end end
+    local function be(class, ...)
+        _G.UnitClass = function() return class, class end
+        for k in pairs(BOOK) do BOOK[k] = nil end
+        for i, n in ipairs({ ... }) do BOOK[i] = { name = n, rank = "Rank 1", id = 90000 + i } end
+        NS.FM.BookChanged()
+        d.radar.rollin = nil
+    end
+    local function words() local out = {} for i, e in ipairs(RI.Plan()) do out[i] = RI.Word(e) end return table.concat(out, ",") end
+    local function all() local out = {} for i, e in ipairs(RI.All()) do out[i] = RI.Word(e) end return table.concat(out, ",") end
+
+    -- the switch: off for a new player, on for whoever had the old red band on, and his own word beats both
+    ok(RD.Sw("rollin") == false, "off until ticked")
+    d.radar.sw.shieldalarm = true
+    ok(RD.Sw("rollin") == true, "whoever had the red band on has it on")
+    d.radar.sw.rollin = false
+    ok(RD.Sw("rollin") == false, "until they turn it off")
+    d.radar.sw.rollin = true
+    local def
+    for _, s in ipairs(RD.SW) do if s.key == "rollin" then def = s end end
+    ok(def and def.group == "REMINDERS" and def.layout and RD.SW_OFF.rollin, "in the reminders, out of the presets' reach")
+
+    -- every class: what the spellbook holds, and nothing it does not
+    local BOOKS = {
+        SHAMAN = { { "Water Shield", "Lightning Shield", "Windfury Weapon" }, "Water Shield,Lightning Shield,Weapon Buff" },
+        PRIEST = { { "Inner Fire", "Power Word: Fortitude", "Shadowform" }, "Inner Fire,Fortitude,Shadowform" },
+        DRUID = { { "Mark of the Wild", "Thorns" }, "Mark of the Wild,Thorns" },
+        PALADIN = { { "Seal of Light", "Devotion Aura", "Righteous Fury" }, "Seal,Aura,Righteous Fury" },
+        MAGE = { { "Frost Armor", "Arcane Intellect" }, "Armor,Intellect" },
+        WARLOCK = { { "Demon Skin" }, "Armor" },
+        HUNTER = { { "Aspect of the Hawk", "Trueshot Aura" }, "Aspect,Trueshot Aura" },
+        WARRIOR = { { "Battle Shout" }, "Battle Shout" },
+        ROGUE = { { "Poisons" }, "Poison" },
+    }
+    _G.GetInventoryItemID = function() return nil end
+    for class, b in pairs(BOOKS) do
+        be(class, "Attack")
+        ok(#RI.All() == 0 and #RI.Plan() == 0, class .. ": an empty book has nothing to roll in", all() .. "|" .. words())
+        be(class, unpack(b[1]))
+        ok(all() == b[2], class .. ": its own buffs, best first", all())
+        ok(#RI.Plan() == 1 and RI.Word(RI.Plan()[1]) == b[2]:match("^[^,]+"), class .. ": starts with the first alone", words())
+    end
+    ok(RI.Can(RI.FAM.ROGUE[2]) == false, "no off hand weapon: no off hand poison")
+    _G.GetInventoryItemID = function(_, s) return s == 17 and 5 or nil end
+    be("ROGUE", "Poisons")
+    ok(all() == "Poison,Offhand Poison", "a weapon in the off hand: its poison too", all())
+    be("PRIEST", "Power Word: Fortitude")
+    local ids = RI.Ids(RI.FAM.PRIEST[2])
+    ok(ids[1001] and ids[1243] and ids[21562], "a buff somebody else may give you: every rank and the group's one count")
+
+    -- the plan: in, out, up, down, never more than fits
+    be("DRUID", "Mark of the Wild", "Omen of Clarity", "Thorns")
+    ok(words() == "Omen of Clarity", "it starts with the buff the addon watched already", words())
+    d.radar.rollin = { list = { "mark" } }
+    ok(RI.Pick("thorns", true) and words() == "Mark of the Wild,Thorns", "ticked: it stands last", words())
+    ok(RI.Move("thorns", -1) and words() == "Thorns,Mark of the Wild", "moved up", words())
+    ok(RI.Move("thorns", -1) == nil and words() == "Thorns,Mark of the Wild", "the first cannot go higher")
+    ok(RI.Pick("thorns", false) and words() == "Mark of the Wild", "ticked off", words())
+    ok(RI.Pick("mark", false) and #RI.Plan() == 0 and #RI.All() == 3, "all off stays all off")
+    STATE.inCombat = true
+    local fine, why = RI.Pick("mark", true)
+    ok(not fine and why == "after the fight" and #RI.Plan() == 0, "nothing changes in a fight")
+    STATE.inCombat = false
+    -- a buff it did not know: learned from what is on you, yours only, once
+    BOOK[9] = { name = "Nature's Grasp", rank = "Rank 1", id = 90009 }
+    BOOK[10] = { name = "Bark", rank = "Rank 1", id = 90010 }
+    NS.FM.BookChanged()
+    local on = { { name = "Nature's Grasp", sourceUnit = "player" }, { name = "Bark", sourceUnit = "party1" }, { name = "Mark of the Wild", sourceUnit = "player" },
+                 { name = "Unknown Song", sourceUnit = "player" }, { name = secret(), sourceUnit = "player" } }
+    _G.C_UnitAuras = { GetAuraDataByIndex = function(_, i) return on[i] end }
+    _G.IsMounted = function() return false end
+    ok(RI.Look() == 1 and all():find("Nature's Grasp", 1, true) and not all():find("Bark", 1, true), "learned: your own, from your book", all())
+    ok(RI.Look() == 0 and #RI.Plan() == 0, "once, and not ticked by itself")
+    for i = 1, 3 do BOOK[20 + i] = { name = "Song " .. i, rank = "Rank 1", id = 90020 + i } end
+    NS.FM.BookChanged()
+    on = { { name = "Song 1", sourceUnit = "player" }, { name = "Song 2", sourceUnit = "player" } }
+    RI.Look()
+    for _, k in ipairs({ "mark", "omen", "thorns", "spell:Song 1" }) do ok(RI.Pick(k, true), "ticked " .. k) end
+    fine, why = RI.Pick("spell:Song 2", true)
+    ok(not fine and type(why) == "string" and #RI.Plan() == RI.MOST, "one more than fits is refused, with a word", why)
+
+    -- WHERE THE GAME PUTS EACH ROW. `up` = the buffs on you; the containers sized as Blizzard's flow layout sizes them.
+    RI.Under = function() return UIParent, 500 end
+    local function solve(h, up)
+        local at = { [h] = { 0, 0, 0, 0 } }                     -- left, top, right, bottom; the host's foot is the line
+        local function size(f)
+            if f.padW then
+                local mine = false
+                for _, g in ipairs(f.groups) do for id in pairs(g.o.candidateFilters.includeSpellIDs) do if up[id] then mine = g.o.layout end end end
+                for _, s in ipairs(f.enchants) do if up["hand" .. s] then mine = f.enchantLay end end
+                return f.padW + (mine and mine.elementWidth or 0), f.padH + (mine and mine.elementHeight or 0)
+            end
+            return f.__w, f.__h
+        end
+        local function get(f)
+            if at[f] then return at[f] end
+            local p = f.points[#f.points]
+            local rel, w, h2 = get(p[2]), size(f)
+            local x = (p[3]:find("RIGHT") and rel[3] or rel[1]) + p[4]
+            local y = (p[3]:find("BOTTOM") and rel[4] or rel[2]) + p[5]
+            if p[1]:find("BOTTOM") then y = y + h2 end
+            at[f] = { x, y, x + w, y - h2 }
+            return at[f]
+        end
+        return get
+    end
+    be("DRUID", "Mark of the Wild", "Omen of Clarity", "Thorns")
+    d.radar.rollin = { list = { "mark", "omen", "thorns" } }
+    ok(#RI.Plan() == 3, "three in the plan")
+    for _, look in ipairs({ "tile", "words", "pic" }) do
+        for _, many in ipairs({ "first", "all" }) do
+            RI.Set("look", look) RI.Set("many", many)
+            local h = RI.host
+            ok(h and h.live and #h.rows == 3, look .. "/" .. many .. ": three rows built", RI.failed)
+            local bad
+            for m = 0, 7 do
+                local up, want, n = {}, {}, 0
+                for i = 1, 3 do
+                    if math.floor(m / 2 ^ (i - 1)) % 2 == 1 then up[1000 + i] = true
+                    elseif many == "all" then want[i] = n n = n + 1
+                    elseif n == 0 then want[i], n = 0, 1 end
+                end
+                local get = solve(h, up)
+                for i, row in ipairs(h.rows) do
+                    local r = get(row)
+                    if want[i] then if r[1] ~= 0 or r[4] ~= want[i] * h.h then bad = bad or ("up %d row %d at %s,%s"):format(m, i, r[1], r[4]) end
+                    elseif r[1] < RI.AWAY - 10 and r[3] > -RI.AWAY + 2000 then bad = bad or ("up %d row %d is seen at %s"):format(m, i, r[1]) end
+                end
+            end
+            ok(not bad, look .. "/" .. many .. ": only what is gone is seen, in its place, for every mix", bad)
+        end
+    end
+    -- weapons: the game's own weapon buffs, not an aura
+    be("ROGUE", "Poisons")
+    RI.Pick("poison2", true)
+    RI.Set("many", "first")
+    do
+        local h, bad = RI.host, nil
+        for m = 0, 3 do
+            local up = { hand0 = m % 2 == 1, hand1 = m >= 2 }
+            local get = solve(h, up)
+            local a, b = get(h.rows[1])[1] == 0, get(h.rows[2])[1] == 0
+            if a ~= not up.hand0 or b ~= (up.hand0 and not up.hand1) then bad = m end
+        end
+        ok(#h.rows == 2 and not bad, "poisons: the first gone one alone", bad)
+    end
+    -- what the game may move carries the game's own template, everywhere below it, and takes no clicks
+    do
+        local bad
+        local function walk(f, top)
+            if f.__template ~= RI.TEMPLATE then bad = "template" end
+            if f.__mouse then bad = "mouse" end
+            for _, s in ipairs({ "OnShow", "OnHide", "OnSizeChanged", "OnUpdate" }) do if f.GetScript and f:GetScript(s) then bad = s end end
+        end
+        walk(RI.host)
+        for _, row in ipairs(RI.host.rows) do
+            walk(row)
+            for _, w in ipairs(row.wheels) do walk(w) walk(w.a) if w.b then walk(w.b) end end
+        end
+        ok(not bad, "frames the game moves: its template, no scripts, no mouse", bad)
+    end
+
+    -- the looks
+    be("SHAMAN", "Water Shield", "Lightning Shield")
+    RI.Set("look", "tile")
+    local h = RI.host
+    local row = h.rows[1]
+    ok(#row.wheels == 11 and row.word == "WATER SHIELD", "a wheel for every letter, none for the gap", #row.wheels)
+    local x0, x1 = row.wheels[1].points[1][4], row.wheels[11].points[1][4] + row.wheels[11].__w
+    ok(math.abs(x0 - (row.__w - x1)) <= 1 and x0 >= 0, "in the middle of its row", x0 .. " " .. (row.__w - x1))
+    local g = row.wheels[3].groups
+    ok(#g == 1 and g[1].anims[1].duration == 2 * RI.STEP and g[1].anims[2].duration == RI.ROLL and not g[1].looping, "one letter after the other, once")
+    RI.Set("again", "keep")
+    row = RI.host.rows[1]
+    do
+        local same = true
+        for _, w in ipairs(row.wheels) do for _, gr in ipairs(w.groups) do
+            local t = 0
+            for _, a in ipairs(gr.anims) do t = t + a.duration end
+            if math.abs(t - 2 * RI.TURN) > 1e-6 or gr.looping ~= "REPEAT" then same = t end
+        end end
+        ok(same == true and #row.wheels[1].groups == 2, "keep rolling: every wheel turns in the same time, so they never drift", same)
+    end
+    RI.Set("look", "words")
+    row = RI.host.rows[1]
+    ok(#row.wheels == 1 and row.wheels[1].a.text.__text == "WATER SHIELD" and row.wheels[1].b.text.__text == RI.NOW, "words: the name, and what to do on its other side")
+    RI.Set("look", "pic")
+    ok(#RI.host.rows[1].wheels == 2 and not RI.host.rows[1].wheels[1].a.text, "picture: the picture and the name")
+    RI.Set("look", "nonsense")
+    ok(RI.Get("look") == "tile", "a word it does not know reads as the first look")
+    local before = #boxes
+    RI.Build()
+    ok(#boxes == before, "the same again builds nothing")
+
+    -- when it is seen, and when it rolls
+    RI.Set("again", "once") RI.Set("when", "fight")
+    RI.Listen()
+    h = RI.host
+    local function rolling() return h.rows[1].wheels[1].groups[1].playing end
+    ok(h.__alpha == 0 and not rolling(), "out of a fight: unseen")
+    STATE.inCombat = true
+    fire(RI.ev, "PLAYER_REGEN_DISABLED")
+    ok(h.__alpha == 1 and rolling(), "the pull: seen, and it rolls")
+    h.rows[1].wheels[1].groups[1].playing = false
+    fire(RI.ev, "COMBAT_TEXT_UPDATE", "DAMAGE")
+    ok(not rolling(), "a hit does not roll it")
+    fire(RI.ev, "COMBAT_TEXT_UPDATE", secret())
+    ok(not rolling(), "a hidden word does not either")
+    fire(RI.ev, "COMBAT_TEXT_UPDATE", "SPELL_AURA_END")
+    ok(rolling(), "a buff of yours ran out: it rolls")
+    fire(RI.ev, "PLAYER_DEAD")
+    ok(h.__alpha == 0 and not rolling(), "dead: gone")
+    STATE.dead = {}
+    fire(RI.ev, "PLAYER_UNGHOST")
+    ok(h.__alpha == 1, "alive: back")
+    before = #boxes
+    ok(RI.Build() == false and RI.late and #boxes == before, "nothing is built in a fight")
+    STATE.inCombat = false
+    fire(RI.ev, "PLAYER_REGEN_ENABLED")
+    ok(h.__alpha == 0 and not RI.late, "after the fight: gone, and what waited is built")
+    RI.Set("when", "always")
+    ok(RI.host.__alpha == 1, "always: seen out of a fight")
+    RI.Pick("lightning", true)
+    h = RI.host
+    h.rows[1].wheels[1].groups[1].playing = false
+    fire(RI.ev, "UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 4242)
+    ok(not rolling(), "another spell of yours: it stands")
+    fire(RI.ev, "UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 1001)
+    ok(rolling(), "you cast the first: the next one rolls in")
+
+    -- the lines over the deck leave it its room, only while its letters stand there
+    ok(RI.Room() > 0, "room for one row", RI.Room())
+    local one = RI.Room()
+    RI.Set("many", "all")
+    ok(RI.Room() > one * 1.5, "all of them: room for each")
+    RI.Set("look", "words")
+    ok(RI.Room() == 0, "over the character: no room asked")
+    RI.Set("look", "tile") RI.Set("many", "first") RI.Set("when", "fight")
+    ok(RI.Room() == 0, "unseen: none either")
+
+    -- show me: every step of the plan, then as it was
+    RI.Set("when", "always")
+    local n = RI.Try()
+    ok(n == 2 and RI.host.__alpha == 0 and RI.demo.rows[1]:IsShown() and not RI.demo.rows[2]:IsShown(), "show me: the first gone one alone, the real one waits")
+    local demo = RI.demo.rows
+    run()
+    ok(not demo[1]:IsShown() and demo[2]:IsShown(), "cast: the next")
+    run()
+    ok(RI.try == nil and #RI.demo.rows == 0 and RI.host.__alpha == 1, "then the real one again")
+    RI.Try()
+    STATE.inCombat = true
+    fire(RI.ev, "PLAYER_REGEN_DISABLED")
+    ok(RI.try == nil and #RI.demo.rows == 0, "a pull ends it")
+    STATE.inCombat = false
+    fire(RI.ev, "PLAYER_REGEN_ENABLED")
+    late = {}
+
+    -- the page
+    NS.CU.Open("buffs")
+    local p = RI.page
+    ok(p and p:IsShown() and p.rows[1]:IsShown() and p.rows[1].text.__text == "1. Water Shield" and p.rows[2].text.__text == "2. Lightning Shield" and not p.rows[3]:IsShown(),
+       "the BUFFS tab: the plan, numbered", p and p.rows[1].text.__text)
+    do
+        local was = NS.CU.On
+        NS.CU.On = function() return false end
+        NS.CU.Paint()
+        ok(NS.CU.card.note.__text == "", "no cue's note on this page", NS.CU.card.note.__text)
+        NS.CU.On = was
+    end
+    p.rows[2].up:GetScript("OnClick")(p.rows[2].up)
+    ok(p.rows[1].text.__text == "1. Lightning Shield" and RI.host.rows[1].key == "lightning", "its arrow moves it, there and on the screen")
+    p.rows[2]:GetScript("OnClick")(p.rows[2])
+    ok(p.rows[2].text.__text == "Water Shield" and #RI.host.rows == 1, "a click takes it out")
+    for _, b in ipairs(p.opts) do if b.opt == "look" and b.value == "pic" then b:GetScript("OnClick")(b) end end
+    ok(RI.Get("look") == "pic" and RI.host.look == "pic", "a look is one click")
+    do
+        local foot, low = p.status.points[1][5] + 24, 0
+        for _, b in ipairs(p.opts) do low = math.max(low, -b.points[1][5] + b.__h) end
+        low = math.max(low, -p.try.points[1][5] + p.try.__h, 20 + RI.ROWS * 21)
+        ok(low + foot <= NS.CU.CARD_H - 24, "nothing on the page runs into its last line", low .. " + " .. foot)
+    end
+    p.sw:GetScript("OnClick")(p.sw)
+    ok(not RD.Sw("rollin") and not RI.host.live and p.sw.text.__text:find("off"), "off: the game stops looking")
+    local dead = true
+    for _, c in ipairs(boxes) do if c.enabled then dead = false end end
+    ok(dead and not RI.ev.on and not RI.ev.__events.PLAYER_REGEN_DISABLED and not RI.ev.__events.COMBAT_TEXT_UPDATE,
+       "every container of it asleep, and it hears nothing")
+    NS.CU.Close()
+    SlashCmdList.BISHEALING("rollin on")
+    ok(RD.Sw("rollin") and RI.host.live, "/bish rollin on")
+
+    -- a game without it says so and breaks nothing
+    local was = _G.CreateFrame
+    _G.CreateFrame = function(kind, nm, parent, template) if template == RI.TEMPLATE then error("no such template") end return was(kind, nm, parent, template) end
+    RI.Set("look", "words")
+    ok(RI.failed and not RI.host.live and RI.Report():find(RI.failed, 1, true), "a game without the template: it says so", RI.failed)
+    _G.CreateFrame = keep.cf
+    RD.SetSw("rollin", false)
+    RI.Build() RI.Listen()
+    ok(not RI.host.live, "off again")
+    -- as it was
+    for k in pairs(BOOK) do BOOK[k] = nil end
+    for k, v in pairs(keep.book) do BOOK[k] = v end
+    _G.UnitClass, _G.C_UnitAuras, _G.C_Timer, _G.GetInventoryItemID, _G.GetInventoryItemTexture, _G.IsMounted = keep.class, keep.aura, keep.timer, keep.item, keep.tex, keep.mounted
+    d.radar.rollin, d.radar.sw, d.selfBuffs, RI.Under, RI.armed, RI.failed = keep.ri, keep.sw, keep.self, keep.under, nil, nil
+    if NS.FI then NS.FI.on = keep.fi end
+    NS.FM.BookChanged()
+end)()
+
 print(fail == 0 and ("== BiS Healing ok (" .. checks .. " checks)")
       or ("!! BiS Healing: " .. fail .. " of " .. checks .. " failed"))
 os.exit(fail == 0 and 0 or 1)

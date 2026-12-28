@@ -2237,6 +2237,7 @@ function NS.DO.help()
     Print("  |cffb980ffcontrol|r  who is feared, and may I tell anyone (a measurement)")
     Print("  |cffb980ffholds|r  what has actually held anybody since login")
     Print("  |cffb980ffpump|r   who does the most damage, trash and bosses apart (Sort: best damage first)")
+    Print("  |cffb980ffrollin|r  a buff of yours is gone: it rolls in, big (which, how, |cffb980ffrollin try|r)")
     Print("  |cffb980ffhits|r   does anything still say somebody was hit (a measurement)")
     Print("  |cffb980ffnow|r    BiS> now - the buttons that matter right now")
     Print("  |cffb980ffwatch|r  a buff to watch on the GROUP - |cffb980ffwatch off|r to stop")
@@ -2301,6 +2302,7 @@ SLASH_BISHEALING3 = "/bishf"
 -- reads it, so the parser has one spelling of each command and nothing in it changed.
 -- (`buff` is NOT short for `buffs`: they are two commands - the reminder on you, and the buff buttons.)
 NS.SHORT = {
+    rollin = "roll",
     options = "opt", setup = "set", mouse = "bind", center = "ctr", rescan = "rsc", auras = "aura", minimap = "mini",
     scale = "scl", missing = "miss", percent = "%", number = "num", colour = "clr", target = "tgt",
     targetoftarget = "tot", heals = "heal", efficiency = "hpm", range = "rng", overheal = "over",
@@ -2566,6 +2568,8 @@ SlashCmdList.BISHEALING = function(input)
         NS.DO.buffs(msg:match("^buffs%s+(%a+)"), msg:match("^buffs%s+%a+%s+(%a+)$"))
     elseif msg == "pump" or msg == "pump reset" then
         if NS.PU then NS.PU.Say(msg:match("reset")) end
+    elseif msg == "rollin" or msg:match("^rollin%s+%a+$") then
+        if NS.DO.rollin then NS.DO.rollin(msg:match("^rollin%s+(%a+)$")) end
     elseif msg == "beats" then
         if NS.BE then NS.BE.Say() end
     elseif msg == "hits" then

@@ -1,0 +1,733 @@
+--[[ BiSHealing :: RollIn.lua (NS.RI) - A BUFF OF YOURS IS GONE, AND IT ROLLS IN (28 Dec 2026).
+
+  Arn: "i need a big thing to remind me the water shield is missing, something big and flashy and that rolls in like numbers";
+  of the sketch (https://claude.ai/artifact/SsE5MkiJe9dQLw5fbzo5JX): "make all these options we can turn on"; then "thats just
+  for shammy need engine for all the other classes and what buffs they want to roll in there, make a plan when there is more
+  than one".
+
+  WHICH BUFFS. Your spellbook decides. RI.FAM names what each class keeps on itself, best first; one line may be "any of these"
+  (a seal, an aspect, an armor) or a weapon's own buff (poison, imbue). Whatever else of yours is on you while the page is
+  open can be ticked as well. You tick and order them; until you do, it is the one buff the addon already watched for you.
+
+  HOW IT KNOWS. It does not. Your buffs are hidden in a fight, so nothing here asks. The game lays a row out by what is on
+  you: a container with one invisible place as wide as RI.AWAY. Our row hangs on its far edge. Buff up = the game makes the
+  container that wide and the row stands off the screen; buff gone = the row is back. Blizzard made
+  DisableUntrustedLayoutScriptsTemplate for frames that hang on these; every frame below a row wears it. Never measure one.
+
+  MORE THAN ONE. "first": the list is a plan. Only the first missing one shows, big; press it and the next rolls in. Row k
+  stands k-1 screens to the left, every buff before it that is up brings it one screen back, its own buff throws it k screens
+  away: it is on the screen only when all before it are up and it is not. "all": they stand on each other; each buff that is
+  up takes its own row out of the pile and the rest move down.
+
+  WHEN IT ROLLS. The game moves the row, so nothing tells us the moment. "keep" = a wheel that turns every RI.TURN seconds,
+  played by the client. "once" = it rolls when a buff of yours ran out (the game's own combat text says that much, plainly),
+  at the pull and after your cast. No OnUpdate, nothing asked in a fight. UNTESTED LIVE. ]]
+local ADDON, NS = ...
+NS = NS or {}
+local RD, FS, RU = NS.RD, NS.FS, NS.RU
+if not (RD and RD.SW and FS) then return end
+local RI = { made = 0, failed = nil }
+NS.RI = RI
+
+RI.MOST = 4                                 -- buffs in the plan
+RI.AWAY = 8000                              -- one screen, and more than any screen
+RI.TURN = 2                                 -- seconds between two turns of a wheel that keeps rolling
+RI.ROLL, RI.STEP, RI.THIN = 0.19, 0.045, 0.001      -- a face's roll, the next letter's delay, "rolled away"
+RI.TEMPLATE = "DisableUntrustedLayoutScriptsTemplate"
+RI.LOOKS = { { "tile", "Letters", 64 }, { "words", "Words", 84 }, { "pic", "Picture", 84 } }      -- (screen pixels high, on a 1440 screen)
+RI.RED, RI.AMBER = { 0.91, 0.15, 0.12 }, { 1.00, 0.69, 0.24 }       -- the first of the plan, the ones after it -- art
+RI.DARK, RI.WHITE = { 0.07, 0.09, 0.11 }, { 1, 1, 1 }       -- art
+RI.NOW = "CAST IT NOW"
+
+local function fight() return (InCombatLockdown and InCombatLockdown()) and true or false end
+local function ask(f, ...)
+    if type(f) ~= "function" then return nil end
+    local ok, v = pcall(f, ...)
+    if not ok then return nil end
+    return NS.Plain(v)
+end
+local function class() return NS.Plain(select(2, UnitClass("player"))) end
+
+-- ------------------------------------------------------------------ the switch
+local at
+for i, s in ipairs(RD.SW) do if s.key == "shieldalarm" then at = i end end
+table.insert(RD.SW, (at or #RD.SW) + 1, { key = "rollin", group = "REMINDERS", name = "Missing buffs roll in", off = true, layout = true,
+    tip = "Big, over your boxes or your character, the moment a buff of yours is gone - in a fight too. Which buffs, and how it looks: the BUFFS tab." })
+RD.SW_OFF = RD.SW_OFF or {}
+RD.SW_OFF.rollin = true
+local sw = RD.Sw
+function RD.Sw(key)
+    if key == "rollin" then                                  -- (never touched: whoever had the old red band on)
+        local d = NS.DB and NS.DB()
+        local mine = type(d) == "table" and type(d.radar) == "table" and type(d.radar.sw) == "table" and d.radar.sw or {}
+        if mine.rollin == nil then return mine.shieldalarm == true end
+    end
+    return sw(key)
+end
+
+-- ------------------------------------------------------------------ what each class keeps on itself
+--- { key, word = what it says, any = the spells (one of them is enough), fam = a buff somebody else may give you (Buffs.lua's
+--- ids), ids = the same by hand, hand = a weapon's own buff: 0 main hand, 1 off hand }
+RI.FAM = {
+    SHAMAN = { { key = "water", any = { "Water Shield" } }, { key = "lightning", any = { "Lightning Shield" } },
+               { key = "imbue", word = "Weapon Buff", hand = 0, any = { "Windfury Weapon", "Flametongue Weapon", "Rockbiter Weapon", "Frostbrand Weapon", "Earthliving Weapon" } } },
+    PRIEST = { { key = "inner", any = { "Inner Fire" } }, { key = "fort", word = "Fortitude", fam = "fort" }, { key = "spirit", word = "Spirit", fam = "spirit" },
+               { key = "form", any = { "Shadowform" } }, { key = "shadow", word = "Shadow Protection", fam = "shadow" } },
+    DRUID = { { key = "mark", word = "Mark of the Wild", fam = "mark" }, { key = "omen", any = { "Omen of Clarity" } }, { key = "thorns", fam = "thorns" } },
+    PALADIN = { { key = "seal", word = "Seal", any = { "Seal of Wisdom", "Seal of Light", "Seal of Righteousness", "Seal of the Crusader", "Seal of Justice", "Seal of Command" } },
+                { key = "aura", word = "Aura", any = { "Devotion Aura", "Retribution Aura", "Concentration Aura", "Sanctity Aura", "Shadow Resistance Aura", "Frost Resistance Aura", "Fire Resistance Aura" } },
+                { key = "wisdom", word = "Wisdom", any = { "Blessing of Wisdom" }, ids = { 19742, 19850, 19852, 19853, 19854, 25290, 25894, 25918 } },
+                { key = "fury", any = { "Righteous Fury" } } },
+    MAGE = { { key = "armor", word = "Armor", any = { "Mage Armor", "Ice Armor", "Frost Armor", "Molten Armor" } }, { key = "int", word = "Intellect", fam = "int" } },
+    WARLOCK = { { key = "armor", word = "Armor", any = { "Demon Armor", "Demon Skin", "Fel Armor" } } },
+    HUNTER = { { key = "aspect", word = "Aspect", any = { "Aspect of the Hawk", "Aspect of the Monkey", "Aspect of the Cheetah", "Aspect of the Pack", "Aspect of the Wild", "Aspect of the Beast", "Aspect of the Viper" } },
+               { key = "trueshot", any = { "Trueshot Aura" }, ids = { 19506, 20905, 20906 } } },
+    WARRIOR = { { key = "shout", word = "Battle Shout", any = { "Battle Shout" }, ids = { 6673, 5242, 6192, 11549, 11550, 11551, 25289 } } },
+    ROGUE = { { key = "poison", word = "Poison", hand = 0, any = { "Poisons" } }, { key = "poison2", word = "Offhand Poison", hand = 1, any = { "Poisons" } } },
+}
+RI.SEEN = 12                                -- buffs of your own it remembers besides these
+
+function RI.DB()
+    local d = NS.DB and NS.DB() or {}
+    if type(d.radar) ~= "table" then d.radar = {} end
+    if type(d.radar.rollin) ~= "table" then d.radar.rollin = {} end
+    return d.radar.rollin
+end
+local function family(e) return e.fam and NS.FU and NS.FU.Family and NS.FU.Family(e.fam) or nil end
+local function spells(e) local f = family(e) return e.any or f and { f.name } or {} end
+--- The one you know of it: its picture and, with no word of its own, its name.
+function RI.Spell(e)
+    for _, n in ipairs(spells(e)) do
+        if e.hand then if NS.FM and NS.FM.BookIds and #NS.FM.BookIds(n) > 0 then return n end      -- (Poisons is a skill, not a cast)
+        elseif FS.Knows(n) then return n end
+    end
+    return nil
+end
+function RI.Word(e) return e.word or RI.Spell(e) or spells(e)[1] or "?" end
+--- Has this character something for it now? (the off hand's poison: a weapon in it)
+function RI.Can(e)
+    if not RI.Spell(e) then return false end
+    if e.hand == 1 then return ask(GetInventoryItemID, "player", 17) ~= nil end
+    return true
+end
+--- Every id that counts as "on you".
+function RI.Ids(e)
+    local want, f = {}, family(e)
+    for _, n in ipairs(spells(e)) do for _, id in ipairs(FS.SpellIds(n)) do want[id] = true end end
+    for _, id in ipairs(e.ids or {}) do want[id] = true end
+    if f then for _, l in ipairs({ f.ids or {}, f.group or {} }) do for _, id in ipairs(l) do want[id] = true end end end
+    return want
+end
+--- All it could remind this character of: the class's own, then what was seen on you.
+function RI.All()
+    local out, has = {}, {}
+    for _, e in ipairs(RI.FAM[class() or ""] or {}) do
+        for _, n in ipairs(spells(e)) do has[n] = true end
+        if RI.Can(e) then out[#out + 1] = e end
+    end
+    for _, n in ipairs(FS.List()) do                          -- (named by hand with /bish buff)
+        if not has[n] and FS.Knows(n) then has[n] = true out[#out + 1] = { key = "spell:" .. n, any = { n } } end
+    end
+    for _, n in ipairs(RI.DB().seen or {}) do
+        if not has[n] and FS.Knows(n) then has[n] = true out[#out + 1] = { key = "spell:" .. n, any = { n } } end
+    end
+    return out
+end
+--- Your own buffs on you now that it did not know: kept, to tick. Out of a fight, when the page opens.
+function RI.Look()
+    local get, db = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex, RI.DB()
+    if fight() or not get or ask(IsMounted) then return 0 end
+    local seen, has, n = type(db.seen) == "table" and db.seen or {}, {}, 0
+    for _, e in ipairs(RI.All()) do for _, s in ipairs(spells(e)) do has[s] = true end end
+    for i = 1, 40 do
+        local ok, a = pcall(get, "player", i, "HELPFUL")
+        if not ok or type(a) ~= "table" then break end
+        local name, by = NS.Plain(a.name), NS.Plain(a.sourceUnit)
+        if type(name) == "string" and by == "player" and not has[name] and FS.Knows(name) and #seen < RI.SEEN then
+            has[name], seen[#seen + 1], n = true, name, n + 1
+        end
+    end
+    if n > 0 then db.seen = seen end
+    return n
+end
+--- What it starts with: the buff the addon watched for you already, else the class's first.
+function RI.Start()
+    local name, all = FS.List()[1], RI.All()
+    for _, e in ipairs(all) do for _, s in ipairs(spells(e)) do if s == name then return { e.key } end end end
+    return all[1] and { all[1].key } or {}
+end
+--- Your picks, the most important first: { entry, ... }, only what you can cast.
+function RI.Plan()
+    local by, out, list = {}, {}, RI.DB().list
+    for _, e in ipairs(RI.All()) do by[e.key] = e end
+    for _, k in ipairs(type(list) == "table" and list or RI.Start()) do if by[k] and #out < RI.MOST then out[#out + 1] = by[k] end end
+    return out
+end
+local function keys()
+    local list, out = RI.DB().list, {}
+    for i, k in ipairs(type(list) == "table" and list or RI.Start()) do out[i] = k end
+    return out
+end
+function RI.InPlan(key) for i, k in ipairs(keys()) do if k == key then return i end end return nil end
+--- In or out. nil + why when the plan is full.
+function RI.Pick(key, on)
+    if fight() then return nil, "after the fight" end
+    local list, i = keys(), RI.InPlan(key)
+    if on and not i then
+        if #RI.Plan() >= RI.MOST then return nil, RI.MOST .. " is the most: take one out first" end
+        list[#list + 1] = key
+    elseif not on and i then table.remove(list, i) end
+    RI.DB().list = list
+    RI.Build()
+    return true
+end
+--- Up or down in the plan.
+function RI.Move(key, by)
+    if fight() then return nil, "after the fight" end
+    local list, i = keys(), RI.InPlan(key)
+    local to = i and i + by
+    if not i or not list[to] then return nil end
+    list[i], list[to] = list[to], list[i]
+    RI.DB().list = list
+    RI.Build()
+    return true
+end
+
+-- ------------------------------------------------------------------ how it looks
+--- { key, words, { { value, word, tip }, ... } }; the first one = what it starts with.
+RI.OPTS = {
+    { "look", "How it looks", { { "tile", "Letters", "A wheel for every letter, right over your boxes." }, { "words", "Words", "The biggest: the name, over your character." },
+                                { "pic", "Picture", "The spell's picture with its name, over your character." } } },
+    { "again", "After it rolled in", { { "once", "Stand still" }, { "keep", "Keep rolling", "It rolls again every " .. RI.TURN .. " seconds until you cast it." } } },
+    { "when", "When", { { "fight", "In a fight" }, { "always", "Always", "Also while you walk around." } } },
+    { "many", "More than one gone", { { "first", "One by one", "The first of your list. Cast it and the next one rolls in." }, { "all", "All of them", "On top of each other, the first one lowest and red." } } },
+}
+function RI.Get(key)
+    local v = RI.DB()[key]
+    for _, o in ipairs(RI.OPTS) do
+        if o[1] == key then
+            for _, c in ipairs(o[3]) do if c[1] == v then return v end end
+            return o[3][1][1]
+        end
+    end
+    return nil
+end
+function RI.Set(key, v)
+    if fight() then return nil, "after the fight" end
+    RI.DB()[key] = v
+    RI.Build()
+    return true
+end
+
+--- One screen pixel in this frame's units is 1: the scale for a frame on UIParent. And how much bigger than on a 1440 screen.
+function RI.Pixels()
+    local tall = 1440
+    if GetPhysicalScreenSize then
+        local ok, _, h = pcall(GetPhysicalScreenSize)
+        h = ok and NS.Plain(h)
+        if type(h) == "number" and h > 0 then tall = h end
+    end
+    local s = ask(function() return UIParent:GetEffectiveScale() end)
+    return 768 / tall / (type(s) == "number" and s > 0 and s or 1), math.max(0.75, math.min(1.6, tall / 1440))
+end
+local function high(look, k) for _, l in ipairs(RI.LOOKS) do if l[1] == look then return math.floor(l[3] * k + 0.5) end end return 44 end
+
+local function make(parent, level)
+    local ok, f = pcall(CreateFrame, "Frame", nil, parent, RI.TEMPLATE)
+    if not ok or not f then RI.failed = "the game has no " .. RI.TEMPLATE return nil end
+    if f.EnableMouse then f:EnableMouse(false) end
+    if level then f:SetFrameLevel(level) end
+    return f
+end
+--- One side of a wheel: a letter or words on solid ground, or a picture.
+local function face(parent, d, level)
+    local f = make(parent, level)
+    if not f then return nil end
+    f:SetAllPoints(parent)
+    f.ground = f:CreateTexture(nil, "BACKGROUND")
+    f.ground:SetAllPoints(f)
+    if d.icon then f.ground:SetTexture(d.icon) if f.ground.SetTexCoord then f.ground:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+    else f.ground:SetColorTexture(d.ground[1], d.ground[2], d.ground[3], 1) end
+    if d.text then
+        f.text = f:CreateFontString(nil, "OVERLAY")
+        f.text:SetFont(RU and RU.FONT or "Fonts\\ARIALN.TTF", d.size, "")
+        f.text:SetPoint("CENTER", f, "CENTER", 0, 0)
+        f.text:SetTextColor(d.ink[1], d.ink[2], d.ink[3], 1)
+        f.text:SetText(d.text)
+    end
+    return f
+end
+--- A face's turns, played by the client: { { from, to, seconds, side }, ... }.
+local function turns(f, list, loop)
+    local ok, g = pcall(f.CreateAnimationGroup, f)
+    if not ok or not g then return nil end
+    local n = 0
+    for _, t in ipairs(list) do
+        if t[3] > 0 then
+            n = n + 1
+            local a = g:CreateAnimation("Scale")
+            a:SetOrder(n)
+            a:SetScaleFrom(1, t[1]) a:SetScaleTo(1, t[2])
+            a:SetDuration(t[3])
+            if a.SetOrigin then a:SetOrigin(t[4] or "TOP", 0, 0) end
+            if t[1] ~= t[2] and a.SetSmoothing then a:SetSmoothing("OUT") end
+        end
+    end
+    if loop then g:SetLooping("REPEAT") end
+    return g
+end
+--- A wheel `w` x `h`: `a` rolls in from the top. A wheel that keeps rolling has `b` on its other side (the same again for a letter).
+function RI.Wheel(parent, w, h, a, b, late, keep)
+    local d = make(parent)
+    if not d then return nil end
+    d:SetSize(w, h)
+    local base = d:GetFrameLevel()
+    local S, T, R = RI.THIN, RI.TURN, RI.ROLL
+    d.groups = {}
+    local back = keep and face(d, b or a, base + 1)
+    d.a = face(d, a, base + 2)
+    if not d.a then return nil end
+    d.b = back or nil
+    if keep then                                             -- in over the other side, stand, out, away: the other side does the rest
+        d.groups[1] = turns(d.a, { { S, S, late }, { S, 1, R, "TOP" }, { 1, 1, T - R }, { 1, S, R, "BOTTOM" }, { S, S, T - R - late } }, true)
+        d.groups[2] = turns(d.b, { { 1, 1, late }, { 1, S, R, "BOTTOM" }, { S, S, T - R }, { S, 1, R, "TOP" }, { 1, 1, T - R - late } }, true)
+    else d.groups[1] = turns(d.a, { { S, S, late }, { S, 1, R, "TOP" } }) end
+    return d
+end
+--- One buff's row: `o` = { look, keep, w, h, k, first }. Everything in it hangs in the middle of the row.
+function RI.Row(parent, e, o)
+    local row = make(parent)
+    if not row then return nil end
+    row:SetSize(o.w, o.h)
+    row.wheels, row.word = {}, RI.Word(e):upper()
+    local letters = {}
+    for c in row.word:gmatch("[%z\1-\127\194-\244][\128-\191]*") do letters[#letters + 1] = c end
+    local ground, ink = o.first and RI.RED or RI.AMBER, o.first and RI.WHITE or RI.DARK
+    local function add(x, w, a, b, late)
+        local d = RI.Wheel(row, w, o.h - 4, a, b, late, o.keep)
+        if not d then return false end
+        d:SetPoint("LEFT", row, "LEFT", x, 0)
+        row.wheels[#row.wheels + 1] = d
+        return true
+    end
+    if o.look == "tile" then
+        local n, gap = #letters, 3
+        local step = math.min(math.floor(o.h * 0.75), math.floor((math.max(o.w, 200) + gap) / n))
+        local x = math.floor((o.w - (n * step - gap)) / 2)
+        for i = 1, n do
+            local c = letters[i]
+            local d = { ground = ground, ink = ink, text = c, size = math.floor(math.min(o.h * 0.68, (step - gap) * 1.25)) }
+            if c ~= " " and not add(x + (i - 1) * step, step - gap, d, nil, #row.wheels * RI.STEP) then return nil end
+        end
+        return row
+    end
+    local size = math.floor(o.h * (o.look == "words" and 0.66 or 0.42))
+    local pic = o.look == "pic" and o.h - 4 or 0
+    local wide = math.floor(math.max(#letters, #RI.NOW) * size * 0.56 + size)
+    local x = math.floor((o.w - wide - pic) / 2)
+    if pic > 0 then
+        local name = RI.Spell(e)
+        local icon = ask(C_Spell and C_Spell.GetSpellTexture, name) or (e.hand and ask(GetInventoryItemTexture, "player", 16 + e.hand)) or 136048
+        if not add(x, pic, { icon = icon }, nil, 0) then return nil end
+    end
+    local a = { ground = ground, ink = ink, text = row.word, size = size }
+    if not add(x + pic, wide, a, { ground = RI.DARK, ink = RI.WHITE, text = RI.NOW, size = size }, pic > 0 and RI.STEP or 0) then return nil end
+    return row
+end
+function RI.Play(row, on)
+    for _, d in ipairs(row and row.wheels or {}) do
+        for _, g in ipairs(d.groups) do g:Stop() if on then g:Play() end end
+    end
+end
+
+-- ------------------------------------------------------------------ the game's own scales
+--- A container on you that the game makes `w` x `h` bigger while the buff is up.
+function RI.Gate(parent, e, w, h)
+    local ok, c = pcall(CreateFrame, "AuraContainer", nil, parent, "CustomAuraContainerTemplate")
+    if not ok or not c or not (c.AddAuraGroup and c.SetFlowLayoutPadding) then RI.failed = "the game would not build it" return nil end
+    c:SetSize(1, 1)
+    c:SetUnit("player")
+    local lay = { elementWidth = w, elementHeight = h }
+    local function bare(b) for _, m in ipairs({ "SetMouseClickEnabled", "SetMouseMotionEnabled", "EnableMouse" }) do if b[m] then pcall(b[m], b, false) end end end
+    RI.made = RI.made + 1
+    ok = pcall(function()
+        c:SetFlowLayoutPadding(1, 0, 1, 0)                   -- (never 0 wide: a frame with no size has no edge to hang on)
+        if e.hand then
+            c:SetItemEnchantmentLayout(lay)
+            c:AddItemEnchantment(e.hand, { initializeFrame = bare })
+        else
+            c:AddAuraGroup("BiSRoll" .. RI.made, "HELPFUL", { maxFrameCount = 1, candidateFilters = { includeSpellIDs = RI.Ids(e) }, layout = lay, initializeFrame = bare })
+        end
+    end)
+    if not ok then RI.failed = "the game would not take the buff" pcall(c.SetEnabled, c, false) return nil end
+    if c.SetEnabled then c:SetEnabled(true) end
+    if c.UpdateAllAuras then pcall(c.UpdateAllAuras, c) end
+    return c
+end
+--- Hangs row k on the scales so that it stands at its place only while it is missing. `before` = the scale of the row before.
+function RI.Hang(host, row, e, k, many, h, before)
+    local W, g, c = RI.AWAY, nil, nil
+    if many == "all" then
+        g = RI.Gate(host, e, W, h)
+        if not g then return nil end
+        if before then g:SetPoint("TOPLEFT", before, "BOTTOMLEFT", 0, h + 1) else g:SetPoint("TOPLEFT", host, "BOTTOMLEFT", 0, 0) end
+        c = g
+    else
+        g, c = RI.Gate(host, e, W * k, 1), RI.Gate(host, e, W, 1)
+        if not (g and c) then return nil end
+        if before then
+            g:SetPoint("TOPLEFT", before, "TOPRIGHT", -(W + 1) * (k - 1), 0)
+            c:SetPoint("TOPLEFT", before, "TOPRIGHT", 0, 0)
+        else
+            g:SetPoint("TOPLEFT", host, "BOTTOMLEFT", 0, 0)
+            c:SetPoint("TOPLEFT", host, "BOTTOMLEFT", 0, 0)
+        end
+    end
+    row:SetPoint("BOTTOMLEFT", g, "TOPRIGHT", -1, 0)
+    row.gates = c == g and { g } or { g, c }
+    return c
+end
+
+-- ------------------------------------------------------------------ where it stands
+--- The frame it stands on (letters), and that frame's width in screen pixels.
+function RI.Under()
+    local head, foot
+    if NS.BT and NS.BT.Head then head, foot = NS.BT.Head() end
+    if not head and NS.FG and NS.FG.anchor and NS.IsShown and NS.IsShown() then head = NS.FG.anchor end
+    if not head then return nil end
+    local w = ask(function() return head:GetWidth() * head:GetEffectiveScale() / UIParent:GetEffectiveScale() end)
+    return head, type(w) == "number" and w > 0 and w or nil, foot
+end
+--- The room the lines over the deck leave for the letters (BossTimes.lua, Ask.lua), in UIParent's units.
+function RI.Room()
+    local h = RI.host
+    if not (h and h.live and h.look == "tile" and h.on) then return 0 end
+    return (h.many == "all" and #h.rows or 1) * h.h * h:GetScale() + 4
+end
+function RI.Want()
+    if not RD.Sw("rollin") then return false end
+    if NS.FI and NS.FI.on then return false end               -- (the deck is introducing itself)
+    return NS.FA and NS.FA.Available and NS.FA.Available() and true or false
+end
+local function host(key)
+    local h = RI[key]
+    if not h then
+        h = make(UIParent)
+        if not h then return nil end
+        h:SetFrameStrata("HIGH")
+        h.rows, h.key = {}, key
+        RI[key] = h
+    end
+    return h
+end
+local function place(h, look, n)
+    local s, k = RI.Pixels()
+    local head, w, foot = RI.Under()
+    h.look, h.h = look, high(look, k)
+    h:SetScale(s)
+    h:ClearAllPoints()
+    if look == "tile" then
+        w = math.floor(math.max(320, math.min(900 * k, (w or 520) / s)) + 0.5)
+        h:SetSize(w, h.h)
+        local top = head and ask(function() return head:GetTop() * head:GetEffectiveScale() end)
+        local screen = ask(function() return UIParent:GetHeight() * UIParent:GetEffectiveScale() end)
+        local need = n * h.h * s * (ask(function() return UIParent:GetEffectiveScale() end) or 1)
+        if not head then h:SetPoint("CENTER", UIParent, "CENTER", 0, -200 * k)
+        elseif foot and top and screen and top + need > screen then h:SetPoint("TOP", foot, "BOTTOM", 0, -4 - (n - 1) * h.h)      -- (the screen ends there)
+        else h:SetPoint("BOTTOM", head, "TOP", 0, 4) end
+    else
+        w = math.floor(1200 * k)
+        h:SetSize(w, h.h)
+        h:SetPoint("BOTTOM", UIParent, "CENTER", 0, math.floor(150 * k))
+    end
+    return w, h.h, k
+end
+--- Takes a host's rows down: the game stops looking, the frames rest.
+local function drop(h)
+    for _, row in ipairs(h and h.rows or {}) do
+        RI.Play(row, false)
+        for _, g in ipairs(row.gates or {}) do if g.SetEnabled then pcall(g.SetEnabled, g, false) end if g.Hide then pcall(g.Hide, g) end end
+        row:Hide()
+    end
+    if h then h.rows, h.sig, h.live = {}, nil, false end
+end
+
+--- Builds it for your picks; the same again = nothing. Never in a fight.
+function RI.Build()
+    if fight() then RI.late = true return false end
+    RI.late = nil
+    local h = RI.host
+    if not RI.Want() then drop(h) RI.See() return false end
+    local plan = RI.Plan()
+    h = host("host")
+    if not h or #plan == 0 then drop(h) RI.See() return false end
+    local look, again, many = RI.Get("look"), RI.Get("again"), RI.Get("many")
+    local w, tall, k = place(h, look, #plan)
+    local sig = { look, again, many, w, tall }
+    h.ids = {}
+    for _, e in ipairs(plan) do
+        local ids = {}
+        for id in pairs(RI.Ids(e)) do ids[#ids + 1], h.ids[id] = id, true end
+        table.sort(ids)
+        sig[#sig + 1] = e.key .. "=" .. RI.Word(e) .. "=" .. table.concat(ids, ",")
+    end
+    sig = table.concat(sig, "|")
+    if sig ~= h.sig then
+        drop(h)
+        RI.failed = nil
+        local before
+        for i, e in ipairs(plan) do
+            local row = RI.Row(h, e, { look = look, keep = again == "keep", w = w, h = tall, k = k, first = i == 1 or many == "first" })
+            before = row and RI.Hang(h, row, e, i, many, tall, before)
+            if row then row.key = e.key h.rows[i] = row end
+            if not before then local why = RI.failed drop(h) RI.failed = why RI.See() return false end
+        end
+        h.sig, h.many, h.live = sig, many, true
+    end
+    RI.See()
+    return true
+end
+
+--- On the screen now? Alive, and in a fight unless you want it always. Alpha only: a fight may refuse the rest.
+function RI.See()
+    local h = RI.host
+    if not h then return false end
+    local on = h.live and (RI.Get("when") == "always" or RI.fighting == true) and not RI.dead and not RI.try or false
+    h:SetAlpha(on and 1 or 0)
+    if on ~= h.on then
+        h.on = on
+        for _, row in ipairs(h.rows) do RI.Play(row, on) end
+    end
+    return on
+end
+--- Roll in again (standing still between two times).
+function RI.Again()
+    local h = RI.host
+    if not (h and h.on) or RI.Get("again") == "keep" then return false end
+    for _, row in ipairs(h.rows) do RI.Play(row, true) end
+    return true
+end
+
+-- ------------------------------------------------------------------ show me: the same rows, no buff asked
+RI.SHOW = 2.6
+--- The plan played once: all of it gone, then cast one after the other. Answers how many it shows.
+function RI.Try()
+    if fight() or not (C_Timer and C_Timer.After) then return 0 end
+    local plan = RI.Plan()
+    if #plan == 0 then return 0 end
+    local h = host("demo")
+    if not h then return 0 end
+    drop(h)
+    local look, many = RI.Get("look"), RI.Get("many")
+    local w, tall, k = place(h, look, #plan)
+    for i, e in ipairs(plan) do
+        local row = RI.Row(h, e, { look = look, keep = RI.Get("again") == "keep", w = w, h = tall, k = k, first = i == 1 or many == "first" })
+        if not row then drop(h) return 0 end
+        h.rows[i] = row
+        row:Hide()
+    end
+    local all, mine = h.rows, {}
+    RI.try = mine
+    RI.See()
+    local function step(i)
+        if RI.try ~= mine then return end
+        if fight() or i > #all then return RI.TryStop() end
+        for j, row in ipairs(all) do
+            local up = j >= i and (many == "all" or j == i)
+            row:ClearAllPoints()
+            row:SetPoint("BOTTOMLEFT", h, "BOTTOMLEFT", 0, many == "all" and (j - i) * tall or 0)
+            if up and not row:IsShown() then row:Show() RI.Play(row, true) elseif not up then RI.Play(row, false) row:Hide() end
+        end
+        C_Timer.After(RI.SHOW, function() step(i + 1) end)
+    end
+    step(1)
+    return #all
+end
+function RI.TryStop()
+    RI.try = nil
+    drop(RI.demo)
+    RI.See()
+end
+
+-- ------------------------------------------------------------------ what it listens to
+function RI.Soon()
+    if RI.armed or not (C_Timer and C_Timer.After) then return false end
+    RI.armed = true
+    C_Timer.After(0.3, function() RI.armed = nil RI.Build() RI.Listen() end)
+    return true
+end
+RI.EVENTS = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "SPELLS_CHANGED", "PLAYER_EQUIPMENT_CHANGED", "COMBAT_TEXT_UPDATE" }
+local ev = CreateFrame("Frame")
+RI.ev = ev
+--- Off = deaf.
+function RI.Listen()
+    local on = RI.Want()
+    if on == ev.on then return on end
+    ev.on = on
+    for _, e in ipairs(RI.EVENTS) do pcall(on and ev.RegisterEvent or ev.UnregisterEvent, ev, e) end
+    if on then pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_SUCCEEDED", "player") else pcall(ev.UnregisterEvent, ev, "UNIT_SPELLCAST_SUCCEEDED") end
+    return on
+end
+ev:SetScript("OnEvent", function(_, e, a, _, id)
+    if e == "PLAYER_REGEN_DISABLED" then
+        RI.fighting = true
+        if RI.try then RI.TryStop() end
+        RI.See()
+    elseif e == "PLAYER_REGEN_ENABLED" then
+        RI.fighting = false
+        RI.See()
+        if RI.late then RI.Build() end
+    elseif e == "PLAYER_DEAD" then RI.dead = true RI.See()
+    elseif e == "PLAYER_ALIVE" or e == "PLAYER_UNGHOST" then RI.dead = ask(UnitIsDeadOrGhost, "player") == true RI.See()
+    elseif e == "COMBAT_TEXT_UPDATE" then if NS.Plain(a) == "SPELL_AURA_END" then RI.Again() end
+    elseif e == "UNIT_SPELLCAST_SUCCEEDED" then              -- (one of the plan is back: the next one comes)
+        local h = RI.host
+        if h and h.on and h.many == "first" and #h.rows > 1 and h.ids[NS.Plain(id) or 0] then RI.Again() end
+    elseif e == "PLAYER_LOGIN" then RI.dead = ask(UnitIsDeadOrGhost, "player") == true RI.fighting = fight() RI.Soon()
+    else RI.Soon() end
+end)
+ev:RegisterEvent("PLAYER_LOGIN")
+-- the deck lays itself out: another width, another place, or the switch just changed
+local band = RD.ShieldBand
+if band then function RD.ShieldBand(...) RI.Soon() return band(...) end end
+local apply = RD.SwApply
+if apply then function RD.SwApply(...) RI.Soon() return apply(...) end end
+
+-- ------------------------------------------------------------------ the BUFFS tab of BiS>Deck
+RI.ROWS = 9
+function RI.Page(card)
+    if RI.page then return RI.page end
+    local K = NS.CU and NS.CU.Kit
+    if not K then return nil end
+    local INK, DIM, ACC, GOLD, GOOD = K.tones()
+    local p = CreateFrame("Frame", nil, card)
+    p:SetPoint("TOPLEFT", card, "TOPLEFT", 0, -24)
+    p:SetPoint("BOTTOMRIGHT", card, "BOTTOMRIGHT", 0, 0)
+    p.tones = { INK = INK, DIM = DIM, ACC = ACC }
+    local head = K.text(p, 9, GOLD)
+    head:SetPoint("TOPLEFT", p, "TOPLEFT", 10, -6)
+    head:SetText("ROLLS IN WHEN IT IS GONE - THE FIRST ONE FIRST")
+    p.rows = {}
+    local function say(ok, why) p.why = not ok and why or nil RI.Paint() end
+    for i = 1, RI.ROWS do
+        local row = CreateFrame("Button", nil, p)
+        row:SetSize(216, 20)
+        row:SetPoint("TOPLEFT", p, "TOPLEFT", 6, -20 - (i - 1) * 21)
+        K.hoverRow(row)
+        row.tick = CreateFrame("Frame", nil, row)
+        row.tick:SetSize(11, 11)
+        row.tick:SetPoint("LEFT", row, "LEFT", 5, 0)
+        K.edges(row.tick, DIM)
+        row.fill = row.tick:CreateTexture(nil, "ARTWORK")
+        row.fill:SetPoint("TOPLEFT", row.tick, "TOPLEFT", 2, -2)
+        row.fill:SetPoint("BOTTOMRIGHT", row.tick, "BOTTOMRIGHT", -2, 2)
+        row.fill:SetColorTexture(GOOD[1], GOOD[2], GOOD[3], 1)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(16, 16)
+        row.icon:SetPoint("LEFT", row.tick, "RIGHT", 5, 0)
+        if row.icon.SetTexCoord then row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+        row.text = K.text(row, 10, INK)
+        row.text:SetPoint("LEFT", row.icon, "RIGHT", 5, 0)
+        row.text:SetWidth(134)
+        row.text:SetJustifyH("LEFT")
+        if row.text.SetWordWrap then row.text:SetWordWrap(false) end
+        row.up = K.button(row, 14, 14, "^", function() say(RI.Move(row.key, -1)) end)
+        row.up:SetPoint("RIGHT", row, "RIGHT", -18, 0)
+        row.down = K.button(row, 14, 14, "v", function() say(RI.Move(row.key, 1)) end)
+        row.down:SetPoint("RIGHT", row, "RIGHT", -2, 0)
+        row:SetScript("OnClick", function() say(RI.Pick(row.key, not RI.InPlan(row.key))) end)
+        row:Hide()
+        p.rows[i] = row
+    end
+    p.sw = K.button(p, 216, 18, "", function() RD.SetSw("rollin", not RD.Sw("rollin")) RI.Build() RI.Listen() say(true) end)
+    p.sw:SetPoint("TOPLEFT", p, "TOPLEFT", 234, -6)
+    p.opts = {}
+    local y = -34
+    for _, o in ipairs(RI.OPTS) do
+        local t = K.text(p, 9, GOLD)
+        t:SetPoint("TOPLEFT", p, "TOPLEFT", 234, y)
+        t:SetText(o[2]:upper())
+        local n, gap = #o[3], 4
+        local w = math.floor((216 - (n - 1) * gap) / n)
+        for i, c in ipairs(o[3]) do
+            local b = K.button(p, w, 18, c[2], function() say(RI.Set(o[1], c[1])) end)
+            b:SetPoint("TOPLEFT", p, "TOPLEFT", 234 + (i - 1) * (w + gap), y - 13)
+            b.opt, b.value = o[1], c[1]
+            if c[3] then
+                b:HookScript("OnEnter", function(self) if GameTooltip then GameTooltip:SetOwner(self, "ANCHOR_RIGHT") GameTooltip:AddLine(c[3], 1, 1, 1, true) GameTooltip:Show() end end)
+                b:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+            end
+            p.opts[#p.opts + 1] = b
+        end
+        y = y - 40
+    end
+    p.try = K.button(p, 216, 20, "Show me", function() local n = RI.Try() say(n > 0, "tick a buff first") end)
+    p.try:SetPoint("TOPLEFT", p, "TOPLEFT", 234, y)
+    p.status = K.text(p, 9, ACC)
+    p.status:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 10, 46)
+    p.status:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -10, 46)
+    p.status:SetJustifyH("LEFT")
+    p:SetScript("OnShow", function() p.why = nil RI.Look() RI.Paint() end)
+    p:SetScript("OnHide", function() if RI.try then RI.TryStop() end end)
+    RI.page = p
+    return p
+end
+--- The rows of the page: your plan in its order, then the rest.
+function RI.Rows()
+    local by, out, used = {}, {}, {}
+    local all = RI.All()
+    for _, e in ipairs(all) do by[e.key] = e end
+    for _, k in ipairs(keys()) do if by[k] then used[k] = true out[#out + 1] = { e = by[k], place = #out + 1 } end end
+    for _, e in ipairs(all) do if not used[e.key] then out[#out + 1] = { e = e } end end
+    return out
+end
+function RI.Paint()
+    local p = RI.page
+    if not p then return 0 end
+    local rows, T = RI.Rows(), p.tones
+    for i, row in ipairs(p.rows) do
+        local r = rows[i]
+        row:SetShown(r ~= nil)
+        if r then
+            row.key = r.e.key
+            local c = r.place and T.INK or T.DIM
+            row.text:SetText((r.place and r.place .. ". " or "") .. RI.Word(r.e))
+            row.text:SetTextColor(c[1], c[2], c[3], 1)
+            row.fill:SetShown(r.place ~= nil) row.up:SetShown(r.place ~= nil) row.down:SetShown(r.place ~= nil)
+            row.icon:SetTexture(ask(C_Spell and C_Spell.GetSpellTexture, RI.Spell(r.e)) or 136048)
+        end
+    end
+    local on = RD.Sw("rollin")
+    p.sw.text:SetText(on and "It is on" or "It is off: turn it on")
+    for _, b in ipairs(p.opts) do
+        local lit = RI.Get(b.opt) == b.value
+        local c = lit and T.ACC or T.DIM
+        b.text:SetTextColor(c[1], c[2], c[3], 1)
+        for _, e in ipairs(b.edges) do e:SetColorTexture(T.ACC[1] * (lit and 1 or 0.3), T.ACC[2] * (lit and 1 or 0.3), T.ACC[3] * (lit and 1 or 0.3), 1) end
+    end
+    p.status:SetText(p.why or RI.failed or (#rows == 0 and "No buff of your own in your spellbook yet." or "A buff missing here? Cast it on yourself and open this page again."))
+    return #rows
+end
+
+function RI.Report()
+    if RI.failed then return "missing buffs: " .. RI.failed end
+    if not RD.Sw("rollin") then return "missing buffs: off (/bish rollin on)" end
+    local out = {}
+    for i, e in ipairs(RI.Plan()) do out[i] = i .. ". " .. RI.Word(e) end
+    return "missing buffs roll in: " .. (#out > 0 and table.concat(out, "  ") or "nothing ticked")
+end
+--- /bish rollin [on | off | try]: no word opens its page.
+function NS.DO.rollin(word)
+    if word == "on" or word == "off" then
+        RD.SetSw("rollin", word == "on")
+        RI.Build() RI.Listen() RI.Paint()
+        NS.Print("%s", RI.Report())
+        return word == "on"
+    end
+    if word == "try" then
+        local n = RI.Try()
+        if n == 0 then NS.Print("%s", fight() and "after the fight" or RI.Report()) end
+        return n
+    end
+    return NS.CU and NS.CU.Open and NS.CU.Open("buffs") or false
+end
