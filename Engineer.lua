@@ -1722,7 +1722,7 @@ function EN.Paint(sp)
     if pair and FG and FG.PaintHostile then FG.PaintHostile(e, unit, c) end
     e.box:Show()
     EN.PaintStatus(sp)
-    return true
+    return not (pair and NS.FA.Nobody(unit))               -- a target box with nobody in it: no signs, no icons (Auras.lua, FA.Again)
 end
 
 --[[ DEAD / OFFLINE / AFK ACROSS THE BAR (17 Nov 2026, Arn: "do our frames show as dead afk and offline?" - the grid did, the

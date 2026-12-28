@@ -4413,6 +4413,7 @@ function FG.Start()
         if tt and tt.unit and tt:IsShown() then
             if tt.name then tt.name:SetText(FG.ShortName("targettarget")) end
             FG.Paint(tt)
+            if (all or doRange) and NS.FA then NS.FA.Ask(tt.auras) end      -- no aura news comes for it either (FA.Again)
         end
         FG.tickRange = nil              -- the tick is over; the next asker asks for itself
         FG.tickMaxAsked = nil
@@ -4430,6 +4431,9 @@ function FG.Start()
     for _, e in ipairs(FG.ALL_EVENTS) do isAll[e] = true end
     uev:SetScript("OnEvent", function(_, event, unit)
         if event == FG.RANGE_EVENT then FG.MarkRange(unit) return end
+        if event == "PLAYER_TARGET_CHANGED" and NS.FA then
+            for _, c in ipairs({ FG.target or false, FG.tot or false }) do if c then NS.FA.Ask(c.auras) end end
+        end
         if event == "PLAYER_REGEN_DISABLED" then FG.EndDrags() end   -- before the lockdown: a drag still on ends
         if FG.SPREAD_EVENTS[event] then FG.MarkAllSoon()
         elseif isAll[event] then FG.dirtyAll = true

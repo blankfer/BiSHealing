@@ -308,7 +308,8 @@ local function pretendGroup(kind, look, extra)
     swap(EN, "Paint", function(sp, ...)
         local r = realPaint(sp, ...)
         local p = sp and ST.Who(sp.unit)
-        if r and p then ST.PaintBox(sp, p) end
+        -- (a target box with nobody really in it answers false, but stands: the pretend boss goes in)
+        if p and (r or (sp.pair and sp.en and sp.en.box:IsShown())) then ST.PaintBox(sp, p) end
         return r
     end)
     local realHead = realOf(EN, "HeadMana")

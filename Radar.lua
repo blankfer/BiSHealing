@@ -3197,6 +3197,7 @@ function RD.PaintDeckBox()
     for _, sp in ipairs(RD.spokes or {}) do
         if sp.unit and sp.slot and sp.slot.box then
             RD.PaintHeal(sp)
+            if sp.pair and NS.FA then NS.FA.Again(sp) end                      -- somebody else in the same box
             if sp.deckTag then sp.deckTag.text:SetText(RD.DeckName(sp)) end    -- the new target's callsign, or the box's word
         end
     end
@@ -3324,6 +3325,7 @@ function RD.PairTick()
     for _, sp in ipairs(RD.pairBoxes or {}) do
         if sp.unit and sp.unit ~= "target" and sp.slot and sp.slot.box then
             RD.PaintHeal(sp)
+            if NS.FA then NS.FA.Again(sp) end
             if NS.EN and NS.EN.HeadMana and sp.en then NS.EN.HeadMana(sp) end
             if sp.deckTag then sp.deckTag.text:SetText(RD.DeckName(sp)) end
             n = n + 1

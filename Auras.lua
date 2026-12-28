@@ -244,6 +244,34 @@ function FA.PairOf(sp)
     return p
 end
 
+--[[ THE SAME BOX, SOMEBODY ELSE IN IT (27 Dec 2026, Arn, a picture: a poison sign stood on ITS TARGET with nobody there -
+  "does not clear"). The client's aura row listens to UNIT_AURA of its unit and reads all of it only at SetUnit, SetEnabled
+  and UpdateAllAuras ("Exposed to allow external events to trigger refreshes where needed (e.g. target changes)",
+  Blizzard_AuraContainer.lua). A box on "target" keeps its unit WORD while the person changes: the old one's debuffs stayed
+  and the new one's never came. So: nobody there = every row off (EN.Paint answers false), somebody new = asked again. For
+  somebody else's target no event comes at all: the pair's tick asks. ]]
+function FA.Ask(row)
+    if not (row and row.UpdateAllAuras) then return false end
+    return (pcall(row.UpdateAllAuras, row))
+end
+function FA.Again(sp)
+    if not (sp and FA.PairOf(sp)) then return 0 end
+    local n = 0
+    for _, k in ipairs(FA.ROWS) do
+        local h = sp[k]
+        if h and FA.Ask(h.row or h.container) then n = n + 1 end
+    end
+    return n
+end
+FA.ROWS = { "sg", "dc", "dh", "bd", "hp" }      -- signs, cue icons, your heals over time, boss debuff, heal past
+--- A target box with nobody in it (a hidden answer is not "nobody").
+function FA.Nobody(unit)
+    if not UnitExists then return false end
+    local ok, there = pcall(UnitExists, unit)
+    if not ok or (NS.Secret and NS.Secret(there)) then return false end
+    return not there
+end
+
 --- Where box `i` sits on a cell, and how big it is: the marker's size plus a 2 px frame for the outline.
 --- A COLUMN DOWN THE LEFT EDGE (Arn, 17 Oct: "use the left side as the debuff window"): box 1 at the
 --- top, box 2 under it - two 14 px boxes fill a 34 px cell. Answers size, x, and y down from the top.

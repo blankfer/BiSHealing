@@ -875,6 +875,7 @@ _G.CreateFrameUnguarded = function(kind, name, parent, template)
         c.slots, c.unit, c.enabled = {}, nil, false
         function c:SetUnit(u) self.unit = u end
         function c:SetEnabled(v) self.enabled = v and true or false end
+        function c:UpdateAllAuras() self.looks = (self.looks or 0) + 1 end
         -- the slot's order, as the client's (ForeverAuras sets it so): method + direction, kept per slot key
         function c:SetAuraSlotSortMethod(k, m, dir) self.sorts = self.sorts or {} self.sorts[k] = { m, dir } end
         function c:SetFrameLevel(l) self.__level = l end
@@ -19205,6 +19206,40 @@ do
             hp = 250
             ok(RD.PairTick() == 2 and before == 900 and on.en.bar.__value == 250 and tb.en.bar.__value == 250, "their health is fresh every tick",
                tostring(before) .. " -> " .. tostring(on.en.bar.__value))
+            -- NOBODY THERE ANY MORE / SOMEBODY ELSE (his picture, 27 Dec: the poison sign "does not clear")
+            do
+                local function rows(sp) local t = {} for _, k in ipairs(FA.ROWS) do local h = sp[k] local r = h and (h.row or h.container) if r then t[#t + 1] = r end end return t end
+                local function are(sp, v) local n = 0 for _, r in ipairs(rows(sp)) do if r.enabled == v then n = n + 1 end end return n end
+                local function looks(sp) local n = 0 for _, r in ipairs(rows(sp)) do n = n + (r.looks or 0) end return n end
+                local all, person = #rows(on), spOf("raid7")
+                ok(all >= 2 and are(on, true) >= 2, "somebody there: the box's rows listen", all .. " / " .. are(on, true))
+                local was, wasP = looks(on), looks(person)
+                RD.PairTick()
+                ok(looks(on) == was + all and looks(person) == wasP, "their target: asked again on the tick; a person's box is not", looks(on) - was)
+                STATE.units.raid7targettarget = nil
+                RD.PairTick()
+                ok(are(on, true) == 0 and are(tb, true) >= 2, "nobody there: every row off, so nothing stands on the empty box", are(on, true))
+                STATE.units.raid7targettarget = true
+                RD.PairTick()
+                ok(are(on, true) >= 2, "somebody again: on again")
+                was = looks(tb)
+                fire(RD.events, "UNIT_TARGET", "raid7")
+                ok(looks(tb) > was, "the main tank's new target: asked at once")
+                local kS, hidden = NS.Secret, {}
+                local kU = _G.UnitExists
+                _G.UnitExists = function() return hidden end
+                NS.Secret = function(v) return v == hidden or kS(v) end
+                ok(FA.Nobody("raid7target") == false, "a hidden answer is not \"nobody\"")
+                NS.Secret, _G.UnitExists = kS, kU
+                ok(FA.Again(person) == 0 and FA.Again(on) == all, "a person's own box needs no asking: the client tells it")
+                local kt, kT, seen = NS.FG.target, NS.FG.tot, 0
+                local cell = { auras = { UpdateAllAuras = function() seen = seen + 1 end } }
+                NS.FG.target, NS.FG.tot = cell, cell
+                fire(NS.FG.unitEvents, "PLAYER_TARGET_CHANGED")
+                NS.FG.target, NS.FG.tot = kt, kT
+                ok(seen == 2, "classic: both target cells asked again with a new target", seen)
+                for u in pairs(asked) do asked[u] = nil end
+            end
             local others = 0
             for u in pairs(asked) do if not u:find("target") then others = others + 1 end end
             ok(others == 0, "and nobody else is asked for it", others)
