@@ -19227,10 +19227,12 @@ do
         ok(PU.Does("raid8") == "heal", "a priest who heals more than they hit is a healer")
         STATE.roles.raid8 = "HEALER"
         -- hardly better: nobody moves; clearly better: they pass
-        fight(2, "Trash", 30, { [2] = 100, [3] = 300, [4] = 320, [5] = 900, [6] = 1000, [9] = 700, [10] = 50 }) wait()
+        fight(2, "Trash", 30, { [2] = 100, [3] = 300, [4] = 450, [5] = 900, [6] = 1000, [9] = 700, [10] = 50 }) wait()
         ok(row() == "7 9 3 4 2 6 5 10 1 8", "a hair better in one fight: nobody jumps about", row())
         for id = 3, 6 do fight(id, "Trash", 30, { [2] = 100, [3] = 100, [4] = 600, [5] = 900, [6] = 1000, [9] = 700, [10] = 50 }) wait() end
         ok(row() == "7 9 4 3 2 6 5 10 1 8", "better again and again: up they go", row())
+        fight(6.5, "Trash", 30, { [2] = 100, [3] = 100000, [4] = 60000, [5] = 90000, [6] = 100000, [9] = 70000, [10] = 50 }) wait()
+        ok(row() == "7 9 4 3 2 6 5 10 1 8", "one giant pull does not rule the night", row())
         fight(7, "Trash", 3, { [2] = 5000, [3] = 1 }) wait()
         ok(PU.seen == 7 and row() == "7 9 4 3 2 6 5 10 1 8", "a fight of three seconds says nothing")
         -- THE BOSS: its own book

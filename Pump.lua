@@ -83,7 +83,7 @@ function PU.Does(unit)
     local g = PU.Guid(unit)
     local e = g and book().does[g]
     if not e or ask(UnitGroupRolesAssigned, unit) == "HEALER" then return nil end
-    return e.lean <= 0 and "heal" or e.swing and "melee" or "ranged"
+    return e.lean <= 0 and "heal" or (e.swing or 0) > 0 and "melee" or "ranged"
 end
 function PU.Which() return PU.boss and "boss" or "trash" end
 
@@ -172,7 +172,7 @@ function PU.Lean(id, r, healed)
         local amount = plain(sp.totalAmount)
         if plain(sp.spellID) == PU.AUTO and type(amount) == "number" then own = own + amount end
     end
-    e.swing = own >= r.amount * PU.SWING or nil
+    e.swing = (e.swing or 0) * PU.FADE + own / r.amount - PU.SWING      -- (over many fights: one odd pull moves nobody)
 end
 --- After a fight: every fight the meter has closed since the last look. Answers how many it wrote down.
 function PU.Read()
