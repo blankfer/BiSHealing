@@ -128,8 +128,8 @@ end
 --- WHERE THE ICON ROW SITS, by numbers we may read (Arn, 24 Nov, `/bish dc`: the row anchored to the name's invisible copy
 --- had a SECRET width - a name is secret, so everything hung off it is too - and the client handed it 55 buttons and drew
 --- none). Now never anchored to the name: the name's width MEASURED (out of a fight it is plain) and the row put that far
---- along the box's own frame, just after the name; a name we may not measure = the box's top-right corner (left of the
---- G2 tag). Returns "name" / "corner".
+--- along the box's own frame, just after the name; a name we may not measure = the line under it, at the left (never the
+--- right end: the missing health shows there). Returns "name" / "corner".
 function DC.PlaceRow(sp, row)
     if not (row and row.ClearAllPoints) then return nil end
     row:ClearAllPoints()
@@ -141,13 +141,12 @@ function DC.PlaceRow(sp, row)
         if okS and type(sw) == "number" and not secret(sw) then
             if okB and type(bw) == "number" and not secret(bw) and bw > 0 then sw = math.min(sw, bw) end
             local y = (sp.dc and sp.dc.inHead) and -2 or ((tag.y or -3) + 1)
-            row:SetPoint("TOPLEFT", t, "TOPLEFT", (tag.x or 4) + sw + 3, y)
+            row:SetPoint("TOPLEFT", t, "TOPLEFT", (t.nameX or tag.x or 4) + sw + 3, y)
             return "name"
         end
     end
-    local corner = (t and t.group and t.group.IsShown and t.group:IsShown() and RD and RD.CORNER_W) or 0
-    row:SetPoint("TOPRIGHT", sp.heal, "TOPRIGHT", -2 - corner, -2)
-    return "corner"
+    row:SetPoint("TOPLEFT", sp.heal, "TOPLEFT", tag.x or 4, (tag.y or -3) - (tag.size or 9) - 3)
+    return "under"
 end
 
 -- ----------------------------------------------------------------- building

@@ -2896,7 +2896,7 @@ function RD.PaintDeckNames()
     return n
 end
 --- `room` (RD.BoxRoom) cuts or drops the name; `group` = the raid group for the G2 tag (nil: none); `paw` = a pet's paw
---- takes the top-right corner. The name never runs under the corner: its width stops RD.CORNER_W short.
+--- takes the top-left corner. The name starts after the corner and gives up RD.CORNER_W of its width.
 function RD.DeckTag(sp, w, room, group, paw)
     local t = sp.deckTag
     local plate = RD.DeckPlate(sp)
@@ -2914,22 +2914,27 @@ function RD.DeckTag(sp, w, room, group, paw)
     if t.boost ~= boost then
         t.boost = boost
         t.text:SetFont(RD.DECK_TAG.font, math.floor(RD.DECK_TAG.size * boost + 0.5), "OUTLINE")
-        t.text:ClearAllPoints()
-        t.text:SetPoint("TOPLEFT", t, "TOPLEFT", RD.DECK_TAG.x, math.floor(RD.DECK_TAG.y * boost + 0.5))   -- clear of the edge (Arn's shot, 16 Nov)
+        t.nameX = nil
         if t.group then t.group:SetFont(RD.DECK_TAG.font, math.floor(RD.GTAG.size * boost + 0.5), "OUTLINE") end
     end
     local corner = (group or paw) and RD.CORNER_W or 0
+    if t.nameX ~= RD.DECK_TAG.x + corner then                -- after the G2 / the paw
+        t.nameX = RD.DECK_TAG.x + corner
+        t.text:ClearAllPoints()
+        t.text:SetPoint("TOPLEFT", t, "TOPLEFT", t.nameX, math.floor(RD.DECK_TAG.y * boost + 0.5))   -- clear of the edge (Arn's shot, 16 Nov)
+    end
     sp.deckW = w                                            -- the mana % asks it (EN.PctFits)
     local EN = NS.EN
     local pr = (w and EN and EN.PctReserve and EN.PctReserve(sp, w, corner)) or 0   -- the name stops short of the % (9 Dec)
     if w then t.text:SetWidth(math.max(8, w - 6 - corner - pr)) end
     t.text:SetText(RD.DeckName(sp))
-    -- THE GROUP TAG (21 Nov 2026, sheet 6 B): "G2" in the box's top-right corner, its own switch (RD.Sw("gtag")), a raid only
+    -- THE GROUP TAG (21 Nov 2026, sheet 6 B): "G2" before the name, its own switch (RD.Sw("gtag")), a raid only. On the LEFT
+    -- since 27 Dec 2026 (Arn: "we can't have a lot of boxes on the right-hand side", that is where the missing health shows)
     if group and not t.group then
         t.group = t:CreateFontString(nil, "OVERLAY")
         t.group:SetFont(RD.DECK_TAG.font, math.floor(RD.GTAG.size * boost + 0.5), "OUTLINE")
-        t.group:SetPoint("TOPRIGHT", t, "TOPRIGHT", -2, RD.DECK_TAG.y)
-        t.group:SetJustifyH("RIGHT")
+        t.group:SetPoint("TOPLEFT", t, "TOPLEFT", RD.DECK_TAG.x, RD.DECK_TAG.y)
+        t.group:SetJustifyH("LEFT")
         t.group:SetWidth(RD.CORNER_W - 1)
         local c = RD.GTAG.col
         t.group:SetTextColor(c[1], c[2], c[3], c[4])
@@ -3277,7 +3282,7 @@ function RD.DeckPaw(sp, on)
         p:SetTexture(tex or "Interface\\Icons\\Ability_Tracking")
         if p.SetTexCoord then p:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
         p:SetSize(RD.DECK_NAME_BAND + 2, RD.DECK_NAME_BAND + 2)
-        p:SetPoint("TOPRIGHT", plate, "TOPRIGHT", -2, -1)
+        p:SetPoint("TOPLEFT", plate, "TOPLEFT", 2, -1)
         sp.deckPaw = p
     end
     p:Show()
@@ -6742,8 +6747,9 @@ function RD.WordSize(bar, max, pad)
     return math.max(7, math.min(max, math.floor(h - 2 * (pad or RD.CUE_WORD.padY) - 2)))
 end
 --[[ THE CUE MAKES ROOM FOR A TAG (23 Nov 2026, Arn's shot: "MANA TIDE" ran into the box's "Chain Heal" - "1"): while a tag
-  shows on the line under the name, the cue (its word, its icon) goes UNDER that line when the bar is tall enough, else to the
-  bar's right end; back to the middle when the tag goes. A plain frame (RD.CueMark's hold): moved in a fight too. ]]
+  shows on the line under the name, the cue (its word, its icon) goes UNDER that line when the bar is tall enough. On a
+  thin bar it stays in the middle and the tag's words wait while it shows (27 Dec 2026: it used to go to the right end,
+  over the missing health; what to do now beats why the mana comes). Back to the middle when the tag goes. A plain frame (RD.CueMark's hold): moved in a fight too. ]]
 function RD.CueSpot(sp)
     local q = sp and sp.cue
     if not q then return end
@@ -6751,6 +6757,8 @@ function RD.CueSpot(sp)
     local t = sp.tideTag
     q.word:ClearAllPoints()
     q.icon:ClearAllPoints()
+    if t then t.text:SetAlpha(1) end
+    q.spot = nil
     if t and t:IsShown() then
         local h = bar.GetHeight and bar:GetHeight()
         local below = -(RD.DECK_TAG.y - RD.DECK_TAG.size - 3) + 11 + 2    -- the tag line's foot, down from the box's top
@@ -6758,12 +6766,9 @@ function RD.CueSpot(sp)
             q.word:SetPoint("TOP", bar, "TOP", 0, -below)
             q.icon:SetPoint("TOP", bar, "TOP", 0, -below)
             q.spot = "under"
-        else
-            q.word:SetPoint("RIGHT", bar, "RIGHT", -RD.CUE_WORD.padX - 1, 0)
-            q.icon:SetPoint("RIGHT", bar, "RIGHT", -2, 0)
-            q.spot = "right"
-        end
-    else
+        elseif q.on then t.text:SetAlpha(0) end
+    end
+    if not q.spot then
         q.word:SetPoint("CENTER", bar, "CENTER", 0, 0)
         q.icon:SetPoint("CENTER", bar, "CENTER", 0, 0)
         q.spot = "middle"
@@ -6772,6 +6777,7 @@ end
 function RD.CueShow(sp, on)
     local q = sp.cue
     if not q then return end
+    q.on = on and true or false
     RD.CueSpot(sp)
     -- BiS Cues (21 Nov 2026): the cue card's LOOK - "icon" shows the spell's icon in the middle, else the word
     local icon = on and q.ck and q.tex and NS.CU and NS.CU.Look(q.ck) == "icon"
@@ -7392,7 +7398,7 @@ function RD.BounceDraw(path, crit)
             si = si + 1
             local s = bounceStar(fx, si)
             s:ClearAllPoints()
-            s:SetPoint("CENTER", sp.deckPlate, "TOPRIGHT", -26, -9)
+            s:SetPoint("CENTER", sp.deckPlate, "TOP", 0, -9)
             s:SetSize(18, 18)
             s:Show()
         end

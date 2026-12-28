@@ -168,7 +168,7 @@ function ST.HeadMana(sp, p)
     local corner = (t and t.group and t.group.IsShown and t.group:IsShown() and RD and RD.CORNER_W) or 0
     if room and not EN.PctFits(sp, sp.deckW, corner) then room = false end
     hm.pct:ClearAllPoints()
-    hm.pct:SetPoint("RIGHT", hm, "RIGHT", -2 - corner, 0)
+    hm.pct:SetPoint("RIGHT", hm, "RIGHT", -2, 0)
     if room then
         hm.pct:SetText(("%d%%"):format(p.power or 0))
         hm.pct:Show()

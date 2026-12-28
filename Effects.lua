@@ -572,7 +572,7 @@ function FX.DrawMend(prev, sp, left)
     if left then
         local fs = take(it, "label")
         fs:ClearAllPoints()
-        fs:SetPoint("BOTTOMRIGHT", sp.deckPlate, "TOPRIGHT", -2, 2)
+        fs:SetPoint("BOTTOMLEFT", sp.deckPlate, "TOPLEFT", 2, 2)
         fs:SetText(tostring(left))
     end
     FX.lastDraw = { kind = "mend", item = it }

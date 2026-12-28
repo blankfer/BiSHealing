@@ -480,6 +480,9 @@ local function newFrame(kind, name, parent)
                 self2.__text = getmetatable(v) == secretMeta and "(secret)" or tostring(v)
             end,
             GetText = function(self2) return self2.__text end,
+            -- recorded (27 Dec 2026): a label fades as a frame does; the client's starts at 1
+            SetAlpha = function(self2, a) self2.__alpha = a end,
+            GetAlpha = function(self2) return self2.__alpha or 1 end,
             -- recorded (17 Oct 2026): "is the name centred beside the cure column" needs an answer
             SetJustifyH = function(self2, j) self2.__justify = j end,
             SetJustifyV = function(self2, j) self2.__justifyV = j end,
@@ -17564,13 +17567,17 @@ do
                     RD.CueSpot(mine)
                     ok(q.spot == "middle", "no tag: the cue in the middle of the bar")
                     RD.TideTag(mine, 12)
-                    ok(q.spot == "under" or q.spot == "right", "a tag on the line under the name: the cue moves off that line", tostring(q.spot))
+                    ok(q.spot == "under" or q.spot == "middle", "a tag on the line under the name", tostring(q.spot))
                     local bar = mine.heal
                     local hKeep = bar.GetHeight
                     bar.GetHeight = function() return 60 end RD.CueSpot(mine)
                     ok(q.spot == "under", "a tall bar: under the tag's line")
-                    bar.GetHeight = function() return 24 end RD.CueSpot(mine)
-                    ok(q.spot == "right", "a short bar: at its right end")
+                    ok(mine.tideTag.text:GetAlpha() == 1, "there is room for both: the tag stays")
+                    bar.GetHeight = function() return 24 end RD.CueShow(mine, true)
+                    ok(q.spot == "middle" and q.word.points[1][1] == "CENTER" and mine.tideTag.text:GetAlpha() == 0,
+                       "a short bar: the cue in the middle, never at the right end; the tag's words wait")
+                    RD.CueShow(mine, false)
+                    ok(mine.tideTag.text:GetAlpha() == 1, "the cue gone: the tag again")
                     bar.GetHeight = hKeep
                     mine.tideTag:Hide()
                     ok(q.spot == "middle", "the tag gone: the middle again", tostring(q.spot))
@@ -18289,6 +18296,8 @@ do
                     ok(RD.Sw("bounce") and RD.Sw("bsound"), "the path and its sounds: on by default (FULL)")
                     -- the client places frames; the mock does not - give the layer and three boxes their spots
                     RD.BounceDraw({ a }, {})
+                    RD.BounceDraw({ a }, { [a] = true })
+                    ok(RD.bounceFx.stars[1].points[1][3] == "TOP", "a crit's star: the middle of the box, never its right end", RD.bounceFx.stars[1].points[1][3])
                     RD.bounceFx.GetLeft = function() return 10 end
                     RD.bounceFx.GetBottom = function() return 20 end
                     a.deckPlate.GetCenter = function() return 110, 220 end
@@ -18822,7 +18831,8 @@ do
     local g11 = spOf("raid11").deckTag
     ok(g11.group and g11.group:IsShown() and g11.group.__text == "G3" and g11.group.__size >= 12, "group tags on: G3 in the corner, 12 pt (Arn: \"group tags are so small\")",
        g11.group and g11.group.__text)
-    ok(spOf("raid7").deckTag.group.__text == "G2", "the lifted tank too says his group")
+    ok(spOf("raid7").deckTag.group.__text == "G2", "the lifted tank too says their group")
+    ok(g11.group.points[1][1] == "TOPLEFT" and g11.text.points[1][4] == g11.group.points[1][4] + RD.CORNER_W, "the tag before the name, at the left")
     RD.SetSw("gtag", false)
     -- OUR MVP ON THEIR BOX (Mvp.lua, 22 Nov 2026 - Arn: "in the healing frame we can show our mvp ... like how we mark who is hellfire")
     do
@@ -18845,7 +18855,7 @@ do
         RD.SetSw("pvpmvp", false)
         _G.IsInInstance, _G.BiSToolsAPI, _G.GetUnitName = keepII, keepAPI, keepGUN
     end
-    ok(not spOf("raid11").deckTag.group:IsShown(), "off again: gone")
+    ok(not spOf("raid11").deckTag.group:IsShown() and spOf("raid11").deckTag.text.points[1][4] == RD.DECK_TAG.x, "off again: gone, the name back at the edge")
 
     -- A FIGHT: the order is frozen; a sort picked in one waits for its end, and nothing secure is touched (the mock refuses)
     local before = table.concat(RD.conOrder, ",")
@@ -18908,16 +18918,18 @@ do
                 if tag and tag:IsShown() then
                     if tag.text:IsShown() and tag.text.__text and tag.text.__text ~= "" then
                         if tag.text.__size < 8 then bad.inner = bad.inner + 1 end
-                        parts[#parts + 1] = { L + RD.DECK_TAG.x, T - RD.DECK_TAG.y, L + RD.DECK_TAG.x + tag.text.__w, T - RD.DECK_TAG.y + 9, "name" }
+                        local nx = L + tag.text.points[1][4]
+                        parts[#parts + 1] = { nx, T - RD.DECK_TAG.y, nx + tag.text.__w, T - RD.DECK_TAG.y + 9, "name" }
                     end
                     if tag.group and tag.group:IsShown() then
-                        parts[#parts + 1] = { R - 2 - tag.group.__w, T - RD.DECK_TAG.y, R - 2, T - RD.DECK_TAG.y + RD.GTAG.size, "gtag" }
+                        parts[#parts + 1] = { L + tag.group.points[1][4], T - RD.DECK_TAG.y, L + tag.group.points[1][4] + tag.group.__w, T - RD.DECK_TAG.y + RD.GTAG.size, "gtag" }
                         seen.gtag = true
                     end
                     if tag.text:IsShown() and tag.text.__text and tag.text.__text ~= "" then seen.name = true end
                 end
                 if sp.deckPaw and sp.deckPaw:IsShown() then
-                    parts[#parts + 1] = { R - 2 - sp.deckPaw.__w, T + 1, R - 2, T + 1 + sp.deckPaw.__h, "paw" }
+                    parts[#parts + 1] = { L + 2, T + 1, L + 2 + sp.deckPaw.__w, T + 1 + sp.deckPaw.__h, "paw" }
+                    if sp.deckPaw.points[1][1] ~= "TOPLEFT" then bad.inner = bad.inner + 1 end
                     seen.paw = true
                 end
                 if sp.tideTag and sp.tideTag:IsShown() then
@@ -20080,16 +20092,16 @@ do
             local rs = d.rowSlots and (d.rowSlots.reduce)
             ok(rs and rs.opts.candidateFilters.includeSpellIDs[16856], "Mortal Strike's icon in the row after the name")
             local rp = d.row.points[1]
-            ok(rp and rp[2] ~= sp.deckTag.dcGhost and rp[2] ~= sp.deckTag.text and (d.where == "name" or d.where == "corner"),
+            ok(rp and rp[2] ~= sp.deckTag.dcGhost and rp[2] ~= sp.deckTag.text and (d.where == "name" or d.where == "under"),
                "the row is never hung off the name (a secret name made it secret - Arn's /bish dc, 24 Nov)", d.where)
             if d.where == "name" then
                 ok(rp[1] == "TOPLEFT" and rp[2] == sp.deckTag and rp[4] > (NS.RD.DECK_TAG.x or 4), "measured: just after the name, on the box's own frame")
             end
-            -- a name we may not measure: the box's top-right corner
+            -- a name we may not measure: the line under it, at the left
             local keepSW = sp.deckTag.text.GetStringWidth
             sp.deckTag.text.GetStringWidth = function() return _G.__SECRET_NUMBER or error("secret") end
-            ok(DC.PlaceRow(sp, d.row) == "corner" and d.row.points[1][1] == "TOPRIGHT" and d.row.points[1][2] == sp.heal,
-               "a secret name: the top-right corner")
+            ok(DC.PlaceRow(sp, d.row) == "under" and d.row.points[1][1] == "TOPLEFT" and d.row.points[1][2] == sp.heal
+               and d.row.points[1][5] <= -12, "a secret name: under it, at the left", d.row.points[1][5])
             sp.deckTag.text.GetStringWidth = function() return 40 end
             ok(DC.PlaceRow(sp, d.row) == "name" and d.row.points[1][2] == sp.deckTag, "a plain name: after it")
             sp.deckTag.text.GetStringWidth = keepSW
@@ -20373,15 +20385,17 @@ do
             ok(rj and rj.durationCooldown, "the game's own countdown sweep on the icon")
             ok(h and h.inHead and px == EN.HeadH() - 2, "in the header: the header's own icon size", tostring(px))
             local tg = sp.deckTag and sp.deckTag.group
-            local corner = (tg and tg:IsShown() and NS.RD.CORNER_W) or 0
+            ok(not (tg and tg:IsShown()) or tg.points[1][1] == "TOPLEFT", "the group tag is at the left")
+            local p0, r0 = DH.Spot(sp, false)
+            ok(p0 == "BOTTOMLEFT" and r0 == sp.heal, "no header: the icons at the health's bottom left, never its right end", p0)
             local rp = h and h.row.points[1]
-            ok(rp and rp[1] == "TOPRIGHT" and rp[2] == sp.deckTag and rp[4] == -(3 + corner) and rp[5] == -DH.TOP,
+            ok(rp and rp[1] == "TOPRIGHT" and rp[2] == sp.deckTag and rp[4] == -3 and rp[5] == -DH.TOP,
                "anchored at the header's right end", rp and tostring(rp[4]))
             ok(h and h.row:GetWidth() >= 2 * px and h.row:GetHeight() >= px, "the row is wide enough for both icons")
             -- the mana % shows: the row steps left of it (the same repaint, no new container)
             EN.PctReserve = function() return 22 end
             DH.Paint(sp, true)
-            ok(sp.dh == h and h.row.points[#h.row.points][4] == -(3 + corner + 22), "the % shows: the row moves left of it, same row",
+            ok(sp.dh == h and h.row.points[#h.row.points][4] == -(3 + 22), "the % shows: the row moves left of it, same row",
                tostring(h.row.points[#h.row.points][4]))
             EN.PctReserve = function() return 0 end
             -- a box hidden, then shown again (nobody there, then someone): the same row draws again

@@ -686,7 +686,7 @@ function EN.HeadMana(sp)
     local corner = (t and t.group and t.group.IsShown and t.group:IsShown() and RD and RD.CORNER_W) or 0
     if room and not EN.PctFits(sp, sp.deckW, corner) then room = false end   -- tight: the name wins (9 Dec)
     hm.pct:ClearAllPoints()
-    hm.pct:SetPoint("RIGHT", hm, "RIGHT", -2 - corner, 0)
+    hm.pct:SetPoint("RIGHT", hm, "RIGHT", -2, 0)
     if room and okP and pct ~= nil and pcall(hm.pct.SetFormattedText, hm.pct, "%d%%", pct) then
         hm.pct:Show()
     else

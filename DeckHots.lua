@@ -65,15 +65,16 @@ function DH.Px(sp)
     return 12, false
 end
 
---- Where the row's right end goes: { point, relative, x, y }. In the header: left of the % (when it shows) and the G tag.
+--- Where the row goes: { point, relative, x, y }. In the header: its right end, left of the % (when it shows). No header:
+--- the health's bottom-left, never its right end (the missing health shows there).
 function DH.Spot(sp, inHead)
     local RD, EN, t = NS.RD, NS.EN, sp.deckTag
     local corner = (t and t.group and t.group.IsShown and t.group:IsShown() and RD and RD.CORNER_W) or 0
     if inHead and t then
         local pct = (EN and EN.PctReserve and EN.PctReserve(sp, sp.deckW, corner)) or 0
-        return "TOPRIGHT", t, -(3 + corner + pct), -DH.TOP
+        return "TOPRIGHT", t, -(3 + pct), -DH.TOP
     end
-    return "TOPRIGHT", sp.heal, -2 - corner, -2
+    return "BOTTOMLEFT", sp.heal, 2, 2
 end
 
 --- How many families fit: never more than half the box's width.
