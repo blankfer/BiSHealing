@@ -19150,8 +19150,36 @@ do
             _G.UnitHealth = kH
             STATE.units.raid7target, STATE.units.raid7targettarget = nil, nil
             -- an enemy is never "heal me": no warning edge, always bright
-            on.en.box:SetAlpha(0.3) tb.en.box:SetAlpha(0.3)
-            ok(EN.PaintRange(tb) == 1 and tb.en.box:GetAlpha() == 1, "the tank's target: always bright")
+            STATE.units.raid7target, STATE.units.raid7targettarget = true, true
+            local kR, kS, kA, kP = _G.C_Spell.IsSpellInRange, NS.FM.RangeSpell, _G.UnitCanAttack, _G.UnitHealthPercent
+            NS.FM.RangeSpell = function() return "Chain Heal", 1064 end
+            _G.C_Spell.IsSpellInRange = function() return false end
+            EN.PaintRange(spOf("raid7"))
+            ok(EN.PaintRange(tb) == 1 and tb.en.box:GetAlpha() == 1 and spOf("raid7").en.box:GetAlpha() < 1, "the tank's target: always bright")
+            _G.UnitHealthPercent = function() return { GetRGBA = function() return 1, 0, 0, 1 end } end
+            local kOC = RD.OutlineCurve
+            RD.OutlineCurve = function() return {} end
+            _G.UnitCanAttack = function() return false end
+            ok(RD.PaintOutline(tb) == false and RD.PaintOutline(on) == true, "no warning edge on the tank's target; a friend it is on may have one")
+            RD.OutlineCurve = kOC
+            _G.UnitCanAttack = function() return true end
+            NS.CU.SetOn("mc", true)
+            NS.DC.PaintMC(tb) NS.DC.PaintMC(on) NS.DC.PaintMC(spOf("raid7"))
+            local function mc(sp) return sp.dcMC and sp.dcMC:GetAlpha() or 0 end
+            ok(mc(tb) == 0 and mc(on) == 0 and mc(spOf("raid7")) == 1, "MIND CONTROL is for people, never for a target box")
+            NS.CU.SetOn("mc", false)
+            NS.DC.PaintMC(spOf("raid7"))
+            _G.C_Spell.IsSpellInRange, NS.FM.RangeSpell, _G.UnitCanAttack, _G.UnitHealthPercent = kR, kS, kA, kP
+            STATE.units.raid7target, STATE.units.raid7targettarget = nil, nil
+            -- and the deck's clock really runs it
+            local kT, kTimer, kTick, beat, ran = RD.ticker, _G.C_Timer, RD.PairTick, nil, 0
+            _G.C_Timer = setmetatable({ NewTicker = function(_, fn) beat = fn return { Cancel = function() end } end }, { __index = kTimer })
+            RD.ticker = nil
+            RD.Apply()
+            RD.PairTick = function() ran = ran + 1 return kTick() end
+            if beat then beat() end
+            RD.PairTick, _G.C_Timer, RD.ticker = kTick, kTimer, kT
+            ok(ran == 1, "the half second clock paints them", ran)
         end
         -- somebody else takes the hits: on top before the next pull, not in the fight
         STATE.inCombat = true
