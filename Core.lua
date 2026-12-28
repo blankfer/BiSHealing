@@ -2210,6 +2210,7 @@ function NS.DO.help()
     Print("  |cffb980ffcurve|r  will the client pick a brightness from a secret (a measurement)")
     Print("  |cffb980ffcontrol|r  who is feared, and may I tell anyone (a measurement)")
     Print("  |cffb980ffholds|r  what has actually held anybody since login")
+    Print("  |cffb980ffpump|r   who does the most damage, trash and bosses apart (Sort: best damage first)")
     Print("  |cffb980ffhits|r   does anything still say somebody was hit (a measurement)")
     Print("  |cffb980ffnow|r    BiS> now - the buttons that matter right now")
     Print("  |cffb980ffwatch|r  a buff to watch on the GROUP - |cffb980ffwatch off|r to stop")
@@ -2530,6 +2531,8 @@ SlashCmdList.BISHEALING = function(input)
         NS.DO.buffs()
     elseif msg:match("^buffs%s+%a+") then
         NS.DO.buffs(msg:match("^buffs%s+(%a+)"), msg:match("^buffs%s+%a+%s+(%a+)$"))
+    elseif msg == "pump" or msg == "pump reset" then
+        if NS.PU then NS.PU.Say(msg:match("reset")) end
     elseif msg == "beats" then
         if NS.BE then NS.BE.Say() end
     elseif msg == "hits" then

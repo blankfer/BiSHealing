@@ -1929,10 +1929,13 @@ end
     class  by class (the order of RD.CLASS_ORDER), then group; in a raid the groups scatter (the G2 tag still says)
     maxhp  the biggest max health first, read plain out of a fight; who cannot be read goes after, by group
     smart  THE PYRAMID (27 Dec 2026): the main tank biggest on top, other tanks and VIPs double, then melee, ranged,
-           healers last; inside each the most health first; no holes (RD.SmartOrder, FG.DeckSmart) ]]
-RD.SORTS = { "tanks", "smart", "group", "class", "maxhp" }
-RD.SORT_WORD = { tanks = "Tanks, then groups", smart = "Smart: tanks on top", group = "By group", class = "By class", maxhp = "By max health" }
+           healers last; inside each the most health first; no holes (RD.SmartOrder, FG.DeckSmart)
+    pump   the same pyramid, but inside melee and inside ranged the most DAMAGE first (Pump.lua, NS.PU) ]]
+RD.SORTS = { "tanks", "smart", "pump", "group", "class", "maxhp" }
+RD.SORT_WORD = { tanks = "Tanks, then groups", smart = "Smart: tanks on top", pump = "Smart: best damage first", group = "By group", class = "By class", maxhp = "By max health" }
 RD.CLASS_ORDER = { WARRIOR = 1, PALADIN = 2, DRUID = 3, SHAMAN = 4, PRIEST = 5, ROGUE = 6, HUNTER = 7, MAGE = 8, WARLOCK = 9 }
+--- The two sorts laid out as the pyramid.
+function RD.Pyramid(sort) return sort == "smart" or sort == "pump" end
 function RD.DeckSort()
     local v = db().deckSort
     return RD.SORT_WORD[v] and v or "tanks"
@@ -3124,7 +3127,7 @@ end
 function RD.DeckOrder(units, n, sort, raid)
     sort = RD.SORT_WORD[sort] and sort or RD.DeckSort()
     if raid == nil then raid = RD.raid end
-    if sort == "smart" then
+    if RD.Pyramid(sort) then
         -- THE PYRAMID: the tanks as "tanks" has them (the main one first), then by who gets hurt: the ones standing with
         -- the tanks, the ones behind, the healers. No blocks: the rows close up (FG.DeckSmart)
         local order, nT = RD.DeckOrder(units, n, "tanks", false)
@@ -3134,6 +3137,7 @@ function RD.DeckOrder(units, n, sort, raid)
             local u = units[i]
             if u then
                 band[i] = k <= nT and 0 or RD.SMART_BAND[RD.LogicBand(u)] or 2
+                if sort == "pump" and band[i] > 1 then band[i] = RD.SMART_BAND[NS.PU.Does(u)] or band[i] end   -- (what they really do)
                 local ok, mx = pcall(UnitHealthMax, u)
                 mx = ok and plain(mx) or nil
                 hp[i] = type(mx) == "number" and mx or -1
@@ -3144,6 +3148,14 @@ function RD.DeckOrder(units, n, sort, raid)
             if band[a] > 0 and hp[a] ~= hp[b] then return hp[a] > hp[b] end
             return place[a] < place[b]
         end)
+        if sort == "pump" then
+            for b = 1, 2 do                                -- melee, then ranged: the biggest hitter first
+                local spots, who = {}, {}
+                for k, i in ipairs(order) do if band[i] == b then spots[#spots + 1], who[#who + 1] = k, i end end
+                NS.PU.Sort(who, units)
+                for k, spot in ipairs(spots) do order[spot] = who[k] end
+            end
+        end
         return order, nT, nil
     end
     local tanks, rest, empty, present = {}, {}, {}, {}
@@ -3394,7 +3406,7 @@ function RD.DeckLayout(T, order)
     local place
     local dw = RD.DeckWidth()
     if RU then dw = dw and math.floor(dw * M.k + 0.5) or M.dw end
-    local smart = RD.deckSorted == "smart"
+    local smart = RD.Pyramid(RD.deckSorted)
     local noTankRow = (RD.deckSorted or "tanks") ~= "tanks"          -- a sort that lifts nobody: no tank row
     -- A RAID AS FIXED BLOCKS (21 Nov 2026, sheet 6): each raid group five spots, an empty spot where someone is missing
     -- (lifted to the tank row, or never there); the pets a block of their own after the people
@@ -4959,7 +4971,7 @@ function RD.BuildSortRow(p, y, font)
         if GameTooltip then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:AddLine("SORT")
-            GameTooltip:AddLine("Click for the next order: tanks, then groups / by group / by class / by max health.  "
+            GameTooltip:AddLine("Click for the next order: tanks, then groups / smart / best damage first / by group / by class / by max health.  "
                 .. "Picked out of a fight and kept for the whole fight, so a death never moves a box.", 1, 1, 1, true)
             GameTooltip:Show()
         end
@@ -8684,10 +8696,11 @@ function RD.Arm()
             RD.deckN = T.n
             order, RD.deckTanks, RD.deckBlocks = RD.DeckOrder(units, T.n, RD.deckSorted, raid)
             RD.conOrder = order
+            if RD.deckSorted == "pump" then NS.PU.Keep(order, units) end
             local pets = RD.Sw("pets") and RD.DeckPets(units, T.n) or {}
             RD.deckPets = #pets
             slots = RD.DeckSlots(T, #pets)
-            local main = RD.deckSorted == "smart" and (RD.deckTanks or 0) > 0 and units[order[1]] or nil
+            local main = RD.Pyramid(RD.deckSorted) and (RD.deckTanks or 0) > 0 and units[order[1]] or nil
             RD.pairMain = main
             units = RD.DeckUnits(units, T.n, pets, main)
         end

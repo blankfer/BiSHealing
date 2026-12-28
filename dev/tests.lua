@@ -18848,8 +18848,8 @@ do
     ok(RD.SetDeckSort("group") == "now" and d.radar.deckSort == "group" and RD.DeckSort() == "group", "the sort saved per character")
     ok(RD.Deck() and RD.deckTanks == 0, "by group: nobody lifted into a tank row")
     local seq = {}
-    for k = 1, 5 do local _, nx = RD.NextSort() seq[k] = nx end
-    ok(table.concat(seq, ",") == "class,maxhp,tanks,smart,group", "a click moves to the next sort, round and round", table.concat(seq, ","))
+    for k = 1, 6 do local _, nx = RD.NextSort() seq[k] = nx end
+    ok(table.concat(seq, ",") == "class,maxhp,tanks,smart,pump,group", "a click moves to the next sort, round and round", table.concat(seq, ","))
     ok(RD.SetDeckSort("tanks") and d.radar.deckSort == nil, "tanks, then groups is the default: nothing kept for it")
     ok(RD.SetDeckSort("nonsense") == nil and RD.DeckSort() == "tanks", "an unknown sort: nothing")
     RD.SetRaidSettings({ gtag = true, cols = true, sort = "class", junk = 1 })
@@ -19170,6 +19170,122 @@ do
     sweep("smart, a raid of 10", function() raid(10, even) end, false, false)
     sweep("smart, a raid of 20", function() raid(20, even) end, false, false)
     sweep("smart, a raid of 40 with pets", function() raid(40, even, 3) end, false, false)
+    --[[ BEST DAMAGE FIRST (27 Dec 2026, Arn: "I want to heal the people that are doing the most damage ... as long as the tanks
+      always stay on top"; Pump.lua): the pyramid, melee before ranged, inside each the biggest hitter first. ]]
+    ;(function()
+        local PU, Cost = NS.PU, dofile("../_bisdev/dev/cost.lua")
+        local kDM, kT, kClass, kGUID, kGrp, kBoss, kAtt, kHp, kArm, kFight = _G.C_DamageMeter, _G.C_Timer, _G.UnitClass, _G.UnitGUID, _G.IsInGroup, _G.UnitIsBossMob, _G.UnitCanAttack, _G.UnitHealthMax, RD.Arm, _G.UnitAffectingCombat
+        local later, book, hidden, others, heals = {}, {}, false, false, { [1] = 4000, [8] = 3000, [9] = 100 }
+        _G.C_Timer = setmetatable({ After = function(_, fn) later[#later + 1] = fn end }, { __index = kT })
+        local function wait() local l = later later = {} for _, fn in ipairs(l) do fn() end end
+        local cls = { [1] = "SHAMAN", [2] = "WARRIOR", [3] = "ROGUE", [4] = "ROGUE", [5] = "MAGE", [6] = "WARLOCK", [7] = "WARRIOR", [8] = "PRIEST", [9] = "SHAMAN", [10] = "HUNTER" }
+        _G.UnitClass = function(u) local n = tonumber(tostring(u):match("^raid(%d+)$")) if u == "player" then n = 1 end return "x", cls[n or 0] or "MAGE" end
+        _G.UnitGUID = function(u) local n = u == "player" and 1 or tonumber(tostring(u):match("^raid(%d+)$")) return n and "Player-1-" .. n or nil end
+        _G.IsInGroup = function() return true end
+        _G.UnitHealthMax = function() return 5000 end
+        _G.UnitAffectingCombat = function(u) return others and u == "raid3" end
+        _G.UnitCanAttack = function() return true end
+        _G.UnitIsBossMob = function() return true end
+        _G.C_DamageMeter = {
+            GetAvailableCombatSessions = function() local l = {} for id, f in pairs(book) do l[#l + 1] = { sessionID = id, name = f.name, durationSeconds = f.secs } end return l end,
+            GetCombatSessionFromID = function(id, what)
+                local src = {}
+                for n, amount in pairs(what == 2 and heals or book[id].who) do
+                    src[#src + 1] = { sourceGUID = hidden and secret() or "Player-1-" .. n, totalAmount = hidden and secretNumber() or amount, classFilename = cls[n] }
+                end
+                src[#src + 1] = { sourceGUID = "Creature-0-1", totalAmount = 999999, classFilename = "" }
+                return { combatSources = src, durationSeconds = book[id].secs }
+            end,
+            GetCombatSessionSourceFromID = function(id, _, guid)
+                return { combatSpells = { { spellID = 6603, totalAmount = guid == "Player-1-9" and 400 or 1 }, { spellID = 1, totalAmount = 500 } } }
+            end,
+        }
+        local kRoles
+        raid(10, even)
+        kRoles, STATE.roles = STATE.roles, { raid7 = "TANK", raid8 = "HEALER", raid1 = "HEALER" }
+        local function row() local t = {} for k = 1, 10 do local u = RD.units[RD.conOrder[k]] t[k] = u and u:match("%d+") or "-" end return table.concat(t, " ") end
+        local function fight(id, name, secs, who, boss, kill)
+            STATE.inCombat = true
+            fire(PU.events, "PLAYER_REGEN_DISABLED")
+            if boss then fire(PU.events, "ENCOUNTER_START", 1, name, 1, 40) end
+            book[id] = { name = name, secs = secs, who = who }
+            if boss then fire(PU.events, "ENCOUNTER_END", 1, name, 1, 40, kill and 1 or 0) end
+            STATE.inCombat = false
+            fire(PU.events, "PLAYER_REGEN_ENABLED")
+        end
+        NS.DB().radar.pump, PU.laid, PU.seen, PU.boss = nil, nil, 0, nil
+        RD.SetDeckSort("pump")
+        RD.Arm()
+        ok(row() == "7 2 3 4 5 6 10 1 8 9", "nothing read yet: the pyramid - tank, melee, ranged, healers (a shaman with no role is taken for one)", row())
+        fight(1, "Trash", 30, { [2] = 100, [3] = 300, [4] = 200, [5] = 900, [6] = 1000, [9] = 700, [10] = 50, [7] = 40, [8] = 5 })
+        ok(row() == "7 2 3 4 5 6 10 1 8 9", "the fight just over: the meter gets its moment first")
+        wait()
+        ok(row() == "7 9 3 4 2 6 5 10 1 8", "melee by damage (the shaman who swings a weapon among them), then ranged by damage: the mage's thousand stays under the melee", row())
+        ok(spOf("raid7").deckPlate.__h > spOf("raid9").deckPlate.__h and spOf("raid7target"), "the tank stays the big box with their target beside it")
+        ok(PU.Does("raid9") == "melee" and PU.Does("raid8") == nil and PU.Does("raid2") == nil, "what they really do: read for a shaman, never against a role that is set")
+        STATE.roles.raid8 = nil
+        ok(PU.Does("raid8") == "heal", "a priest who heals more than they hit is a healer")
+        STATE.roles.raid8 = "HEALER"
+        -- hardly better: nobody moves; clearly better: they pass
+        fight(2, "Trash", 30, { [2] = 100, [3] = 300, [4] = 320, [5] = 900, [6] = 1000, [9] = 700, [10] = 50 }) wait()
+        ok(row() == "7 9 3 4 2 6 5 10 1 8", "a hair better in one fight: nobody jumps about", row())
+        for id = 3, 6 do fight(id, "Trash", 30, { [2] = 100, [3] = 100, [4] = 600, [5] = 900, [6] = 1000, [9] = 700, [10] = 50 }) wait() end
+        ok(row() == "7 9 4 3 2 6 5 10 1 8", "better again and again: up they go", row())
+        fight(7, "Trash", 3, { [2] = 5000, [3] = 1 }) wait()
+        ok(PU.seen == 7 and row() == "7 9 4 3 2 6 5 10 1 8", "a fight of three seconds says nothing")
+        -- THE BOSS: its own book
+        fight(8, "Big One", 120, { [2] = 1000, [3] = 100, [4] = 90, [5] = 1000, [6] = 100, [9] = 200, [10] = 50 }, true, false) wait()
+        ok(PU.Which() == "boss" and row() == "7 2 9 3 4 5 6 10 1 8", "a wipe: the boss is next again, by the boss book", row())
+        fight(9, "Trash", 30, { [2] = 100, [3] = 100, [4] = 600, [5] = 900, [6] = 1000, [9] = 700, [10] = 50 }) wait()
+        ok(PU.Which() == "trash" and row() == "7 9 4 3 2 6 5 10 1 8", "trash again: the trash order is back", row())
+        STATE.units.target = true
+        _G.UnitIsBossMob = function() return secret() end
+        fire(PU.events, "PLAYER_TARGET_CHANGED")
+        ok(PU.Which() == "trash", "a hidden answer is no boss")
+        _G.UnitIsBossMob = function() return true end
+        STATE.inCombat = true
+        fire(PU.events, "PLAYER_TARGET_CHANGED")
+        ok(PU.Which() == "trash" and row():sub(1, 7) == "7 9 4 3", "in a fight a boss target moves nobody")
+        STATE.inCombat = false
+        fire(PU.events, "PLAYER_TARGET_CHANGED")
+        ok(PU.Which() == "boss" and row() == "7 2 9 3 4 5 6 10 1 8", "you target the boss: the boss order", row())
+        fight(10, "Big One", 120, { [2] = 1000, [3] = 100, [4] = 90, [5] = 1000, [6] = 100, [9] = 200, [10] = 50 }, true, true) wait()
+        ok(PU.Which() == "trash", "the boss is dead: trash is next")
+        fire(PU.events, "READY_CHECK")
+        ok(PU.Which() == "boss", "a ready check: the boss is coming")
+        -- you die, the others fight on: nothing is read or moved until they are done
+        others = true
+        fight(11, "Trash", 30, { [2] = 100, [3] = 3000 }) wait()
+        ok(PU.seen == 10 and #later == 1, "dead while the others fight: it waits")
+        others = false wait()
+        ok(PU.seen == 11 and PU.Which() == "trash", "they are done: read")
+        -- still hidden: that fight waits for the next look; a meter somebody emptied counts from the start
+        hidden = true
+        fight(12, "Trash", 30, { [2] = 100, [3] = 300 }) wait()
+        ok(PU.seen == 11, "numbers still hidden: nothing is guessed")
+        hidden, book = false, {}
+        fight(1, "Trash", 30, { [2] = 100, [3] = 300 }) wait()
+        ok(PU.seen == 1, "the meter emptied: it goes on from its new start", PU.seen)
+        -- the same again: no new layout
+        local arms = 0
+        RD.Arm = function(...) arms = arms + 1 return kArm(...) end
+        ok(PU.Relay() == false and arms == 0, "the same order: nothing is laid out")
+        RD.Arm = kArm
+        RD.SetDeckSort("smart")
+        ok(PU.Relay() == false, "another sort: the damage moves nobody")
+        local n = Cost.Count(function() fire(PU.events, "PLAYER_TARGET_CHANGED") end)
+        ok(n <= 6, "and a new target costs next to nothing", n)
+        local b = NS.DB().radar.pump
+        b.trash["Player-1-99"] = { sum = 1, n = 1, at = 5 }
+        PU.Add("trash", { { guid = "Player-1-2", amount = 1 } }, 40 * 86400)
+        ok(b.trash["Player-1-99"] == nil and b.trash["Player-1-2"], "a month unseen: forgotten")
+        SlashCmdList.BISHEALING("pump")
+        SlashCmdList.BISHEALING("pump reset")
+        ok(NS.DB().radar.pump == nil or next(NS.DB().radar.pump.trash) == nil, "/bish pump reset empties the books")
+        STATE.units.target, STATE.roles, PU.boss, PU.laid = nil, kRoles, nil, nil
+        _G.C_DamageMeter, _G.C_Timer, _G.UnitClass, _G.UnitGUID, _G.IsInGroup, _G.UnitIsBossMob, _G.UnitCanAttack, _G.UnitHealthMax, _G.UnitAffectingCombat = kDM, kT, kClass, kGUID, kGrp, kBoss, kAtt, kHp, kFight
+        RD.SetDeckSort("smart")
+    end)()
     --[[ THE RULER'S DECK (27 Dec 2026, his screenshots: a picture over its box, letters on their own colour, a bar one pixel
       off - "i want you to rebuild everything so there are no little things like that"): every part of every box, the strip on
       top and every button under them, at many widths, box heights and screen sizes. All of it in SCREEN pixels. ]]

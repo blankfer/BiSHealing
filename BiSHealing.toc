@@ -95,6 +95,8 @@ Mvp.lua
 ShieldAlarm.lua
 # what the hits still tell: who is hit, bounces, rhythms (27 Dec)
 Beats.lua
+# who does the most damage stands higher: the sort "Smart: best damage first" (27 Dec)
+Pump.lua
 # BiS Studio's shot list (BiSHealingAPI.StudioShots): the deck and the cells staged with a pretend group, shown never saved
 Studio.lua
 # last before the UI-only files: BiSHealingAPI, for other addons (playbook 5a)
