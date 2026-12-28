@@ -521,8 +521,8 @@ local function newFrame(kind, name, parent)
             GetParent = function(self2) return self2.__parent end,
             __size   = FONT_SIZE[template or ""] or 12,
             -- the font FILE is kept too, as the client keeps it (8 Nov 2026: "which type is this label in" for the cockpit)
-            SetFont  = function(self2, file, size)
-                self2.__fontFile = file
+            SetFont  = function(self2, file, size, flags)
+                self2.__fontFile, self2.__flags = file, flags or ""      -- (outlined letters: the deck wants none, 27 Dec)
                 if type(size) == "number" then self2.__size = size end
             end,
             SetFontObject = function(self2, o)
