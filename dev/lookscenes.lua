@@ -265,7 +265,7 @@ local function eats(ask)
     local EA, AS = NSX.EA, NSX.AS
     local HAVE = { [20520] = 6, [20747] = 3, [249870] = 20, [250341] = 7, [250333] = 0, [250338] = 4, [13511] = 1 }
     local keepN, keepI = C_Item.GetItemCount, C_Item.GetItemIconByID
-    C_Item.GetItemCount = function(id) return HAVE[id] or keepN and keepN(id) or 0 end
+    C_Item.GetItemCount = function(id, _, uses) return (HAVE[id] or keepN and keepN(id) or 0) * (uses and id == 20747 and 5 or 1) end
     C_Item.GetItemIconByID = function(id) return "pic:item" .. id end
     STATE.instance = "raid"
     GetInstanceInfo = function() return "Molten Core" end
@@ -280,6 +280,7 @@ local function eats(ask)
     RD.Arm()
     for _ = 1, 4 do NSX.RO.SmallTick(1) end
     for _, b in pairs(EA.btn) do if b.eat and b.eat.id == 250341 then b.face:SetAlpha(RD.Faded()) end end
+    for _, b in pairs(EA.btn) do if b.eat and b.eat.id == 20747 then EA.Going(b, (GetTime() or 0) - 1.8, (GetTime() or 0) + 1.2) end end
     if ask then
         local r = NSX.DB().radar
         r.asks, r.sw.eats, r.sw.cbtns, r.sw.ctimers = nil, nil, false, false

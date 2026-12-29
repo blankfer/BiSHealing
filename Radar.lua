@@ -4102,7 +4102,10 @@ function RD.FlyWhere(t, n, size, gap)
     local edge = UIParent and UIParent.GetRight and UIParent:GetRight()
     local wide = math.min(math.max(n, 1), RD.FLY.wide)
     local dir = "down"
-    if type(bottom) == "number" and px(t, bottom) < px(t, math.ceil(n / RD.FLY.wide) * (size + gap) + gap) then dir, wide = "beside", math.max(n, 1) end
+    if type(bottom) == "number" then                                        -- (many of them and little room: wider before it goes beside)
+        local rows = px(t, 1) > 0 and math.floor((px(t, bottom) / px(t, 1) - gap) / (size + gap)) or 0
+        if rows < 1 then dir, wide = "beside", math.max(n, 1) else wide = math.max(wide, math.ceil(n / rows)) end
+    end
     local w, side = wide * (size + gap) + gap, "RIGHT"
     if type(left) == "number" and type(right) == "number" and type(edge) == "number" then
         local from, back = dir == "down" and left or right, dir == "down" and right or left
@@ -4128,8 +4131,8 @@ function RD.FlyAim(col, t)
     if combat() or not (col and t) then return false end
     local n, size, gap = col.count or 0, col.size or 16, RD.FLY.gap
     local dir, side, wide = RD.FlyWhere(t, n, size, gap)
-    if col.dir == dir and col.side == side then return false end
-    col.dir, col.side = dir, side
+    if col.dir == dir and col.side == side and col.wide == wide then return false end
+    col.dir, col.side, col.wide = dir, side, wide
     RD.FlyLay(col, t, n, size, gap, dir, side, wide)
     return true
 end

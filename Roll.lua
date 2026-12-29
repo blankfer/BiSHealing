@@ -351,7 +351,7 @@ end
 function RO.Shows(b, kind)
     if kind == "totem" then return b.base and b.base.GetTexture and b.base:GetTexture() or nil, b.totem end
     if kind == "buff" then return b.picTex, b.picTex end
-    if kind == "eat" then return b.picTex, b.eat.id, count(b.eat.id), true end
+    if kind == "eat" then return b.picTex, b.eat.id, count(b.eat.id) and NS.EA.Uses(b.eat.id), true end
     if kind ~= "tool" then return nil end
     local uses = b == RD.potion or b == RD.fuel or b == RD.rations
     return b.shieldTex or b.iconTex, b.item or (not uses and (b.shieldTex or b.iconTex)) or nil, uses and count(b.item) or nil, uses

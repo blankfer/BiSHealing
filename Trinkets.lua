@@ -366,14 +366,13 @@ end
   ends. A hand pick holds against the priority list until you use it (TR.Held).
   NOTHING SECURE: the column and its icons are plain frames on UIParent (they show, take clicks and anchor in a fight); the
   chip itself is untouched - its own click still uses the worn trinket. ]]
-TR.FLY = { gap = 2, off = 0.3, margin = 6, max = 10 }
+TR.FLY = { gap = 2, off = 0.3, margin = 6 }
 
 --- The trinkets you could put on this slot: carried in the bags, not worn in either slot.
 function TR.FlyList(slot)
     local out = {}
     for _, id in ipairs(TR.Owned()) do
-        if id ~= TR.Worn(13) and id ~= TR.Worn(14) then out[#out + 1] = id end
-        if #out >= TR.FLY.max then break end
+        if id ~= TR.Worn(13) and id ~= TR.Worn(14) then out[#out + 1] = id end       -- (every one: it stopped at ten, 29 Dec)
     end
     return out
 end
@@ -441,8 +440,7 @@ function TR.OpenFly(chip)
         col.b[i] = b
         b.id = id
         b:SetSize(size, size)
-        local icon = TR.Icon(id)
-        if icon then b.pic:SetTexture(icon) end
+        b.pic:SetTexture(TR.Icon(id) or 134400)                          -- (no picture yet: the question mark, never the last one's)
         b.pic:SetAlpha(TR.queue[slot] == id and 0.5 or 1)              -- (the one already queued: dimmed)
         b:Show()
     end
@@ -603,12 +601,16 @@ function TR.Page(card)
         local head = K.text(p, 9, GOLD)
         head:SetPoint("TOPLEFT", p, "TOPLEFT", x, -6)
         head:SetText(slot == 13 and "TOP TRINKET SLOT - BEST FIRST" or "BOTTOM TRINKET SLOT - BEST FIRST")
-        local col = { slot = slot, rows = {} }
+        local col = { slot = slot, rows = {}, at = 0 }
+        col.more = K.text(p, 9, ACC)                                    -- (more than fit: how many, and the wheel)
+        col.more:SetPoint("TOPLEFT", p, "TOPLEFT", x, -20 - TR.ROWS * 21)
         for i = 1, TR.ROWS do
             local row = CreateFrame("Button", nil, p)
             row:SetSize(212, 20)
             row:SetPoint("TOPLEFT", p, "TOPLEFT", x - 4, -20 - (i - 1) * 21)
             K.hoverRow(row)
+            row:EnableMouseWheel(true)
+            row:SetScript("OnMouseWheel", function(_, d) col.at = col.at - (d or 0) TR.Paint() end)
             row.tick = CreateFrame("Button", nil, row)
             row.tick:SetSize(11, 11)
             row.tick:SetPoint("LEFT", row, "LEFT", 5, 0)
@@ -671,8 +673,11 @@ function TR.Paint()
     for _, col in ipairs(p.cols) do
         local rows = TR.Rows(col.slot)
         local worn = TR.Worn(col.slot)
+        local hidden = math.max(0, #rows - #col.rows)
+        col.at = math.max(0, math.min(col.at, hidden))
+        col.more:SetText(hidden == 0 and "" or ("%d more: roll the mouse wheel here"):format(hidden))
         for i, row in ipairs(col.rows) do
-            local r = rows[i]
+            local r = rows[i + col.at]
             if r then
                 row.id = r.id
                 local name = TR.Name(r.id) or ("item " .. r.id)

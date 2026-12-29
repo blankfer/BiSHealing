@@ -16780,6 +16780,14 @@ do
                 if (y == 5) ~= (dir == "beside") or ((dir == "down" and x or x + 50) + (dir == "down" and math.min(n, 5) or n) * 28 + 2 > 1000) ~= (side == "LEFT") or (dir == "down" and wide > 5) or tostring(c.points[#c.points][1]):find("BOTTOM") then bad = n .. " " .. dir .. " " .. side end
             end end end
             ok(not bad, "one to twelve, at every edge of the screen", bad)
+            low, l, r = 62, 20, 70
+            local d2, _, w2 = RD.FlyWhere(fire1, 18, 26, 2)
+            ok(d2 == "down" and w2 == 9, "eighteen with room for two rows: two rows of nine", tostring(d2) .. " " .. tostring(w2))
+            fc.dir, fc.side, fc.wide = nil, nil, nil
+            local kc, kb2 = fc.count, fc.b
+            fc.count, fc.b = 9, c.b low = 300 RD.FlyAim(fc, fire1) low = 32
+            ok(RD.FlyAim(fc, fire1) and fc.wide == 9 and not RD.FlyAim(fc, fire1), "the same side, another width: laid again, once", fc.wide)
+            fc.count, fc.b, fc.dir = kc, kb2, nil
             low, l, r = 5, 20, 46
             fire1.more = 40
             RD.FlyLay(c, fire1, 3, 26, 2, RD.FlyWhere(fire1, 3, 26, 2))
@@ -20396,6 +20404,71 @@ do
             ok(by[250341].face.__alpha == 1, "three minutes left: bright again")
             OIL = 1500 EA.PaintAll() ok(by[20747].face.__alpha < 0.5, "the weapon has its oil: dark")
             OIL = 100 EA.PaintAll() ok(by[20747].face.__alpha == 1, "nearly gone: bright")
+            do      -- THE OIL (29 Dec, Arn: "it doesn't show any indicator that I am applying it" / "I had three ... but they have five charges")
+                local oil, gic, uci, ucd = by[20747], C_Item.GetItemCount, _G.UnitCastingInfo, _G.UnitCastingDuration
+                local on = EA.events:GetScript("OnEvent")
+                C_Item.GetItemCount = function(id, bank, uses) local n = gic(id) return id == 20747 and uses and n * 5 or n end
+                EA.Paint(oil) EA.Paint(by[13511])
+                ok(oil.text.__text == 15 and not red(oil) and by[13511].text.__text == 1, "three oils of five charges: 15, not a red 3", oil.text.__text)
+                ok(select(3, RO.Shows(oil, "eat")) == 15, "and another bottle would say +5")
+                EA.Tip(oil)
+                ok(table.concat(TIP.lines, " "):find("You carry 3.*Good for 15 uses"), "the tip says both", table.concat(TIP.lines, " "))
+                C_Item.GetItemCount = function(id, bank, uses) if uses then return secretNumber(3) end return gic(id) end
+                ok(EA.Uses(20747) == 3, "no answer for the uses: how many you carry")
+                C_Item.GetItemCount = function(id, bank, uses) local n = gic(id) return id == 20747 and uses and n * 5 or n end
+                ok(oil.eat.spell and not oil.go:IsShown(), "nothing goes on: no fill")
+                OIL = nil EA.Paint(oil)
+                _G.UnitCastingDuration = nil
+                _G.UnitCastingInfo = function() return "Oil", "Oil", 1, (NOW - 1) * 1000, (NOW + 2) * 1000 end
+                on(EA.events, "UNIT_SPELLCAST_START", "player", "g1", 331)
+                ok(not oil.go:IsShown(), "a heal of yours: the oil's button stays as it is")
+                on(EA.events, "UNIT_SPELLCAST_START", "player", "g1", oil.eat.spell)
+                ok(oil.go:IsShown() and math.abs(oil.go.__value - 1 / 3) < 0.01 and oil.go:GetScript("OnUpdate"), "the oil goes on: its button fills up, a third done", oil.go.__value)
+                NOW = NOW + 1 oil.go:GetScript("OnUpdate")(oil.go)
+                ok(math.abs(oil.go.__value - 2 / 3) < 0.01, "and fuller", oil.go.__value)
+                EA.Tip(oil)
+                ok(table.concat(TIP.lines, " "):find("going on now"), "the tip says so too")
+                on(EA.events, "UNIT_SPELLCAST_STOP", "player", "g1", oil.eat.spell)
+                on(EA.events, "UNIT_SPELLCAST_SUCCEEDED", "player", "g1", oil.eat.spell)
+                ok(not oil.go:IsShown() and not oil.go:GetScript("OnUpdate") and oil.face.__alpha < 0.5, "on: the fill goes, the button dark")
+                EA.PaintAll()
+                ok(oil.face.__alpha < 0.5, "the game a moment late with the news: still dark")
+                NOW = NOW + EA.SURE + 0.1 EA.PaintAll()
+                ok(oil.face.__alpha == 1, "it did not take after all: bright again")
+                on(EA.events, "UNIT_SPELLCAST_START", "player", "g2", oil.eat.spell)
+                on(EA.events, "UNIT_SPELLCAST_STOP", "player", "g2", oil.eat.spell)
+                ok(not oil.go:IsShown() and oil.face.__alpha == 1, "you walked: the fill goes, still bright")
+                -- the game's own clock, and a hidden spell
+                NOW = NOW + 5
+                local got
+                _G.UnitCastingDuration = function() return { duration = 3 } end
+                local kE = _G.Enum.StatusBarTimerDirection
+                _G.Enum.StatusBarTimerDirection = { ElapsedTime = 7, RemainingTime = 8 }
+                oil.go.SetTimerDuration = function(_, o, _, d) got = o.duration .. " " .. d end
+                on(EA.events, "UNIT_SPELLCAST_START", "player", "g3", secret())
+                ok(not oil.go:IsShown(), "a hidden cast nobody pressed here: nothing")
+                EA.pressed, EA.pressedAt = by[20520], NOW
+                on(EA.events, "UNIT_SPELLCAST_START", "player", "g3", secret())
+                ok(not by[20520].go:IsShown(), "a rune pressed, then a hidden heal: the rune does not fill")
+                EA.pressed, EA.pressedAt = oil, NOW - 2
+                ok(not EA.OnStart(nil), "pressed two seconds ago: that cast is another one")
+                for _, f in ipairs({ oil:GetScript("PostClick") }) do f(oil) end
+                ok(EA.pressed == oil and EA.OnStart(nil) and got == "3 7" and not oil.go:GetScript("OnUpdate"), "the oil pressed, the cast hidden: the game's clock runs it", got)
+                on(EA.events, "UNIT_SPELLCAST_STOP", "player", "g3", secret())
+                on(EA.events, "UNIT_SPELLCAST_SUCCEEDED", "player", "g3", secret())
+                ok(not oil.go:IsShown() and oil.face.__alpha < 0.5, "and dark when it is on")
+                EA.OnStart(oil.eat.spell) EA.Listen()
+                ok(oil.go:IsShown(), "it fills")
+                local kF = EA.Forget EA.Forget = function() end        -- (the checks after this one want the row as it was)
+                STATE.instance = nil EA.Listen()
+                ok(not oil.go:IsShown(), "out of the raid in the middle: no fill left behind")
+                STATE.instance = "raid" EA.Listen() EA.Forget, OIL = kF, 100
+                oil.go.SetTimerDuration = nil
+                _G.Enum.StatusBarTimerDirection = kE
+                C_Item.GetItemCount, _G.UnitCastingInfo, _G.UnitCastingDuration = gic, uci, ucd
+                oil.eat.sure, EA.pressed, EA.went = nil, nil, nil
+                EA.PaintAll()
+            end
             -- a fight: the game hides your buffs
             STATE.inCombat = true
             _G.C_UnitAuras.GetPlayerAuraBySpellID = function() return secret() end
@@ -23984,6 +24057,35 @@ do
         CLOCK = CLOCK + 0.1 TR.flyWatch:GetScript("OnUpdate")(TR.flyWatch)
         CLOCK = CLOCK + TR.FLY.off + 0.01 TR.flyWatch:GetScript("OnUpdate")(TR.flyWatch)
         ok(TR.col:IsShown(), "the mouse on the trinket's word: it stays open (no blink)")
+        do      -- EVERY ONE YOU CARRY (29 Dec, Arn: "the trinket drop down does not show all my trinkets": it stopped at ten)
+            local kOwned, kIcon = TR.Owned, TR.Icon
+            local many = {}
+            for i = 1, 17 do many[i] = 70000 + i end
+            TR.Owned = function() return many end
+            TR.Icon = function(id) return id ~= 70003 and id or nil end
+            TR.CloseFly() TR.OpenFly(chip)
+            local shown = 0
+            for _, b in ipairs(TR.col.b) do if b:IsShown() then shown = shown + 1 end end
+            ok(TR.col.count == 17 and shown == 17 and TR.col.b[17].id == 70017, "seventeen in the bags: seventeen to pick", shown)
+            ok(TR.col.b[3].pic.__texture == 134400, "one without a picture yet shows the question mark, not another's", TR.col.b[3].pic.__texture)
+            TR.CloseFly()
+            local p = TR.page or (NS.CU and NS.CU.Kit and TR.Page(CreateFrame("Frame")))
+            if p then
+                TR.Paint()
+                local c = p.cols[1]
+                local all = #TR.Rows(13)
+                ok(c.more.__text == (all - TR.ROWS) .. " more: roll the mouse wheel here", "the list says how many more", c.more.__text)
+                local first = c.rows[1].id
+                c.rows[1]:GetScript("OnMouseWheel")(c.rows[1], -1)
+                ok(c.at == 1 and c.rows[1].id ~= first, "the wheel moves it")
+                for _ = 1, 40 do c.rows[1]:GetScript("OnMouseWheel")(c.rows[1], -1) end
+                ok(c.at == all - TR.ROWS and c.rows[TR.ROWS].id == 70017, "to the last one and no further", c.at)
+                for _ = 1, 40 do c.rows[1]:GetScript("OnMouseWheel")(c.rows[1], 1) end
+                ok(c.at == 0, "and back up")
+            else ok(false, "(the trinket page is there)") end
+            TR.Owned, TR.Icon = kOwned, kIcon
+            if TR.page then TR.Paint() end
+        end
         -- ONE POP-OUT AT A TIME (Arn: "if i put my mouse right in the gap both open")
         do
             local RD = NS.RD
