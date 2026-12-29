@@ -453,7 +453,7 @@ function TB.PAINT.clicks(p)
     b.lost:SetColorTexture(RU.LOST[1], RU.LOST[2], RU.LOST[3], 1) b.bar:SetColorTexture(c[1], c[2], c[3], 1)
     b.word:SetText(g and "Or click another way" or "Click here the way you want to click")
     local cast = g and FM.Get(TB.side .. g[1], g[2])
-    p.ask:SetText(g and TB.Words(g[1], g[2]) .. (cast and ": " .. FM.CallWords(cast, { attr = true }) or " does what?") or "Shift, Ctrl, Alt, the wheel and the thumb buttons count too.")
+    p.ask:SetText(g and TB.Words(g[1], g[2]) .. (cast and ": " .. FM.CallWords(cast, { attr = true }) or " does what?") or "With Shift, Ctrl, Alt or the wheel, too.")
     local all = g and TB.Choices() or {}
     for i = 1, math.max(#all, #p.pics) do
         local q, x = p.pics[i], all[i]
@@ -491,8 +491,8 @@ function TB.PAINT.clicks(p)
     p.list:SetHeight(p.list.n * TB.ROW)
     p.list:Paint()
     local n = FM.SpecGroups and FM.SpecGroups() or 1
-    p.head:SetText(FM.CliqueOn and FM.CliqueOn() and "Clique has your clicks: what you set here waits until it is off." or #p.list.lines == 0 and "Nothing is set yet."
-        or "What your clicks do now" .. (n > 1 and FM.SpecGroup() and " (talents " .. FM.SpecGroup() .. ")" or "") .. ". You can drag a spell or a macro onto a line.")
+    p.head:SetText(FM.CliqueOn and FM.CliqueOn() and "Clique has your clicks. This waits until it is off." or #p.list.lines == 0 and "Nothing is set yet."
+        or "Your clicks now" .. (n > 1 and FM.SpecGroup() and " (talents " .. FM.SpecGroup() .. ")" or "") .. ". Drag a spell or a macro onto one.")
 end
 for _, page in ipairs({ "deck", "bars", "cues" }) do
     TB.BUILD[page] = function(p, w) p.list = list(p, page, 0, TB.ROWS, w) end
@@ -560,7 +560,7 @@ function TB.Party()
         local c = how == "own" and YO.Own() or how == "health" and byHealth(who[3]) or cls
         b.hp:ClearAllPoints() b.hp:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0) b.hp:SetSize(wide * who[3] / 100, life) b.hp:SetColorTexture(c[1], c[2], c[3], 1)
         b.light:SetAllPoints(b.lost)
-        b.name:SetFont(RU.FONT, letters, "") b.num:SetFont(RU.FONT, letters, "")
+        b.name:SetFont(RU.FONT, letters, "") b.num:SetFont(RU.FONT, letters, "") b.word:SetFont(RU.FONT, math.min(letters, 14), "")      -- (before any word: the game throws at a label without a font)
         local names = RD.Sw("names")
         b.name:ClearAllPoints() b.name:SetPoint("TOPLEFT", b, "TOPLEFT", 4, -2)
         b.name:SetText(names and who[1] or "")
@@ -586,7 +586,7 @@ function TB.Party()
             local share = kick and cure and wide / 2 or wide
             b.lit:ClearAllPoints() b.lit:SetPoint(lit == "cure" and "BOTTOMRIGHT" or "BOTTOMLEFT", b, lit == "cure" and "BOTTOMRIGHT" or "BOTTOMLEFT", 0, 0) b.lit:SetSize(share, foot)
             if lit == "cure" then b.lit:SetColorTexture(0.05, 0.42, 0.16, 1) else b.lit:SetColorTexture(0.55, 0.12, 0.10, 1) end        -- art
-            b.word:SetFont(RU.FONT, math.min(letters, 14), "") b.word:SetTextColor(1, 1, 1, 1)
+            b.word:SetTextColor(1, 1, 1, 1)
             b.word:ClearAllPoints() b.word:SetPoint("CENTER", b.lit, "CENTER", 0, 0)
         end
         b.line:ClearAllPoints() b.line:SetPoint("TOPLEFT", b, "TOPLEFT", 0, -life - 1) b.line:SetSize(wide * 0.6, 2) b.line:SetColorTexture(GOLDLINE[1], GOLDLINE[2], GOLDLINE[3], 1)
@@ -631,7 +631,7 @@ function TB.Build()
     side.grass = G.Rounded(side.pane, "BACKGROUND", G.RADIUS.card) side.grass:SetColorTexture(0.27, 0.33, 0.27, 1)      -- art (a bit of the world, so a see-through ground is seen)
     f.stage = CreateFrame("Frame", nil, side)
     f.stage:SetPoint("TOPLEFT", side, "TOPLEFT", 14, -40) f.stage:SetSize(TB.SIDE - 38, 10)
-    f.sideWord = G.Text(f.stage, 13, "ink", { how = "LEFT", night = true, text = "Pretend people. Watch them change." })
+    f.sideWord = G.Text(f.stage, 13, "ink", { how = "LEFT", night = true, text = "Pretend people" })
     f.sideWord:SetPoint("BOTTOMLEFT", f.stage, "TOPLEFT", 0, 14)
     f.party = buildParty(f.stage, TB.SIDE - 38)
     return f

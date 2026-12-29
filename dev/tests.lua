@@ -469,14 +469,26 @@ local function newFrame(kind, name, parent)
         -- (the mouse window in the morning, the grid header in the afternoon).
         -- AND WHERE IT IS ANCHORED: "does the name stop where the number starts" is only a
         -- question if a label remembers what it was pinned to
+        -- NO FONT, NO WORDS (28 Dec 2026, live, the tablet's pretend party: "FontString:SetText(): Font not set" and nobody but the
+        -- first of them on the page). The client throws at a label that was given no template and no font yet; so does this one,
+        -- and it keeps a list, so a pcall around the painter hides nothing.
+        local hasFont = template ~= nil
+        local function needsFont(what)
+            if hasFont then return end
+            local at = (debug.traceback("", 3):match("\n%s*([^\n]-%.lua:%d+)[^\n]*") or "?")
+            STATE.fontless = STATE.fontless or {}
+            STATE.fontless[at] = true
+            error("FontString:" .. what .. "(): Font not set", 3)
+        end
         local fs = autoMethods({
-            SetText = function(self2, t) self2.__text = t end,
+            SetText = function(self2, t) needsFont("SetText") self2.__text = t end,
             -- THE FORMAT SETTER, which is how a secret number reaches the screen without anybody
             -- reading it: the client does the formatting. EllesmereUI's healer mana is one line of
             -- exactly this, and it is the whole reason "nobody can show another player's mana"
             -- turned out to be wrong. It records what it was GIVEN, including a secret, so a test
             -- can tell "drew the value" from "drew nothing".
             SetFormattedText = function(self2, fmt, v)
+                needsFont("SetFormattedText")
                 if STATE.formatRefusesSecret and getmetatable(v) == secretMeta then
                     error("SetFormattedText: this client refuses a secret here", 2)
                 end
@@ -526,10 +538,12 @@ local function newFrame(kind, name, parent)
             __size   = FONT_SIZE[template or ""] or 12,
             -- the font FILE is kept too, as the client keeps it (8 Nov 2026: "which type is this label in" for the cockpit)
             SetFont  = function(self2, file, size, flags)
+                hasFont = true
                 self2.__fontFile, self2.__flags = file, flags or ""      -- (outlined letters: the deck wants none, 27 Dec)
                 if type(size) == "number" then self2.__size = size end
             end,
             SetFontObject = function(self2, o)
+                hasFont = true
                 self2.__fontFile = nil
                 self2.__size = FONT_SIZE[o] or (type(o) == "table" and o.__size) or self2.__size
             end,
@@ -22230,7 +22244,7 @@ do
         CU.SetLook("hell", keepLook)
     end
     -- the middle cue's look
-    local sp = { cue = { hold = CreateFrame("Frame"), word = CreateFrame("Frame"):CreateFontString(), back = CreateFrame("Frame"):CreateTexture(),
+    local sp = { cue = { hold = CreateFrame("Frame"), word = CreateFrame("Frame"):CreateFontString(nil, "OVERLAY", "GameFontNormal"), back = CreateFrame("Frame"):CreateTexture(),
                          icon = CreateFrame("Frame"):CreateTexture(), edge = CreateFrame("Frame"):CreateTexture(), ck = "rip", tex = 136037 } }
     CU.SetLook("rip", "icon")
     RD.CueShow(sp, true)
@@ -25806,6 +25820,9 @@ end)()
             ids[z.id] = true
             local a, b = z.Say()
             ok(type(a) == "string" and type(b) == "string", "and says what it found: " .. z.id, tostring(a), tostring(b))
+            -- (live, the first run: both hints of the clicks page ended in dots. 374 wide holds 50 letters of the one, 58 of the other)
+            if TB.f.pages.clicks and z.title == "clicks" then local q = TB.f.pages.clicks ok(#q.head:GetText() <= 56 and #q.ask:GetText() <= 50, "the hints fit their line: " .. z.id, q.head:GetText(), q.ask:GetText()) end
+            ok(#TB.f.party.boxes == 5 and TB.f.party.boxes[5].name:GetText() ~= nil and TB.f.party.boxes[5].hp.__w ~= nil, "the whole pretend party stands: " .. z.id)
             z.Clear()
             ok(not TB.f:IsShown() and TB.got == nil, "and goes again: " .. z.id)
         end
@@ -25834,6 +25851,9 @@ do
     for k, v in pairs(STATE.hung or {}) do all[#all + 1] = k .. ": " .. v end
     table.sort(all)
     ok(#all == 0 and (STATE.hungAsked or 0) > 100, "every picture hangs on the edge its container stands on", table.concat(all, " | ") .. " of " .. tostring(STATE.hungAsked))
+    local bare = {}
+    for k in pairs(STATE.fontless or {}) do bare[#bare + 1] = k end
+    ok(#bare == 0, "no word is written before it has a font", table.concat(bare, " | "))
 end
 
 print(fail == 0 and ("== BiS Healing ok (" .. checks .. " checks)")
