@@ -227,12 +227,17 @@ function TP.DressWord(button, g)
 end
 TP.LAST = "1 charge"
 
-local function off(list)
+local function wake(list, on)
     for _, c in ipairs(list or {}) do
-        if c.SetEnabled then pcall(c.SetEnabled, c, false) end
-        if c.Hide then pcall(c.Hide, c) end
+        if c.SetEnabled then pcall(c.SetEnabled, c, on) end
+        if on then
+            if c.Show then pcall(c.Show, c) end
+            if c.UpdateAllAuras then pcall(c.UpdateAllAuras, c) end
+        elseif c.Hide then pcall(c.Hide, c) end
     end
 end
+local function off(list) wake(list, false) end
+TP.KEEP = 6                                          -- widths remembered (a party, a raid, back): never built twice
 --- One container of the game's on the button, its own button `w` wide at the right end or over it all.
 local function cover(b, ids, g, dress, w)
     local ok, c = pcall(CreateFrame, "AuraContainer", nil, b, "CustomAuraContainerTemplate")
@@ -291,6 +296,7 @@ function TP.Lay()
         tex = ok and NS.Plain(x) or nil
     end
     local sig = ("%s|%s|%s|%d|%d|%.4f"):format(name, table.concat(list, ","), tostring(tex), r - l, h, M.u)
+    if sig ~= b.sig and NS.SG and NS.SG.Dragging() then TP.Hide() return false end      -- (pulled to a new size: once, when you let go)
     if sig ~= b.sig then
         off(b.covers)
         local px = math.max(M.name, math.min(math.floor(h * 0.5), math.floor((r - l) / 14))) * M.u
@@ -310,8 +316,12 @@ function TP.Lay()
             if wide(b.word, name:upper()) <= room then break end
         end
         local want = RI.Ids(e)
-        b.covers = {}
-        for _, q in ipairs({ { TP.DressUp, (r - l) * M.u }, { TP.DressLast, g.chip }, { TP.DressWord, g.chip } }) do
+        b.kept = b.kept or {}
+        local old
+        for i, k in ipairs(b.kept) do if k.sig == sig then old = table.remove(b.kept, i) break end end
+        b.covers = old and old.covers or {}
+        wake(old and old.covers, true)
+        for _, q in ipairs(old and {} or { { TP.DressUp, (r - l) * M.u }, { TP.DressLast, g.chip }, { TP.DressWord, g.chip } }) do
             local c = cover(b, want, g, q[1], q[2])
             if not c then                                      -- a red nobody ever covers would lie: no row, the old button again
                 off(b.covers)
@@ -323,6 +333,8 @@ function TP.Lay()
             b.covers[#b.covers + 1] = c
         end
         b.sig = sig
+        b.kept[#b.kept + 1] = { sig = sig, covers = b.covers }
+        if #b.kept > TP.KEEP then table.remove(b.kept, 1) end
     end
     b:Show()
     TP.stands = true
@@ -354,6 +366,8 @@ local strip, away, over = RU.Strip, RU.StripOff, RU.Over
 function RU.Strip(...) local r = strip(...) TP.Lay() return r end
 function RU.StripOff(...) TP.Hide() return away(...) end
 function RU.Over(...) return over(...) + TP.Over() end
+local let = RD.EndGrip
+function RD.EndGrip(...) local r = let(...) if r and RU.at and RU.On() then TP.Lay() end return r end      -- (it waited for the drag)
 
 local ev = CreateFrame("Frame")
 TP.ev = ev

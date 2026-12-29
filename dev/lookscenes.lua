@@ -403,8 +403,9 @@ SC[#SC + 1] = { "gonewords", function() gone("words", "first") end, 2 }
 SC[#SC + 1] = { "gonepic", function() gone("pic", "first") end, 2 }
 SC[#SC + 1] = { "gonepage", function() gone("tile", "first") NSX.CU.Open("buffs") NSX.CU.card.__pic = true end, 2 }
 -- your charges on top (28 Dec): gone, up, the last charge
-local function charges(state, big)
+local function charges(state, big, many)
     shaman()
+    if many then raid(many) end
     if big then RD.SetSw("toptall", true) end
     local TP, cf, add, made = NSX.TP, CreateFrame, NSX.FA.AddSlot, {}
     CreateFrame = function(k, ...) if k == "AuraContainer" then return cf("Frame", nil, (select(2, ...))) end return cf(k, ...) end
@@ -420,7 +421,7 @@ local function charges(state, big)
     TP.Format = function() return {} end
     RD.Arm()
     CreateFrame, NSX.FA.AddSlot, TP.Format = cf, add, fmt
-    local up, last, word = made[1], made[2], made[3]
+    local up, last, word = made[#made - 2], made[#made - 1], made[#made]        -- (the last build is the one that stands)
     if not word then print("BROKE no top row", TP.Report()) return end
     up:SetShown(state ~= "gone") last:SetShown(state == "last") word:SetShown(state == "last")
     up.tp.time:SetText("8 m") up.tp.count:SetText("3  \194\183")
@@ -432,6 +433,8 @@ end
 SC[#SC + 1] = { "topgone", function() charges("gone") end, 2 }
 SC[#SC + 1] = { "topup", function() charges("up") end, 2 }
 SC[#SC + 1] = { "toplast", function() charges("last") end, 2 }
+SC[#SC + 1] = { "top20", function() charges("gone", nil, 20) end, 2 }
+SC[#SC + 1] = { "top40", function() charges("last", nil, 40) end, 2 }
 SC[#SC + 1] = { "toptall", function() charges("up", true) end, 2 }
 local want = {}
 for i = 2, select("#", ...) do want[select(i, ...)] = true end

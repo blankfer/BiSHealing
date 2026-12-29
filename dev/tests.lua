@@ -25072,6 +25072,18 @@ end)()
         fire(TP.ev, "PLAYER_REGEN_ENABLED") ok(not b.flash.playing, "over: still")
         _G.UnitIsDeadOrGhost = kDead
         RD.Arm() ok(TP.made == made, "laid out again: nothing new")
+        -- another width and back: the first set is taken again; while you pull at the size, nothing is built
+        do
+            local first, kAt = b.covers, RU.at
+            local x = {} for k, v in pairs(kAt) do x[k] = v end
+            x.w = kAt.w + 60
+            RD.grip.sizing = { width = true } RU.at = x TP.Lay()
+            ok(TP.made == made and not b:IsShown() and not TP.stands, "pulled to a new size: it waits")
+            RD.EndGrip()
+            ok(TP.made == made + 3 and b:IsShown() and b.covers ~= first and not first[1].enabled and not first[1]:IsShown(), "let go: built once for the new width, the old set asleep")
+            RU.at = kAt TP.Lay()
+            ok(TP.made == made + 3 and b.covers == first and first[1].enabled and first[1]:IsShown() and #b.kept == 2, "back: the first set again, nothing built")
+        end
         -- one place for it
         RD.SetSw("rollin", true)
         d.radar.rollin = { list = { "water", "imbue" } }
@@ -25096,7 +25108,7 @@ end)()
         cls = "SHAMAN"
         local kAdd = NS.FA.AddSlot
         book("Water Shield") ok(b:IsShown(), "(a shaman again)")
-        b.sig = nil NS.FA.AddSlot = function() return nil end
+        b.sig, b.kept = nil, nil NS.FA.AddSlot = function() return nil end
         book("Water Shield") ok(not b:IsShown() and TP.failed and TP.Report():find(TP.failed, 1, true), "a game that will not cover the red: no red at all")
         NS.FA.AddSlot, TP.failed = kAdd, nil
         _G.C_StringUtil, _G.Enum, _G.C_CurveUtil, _G.CreateColor = kSU, kEn, kCC, kNew
