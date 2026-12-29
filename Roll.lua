@@ -66,7 +66,7 @@ function RO.Look(sp)
     local tag = t and t.hold and t:IsShown() and t
     return { who = who, c = c, key = ("%d %d %d %d"):format(c.l, c.t, c.r, c.b), level = sp.heal:GetFrameLevel(),
              hp = handed(sp.en and sp.en.bar), pw = c.row and handed(sp.foot) or nil,
-             name = tag and tag.text:IsShown() and tag.text:GetText() or "", x = tag and tag.nameX or 0,
+             name = tag and tag.text:IsShown() and tag.ru and tag.ru.shown or "", x = tag and tag.nameX or 0,
              group = tag and tag.group:IsShown() and tag.group:GetText() or "" }
 end
 

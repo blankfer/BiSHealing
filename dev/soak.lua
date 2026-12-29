@@ -70,7 +70,7 @@ trap("Arm", RD.Arm)
 RD.frame:Show()
 local UNITS = { "player", "target", "targettarget", "pet", "nameplate1", "nameplate2", "focus" }
 for i = 1, N do UNITS[#UNITS + 1] = (N > 5 and "raid" .. i) or (i < 5 and "party" .. i) or "player" end
-local plain = { h = UnitHealth, p = UnitPower, hp = UnitHealthPercent }
+local plain = { h = UnitHealth, p = UnitPower, hp = UnitHealthPercent, n = GetUnitName }
 PROT = {}
 -- protected in a fight: every secure button, whatever holds one, and whatever one hangs on (the anchor chain). The client refuses to move, size, show or re-hang any of them.
 local MOVES = { "SetPoint", "ClearAllPoints", "SetAllPoints", "SetSize", "SetWidth", "SetHeight", "SetParent", "SetScale", "Show", "Hide", "SetShown", "SetFrameLevel", "SetFrameStrata" }
@@ -110,7 +110,15 @@ local function world(fight)
         UnitHealth = function() return secretNumber(1) end
         UnitPower = function() return secretNumber(1) end
         STATE.classSecret = false
-    else UnitHealth, UnitPower = plain.h, plain.p end
+        -- who a target is, is hidden in a fight; nobody there answers nil (29 Dec 2026: a label that once held it stays hidden)
+        GetUnitName = function(u, ...)
+            if type(u) == "string" and u:find("target$") then return STATE.units[u] and secretString() or nil end
+            return plain.n(u, ...)
+        end
+    else
+        UnitHealth, UnitPower = plain.h, plain.p
+        GetUnitName = function(u, ...) if type(u) == "string" and u:find("target$") and not STATE.units[u] then return nil end return plain.n(u, ...) end
+    end
 end
 local function all(event, ...)
     for _, f in ipairs(FRAMES) do

@@ -142,6 +142,7 @@ end
 --- One line's letters: no black round them, they stand on solid ground. `px` = screen pixels.
 function RU.Letters(fs, M, px)
     fs:SetFont(RU.FONT, px * M.u, "")
+    fs.ruPx = px * M.u
     if fs.SetShadowOffset then fs:SetShadowOffset(0, 0) end
 end
 function RU.Fill(t, c, a) t:SetColorTexture(c[1], c[2], c[3], a or 1) end
@@ -158,17 +159,26 @@ function RU.Edge(sp, M)
     for i, t in ipairs(p.edges) do if i <= 2 then t:SetHeight(e) else t:SetWidth(e) end end
 end
 
---- A name cut to whole letters that fit `room` (units); a hidden one is handed over whole, the tag cuts it.
+--- A name cut to whole letters that fit `room` (units); a hidden one is handed over whole, the tag cuts it. Answers what stands
+--- there now, nil = hidden. ONCE HIDDEN, ALWAYS HIDDEN (live 29 Dec 2026, Alterac Valley): a label that has held a hidden name goes
+--- on answering "hidden" for its text and its width, with a plain word on it long after. The box of your target's target had held
+--- one, RU.Name asked it what it says, and the whole layout stopped there: half a deck, no totems, no ground under the last row.
+--- So: never ask a label. What we wrote we remember, and we measure on one that never sees a hidden name.
 function RU.Cut(fs, name, room)
-    fs:SetText(name)
-    if type(name) ~= "string" or (NS.Secret and NS.Secret(name)) then return end
+    if type(name) ~= "string" or (NS.Secret and NS.Secret(name)) then fs:SetText(name) return nil end
+    local r = RU.cutRuler
+    if not r then r = CreateFrame("Frame"):CreateFontString(nil, "OVERLAY") RU.cutRuler = r end
+    if fs.ruPx and r.ruPx ~= fs.ruPx then r:SetFont(RU.FONT, fs.ruPx, "") r.ruPx = fs.ruPx end
     for _ = 1, 24 do
-        local ok, w = pcall(fs.GetStringWidth, fs)
+        if not r.ruPx then break end
+        r:SetText(name)
+        local ok, w = pcall(r.GetStringWidth, r)
         w = ok and num(w)
-        if not w or w <= room or #name <= 2 then return end
+        if not w or w <= room or #name <= 2 then break end
         name = name:gsub("[%z\1-\127\194-\244][\128-\191]*$", "")
-        fs:SetText(name)
     end
+    fs:SetText(name)
+    return name
 end
 
 --- The name again on its tag (somebody left mid-fight: another person holds the box now).
@@ -181,10 +191,10 @@ function RU.Name(sp)
     local YO = NS.YO
     local ours = not (NS.Secret and NS.Secret(name)) and (name == RD.TANK_WORD or name == RD.BOX_WORD.target or name == RD.BOX_WORD.targettarget)
     if ours then                                           -- (nobody there: no buff's picture and no number to keep a place for, and never "ITS TARGE", seen live 28 Dec)
-        RU.Cut(t.text, name, g.full)
-        if t.text:GetText() ~= name then RU.Cut(t.text, name:match("^%S+"), g.full) end
+        g.shown = RU.Cut(t.text, name, g.full)
+        if g.shown ~= name then g.shown = RU.Cut(t.text, name:match("^%S+"), g.full) end
     else
-        RU.Cut(t.text, name, YO and g.room - YO.Room(g.m) * g.m.u or g.room)
+        g.shown = RU.Cut(t.text, name, YO and g.room - YO.Room(g.m) * g.m.u or g.room)
     end
     local none = not (NS.Secret and NS.Secret(name)) and (name == nil or name == "")
     t.back:SetShown((not none and t.text:IsShown()) or g.lead > 0)

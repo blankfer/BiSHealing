@@ -481,7 +481,13 @@ local function newFrame(kind, name, parent)
             error("FontString:" .. what .. "(): Font not set", 3)
         end
         local fs = autoMethods({
-            SetText = function(self2, t) needsFont("SetText") self2.__text = t end,
+            -- ONCE HIDDEN, ALWAYS HIDDEN (live 29 Dec 2026, Alterac Valley, 67 times): a label that has held a secret text goes on answering a secret for its text and
+            -- its width, with a plain word on it long after. The mock forgot it with the next word, and the deck was left half laid out.
+            SetText = function(self2, t)
+                needsFont("SetText")
+                if getmetatable(t) == secretMeta then self2.__stuck = true end
+                self2.__text = t
+            end,
             -- THE FORMAT SETTER, which is how a secret number reaches the screen without anybody
             -- reading it: the client does the formatting. EllesmereUI's healer mana is one line of
             -- exactly this, and it is the whole reason "nobody can show another player's mana"
@@ -495,7 +501,11 @@ local function newFrame(kind, name, parent)
                 self2.__formatted = { fmt, v }
                 self2.__text = getmetatable(v) == secretMeta and "(secret)" or tostring(v)
             end,
-            GetText = function(self2) return self2.__text end,
+            -- (Lua lets a table meet a string in `==` without a word, the client does not: nothing of ours may ask such a label at all)
+            GetText = function(self2)
+                if self2.__stuck then error("GetText: this label has held a secret text, its answer is one", 2) end
+                return self2.__text
+            end,
             -- recorded (27 Dec 2026): a label fades as a frame does; the client's starts at 1
             SetAlpha = function(self2, a) self2.__alpha = a end,
             GetAlpha = function(self2) return self2.__alpha or 1 end,
@@ -517,6 +527,7 @@ local function newFrame(kind, name, parent)
             end,
             -- a width, as the client always gives one: ~5px a character at the small font
             GetStringWidth = function(self2)
+                if self2.__stuck then return secretNumber(#tostring(self2.__text or "") * 5) end
                 if _G.__RULER then return _G.__RULER(self2) end      -- (a truer ruler while a check wants one)
                 return type(self2.__text) == "string" and #self2.__text * 5 or 0
             end,
@@ -20041,6 +20052,46 @@ do
             party()
             RD.Arm()
             RO.Stop()
+        end)()
+        -- THE FIRST BATTLEGROUND (29 Dec 2026): a fight hides who the target is, the label that held the name stays hidden, the deck stopped half way
+        ;(function()
+            raid(40, even)
+            RD.Arm()
+            local RU, kN, kE = NS.RU, _G.GetUnitName, _G.geterrorhandler
+            local tb, on = spOf("target"), spOf("targettarget")
+            STATE.units.target, STATE.units.targettarget = true, true
+            _G.GetUnitName = function(u, ...) if tostring(u):find("target$") then return STATE.units[u] and secretString() or nil end return kN(u, ...) end
+            RD.PaintDeckBox()
+            ok(tb.deckTag.text.__stuck and on.deckTag.text.__stuck and tb.deckTag.ru.shown == nil, "both labels have held a hidden name")
+            STATE.units.target, STATE.units.targettarget = nil, nil
+            ok(pcall(RD.PaintDeckBox) and tb.deckTag.ru.shown == "TARGET" and on.deckTag.text.__text == on.deckTag.ru.shown and ("ITS TARGET"):find(on.deckTag.ru.shown, 1, true) == 1,
+               "nobody there again: our own words, no error", tostring(on.deckTag.ru.shown))
+            local g = on.deckTag.ru
+            ok(RU.Cut(on.deckTag.text, "Longnamesonevenlonger", g.room) ~= "Longnamesonevenlonger" and #on.deckTag.text.__text > 2, "a name after a hidden one is still cut to whole letters", on.deckTag.text.__text)
+            RU.Name(on)
+            -- and if a box does go wrong, the ones after it, the buttons and the window stand all the same
+            local function stands() local l, t, r, b = rect(on.deckPlate) return table.concat({ l, t, r, b }, " ") end
+            RD.Arm()
+            local place, high = stands(), RD.frame.__h
+            local tag, told = RU.Tag, {}
+            RU.Tag = function(sp, ...) if sp.unit == "target" then error("the tag broke") end return tag(sp, ...) end
+            on.deckPlate:ClearAllPoints() on.deckPlate:SetPoint("CENTER", RD.frame, "CENTER", 0, 0)
+            _G.geterrorhandler = function() return function(e) told[#told + 1] = e end end
+            RD.Arm()
+            ok(#told == 1 and tostring(told[1]):find("the tag broke"), "the broken box is told to the game, once a layout", #told)
+            ok(stands() == place and RD.frame.__h == high, "the box after it and the whole window stand where they belong", stands() .. " / " .. place .. ", " .. RD.frame.__h .. " / " .. high)
+            _G.geterrorhandler = nil
+            ok(not pcall(RD.Apart, function() error("x") end) and RD.Apart(function(a) return a end, 7) == 7, "without the game's window it is as loud as ever")
+            RU.Tag, _G.geterrorhandler, _G.GetUnitName = tag, kE, kN
+            RD.Arm()
+            local five = spOf("raid5")
+            five.deckTag.text:SetText(secretString())
+            RU.Name(five)
+            local okL, seen = pcall(NS.RO.Look, five)
+            ok(okL and seen and seen.name ~= "" and seen.name == five.deckTag.ru.shown, "the roll knows the name without asking the label", tostring(seen))
+            for _, sp in ipairs({ tb, on, five }) do sp.deckTag.text.__stuck = nil end      -- (the checks after this one ask the labels themselves)
+            party()
+            RD.Arm()
         end)()
         -- GIVE IT TO EVERYBODY NEARBY (28 Dec 2026; Gifts.lua): press and press, each press the next player without it
         ;(function()

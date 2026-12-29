@@ -3240,6 +3240,16 @@ function RD.DeckOrder(units, n, sort, raid)
     return order, #tanks, blocks
 end
 
+--- One piece of a bigger job: its error goes to the game's own error window, the job goes on.
+function RD.Apart(f, ...)
+    local ok, r = pcall(f, ...)
+    if ok then return r end
+    local tell = geterrorhandler and geterrorhandler()
+    if not tell then error(r, 0) end
+    pcall(tell, r)
+    return nil
+end
+
 --- The target box's two boxes repainted (a target change: the client re-points "target" / "targettarget" by itself; the
 --- colours are ours to redo). Nothing when the deck is off.
 function RD.PaintDeckBox()
@@ -3474,7 +3484,7 @@ function RD.DeckLayout(T, order)
     -- THE SIZE TIERS (21 Nov 2026, sheet 7 - RD.BoxRoom): what a box this wide has room for. The bar always runs the box's
     -- whole width (Arn: "the bar must always go to the end of the box no empty space") and nothing clickable ever sits on
     -- or beside it ("people will miss click"): the kick and the cures live only in the row UNDER the bar.
-    local function put(i, r, kick, group, pet)
+    local function lay(i, r, kick, group, pet)
         local sp = RD.spokes[i]
         if not (sp and r) then return end
         if RU then
@@ -3577,6 +3587,9 @@ function RD.DeckLayout(T, order)
         if NS.SG then NS.SG.Forget(sp) end                    -- the row, the cures and the name stand: the signs find their place,
         RD.CueSpot(sp)                                        -- and the heal cue its room
     end
+    -- ONE BOX THAT GOES WRONG IS ONE BOX (29 Dec 2026, Alterac Valley: the target's failed, and the box after it, every button and the
+    -- window's own size were never laid): the error is told as loudly as ever, the rest of the deck is laid all the same
+    local function put(...) return RD.Apart(lay, ...) end
     local function groupOf(i) return (RD.raid and i and i <= T.n) and math.ceil(i / 5) or nil end
     for k = 1, nT do put(order[k], place.tanks[k], true, groupOf(order[k])) end
     if blocks then
