@@ -25583,6 +25583,243 @@ end)()
     NS.FM.BookChanged()
 end)()
 
+-- TABLET: one window for everything (Arn, 28 Dec 2026)
+;(function()
+    local TB, YO, RU, RD, FM, FG = NS.TB, NS.YO, NS.RU, NS.RD, NS.FM, NS.FG
+    local d = NS.DB()
+    d.radar = d.radar or {}
+    local kLook, kOld, kSwt, kYours, kBinds, kDisc, kH = d.look, RU.old, d.radar.sw, d.radar.yours, d.binds, RD.FORCE_DISC, d.radar.boxH
+    d.look, RU.old, d.radar.sw, d.radar.yours, d.radar.boxH, RD.FORCE_DISC = "radar", false, nil, nil, nil, false
+    _G.BiSTheme = _G.BiSTheme or {}
+    local kGlass = BiSTheme.Glass
+    -- without the family's kit the old window opens
+    local kOpen, opened = NS.UI and NS.UI.Open, 0
+    if NS.UI then NS.UI.Open = function() opened = opened + 1 end end
+    if BiSTheme then BiSTheme.Glass = nil end
+    ok(TB.Toggle() == nil and opened == 1 and not TB.f, "no glass in the game: the old options open instead", opened)
+    if NS.UI then NS.UI.Open = kOpen end
+    for _, n in ipairs({ "Letters", "DeckLook", "Glass" }) do
+        BiSTheme.GLASS_MINOR = n == "Glass" and nil or BiSTheme.GLASS_MINOR
+        local lok, why = pcall(assert(loadfile("Libs/BiSKit/" .. n .. ".lua")), "BiSHealing", {})
+        ok(lok, "the kit's " .. n .. " loads", tostring(why))
+    end
+    -- never in a fight
+    STATE.inCombat = true
+    ok(TB.Toggle() == false and not TB.f, "it does not open in a fight")
+    STATE.inCombat = false
+    NS.DO.tablet()
+    ok(TB.f and TB.f:IsShown() and TB.page == "frames", "/bish tablet opens it on your frames")
+    ok(math.abs(TB.W / TB.H - 1.43) < 0.01, "the family's shape")
+    local secure = 0
+    local function walk(f) if f.__secure then secure = secure + 1 end end
+    for _, p in ipairs(TB.PAGES) do
+        ok(TB.Show(p.key), "the page opens: " .. p.key)
+        for k, f in pairs(TB.f.pages) do ok(f:IsShown() == (k == p.key), "one page at a time: " .. p.key .. " / " .. k) end
+        for _, b in ipairs(TB.f.pages[p.key].list and TB.f.pages[p.key].list.rows or {}) do walk(b) end
+    end
+    ok(secure == 0, "nothing secure in it", secure)
+    ok(TB.Show("nowhere") == false, "a page there is not: nothing")
+
+    -- your frames
+    TB.Show("frames")
+    ok(TB.Look() == "class", "class colours at first", TB.Look())
+    ok(TB.SetLook("health") == "health" and YO.Get("colour") == "health", "by health")
+    ok(TB.SetLook("calm") == "calm" and YO.Get("colour") == "own", "a calm colour of its own")
+    ok(TB.SetLook("strong") == "strong", "a strong one")
+    YO.Set("colour", "own", { 0.5, 0.1, 0.5 })
+    ok(TB.Look() == "own", "a colour of yours is none of the four")
+    ok(TB.SetLook("class") == "class" and YO.Get("colour") == nil, "and back")
+    local p = TB.f.pages.frames
+    p.num.keys[2]:GetScript("OnClick")(p.num.keys[2])
+    ok(YO.Get("num") == "lost", "What is missing", YO.Get("num"))
+    p.num.keys[1]:GetScript("OnClick")(p.num.keys[1])
+    ok(YO.Get("num") == nil, "None")
+    p.gold.keys[3]:GetScript("OnClick")(p.gold.keys[3])
+    ok(YO.Get("ring") == "target", "your target's name in gold")
+    p.gold.keys[1]:GetScript("OnClick")(p.gold.keys[1])
+    p.hover.keys[2]:GetScript("OnClick")(p.hover.keys[2])
+    ok(YO.Get("hover") == true, "the box under your mouse lights up")
+    p.hover.keys[1]:GetScript("OnClick")(p.hover.keys[1])
+    ok(YO.Get("hover") == nil, "or stays")
+    -- letters: the ruler cuts by them
+    local M0 = RU.Sizes(false)
+    local n0 = M0.name
+    p.letters.more:GetScript("OnClick")(p.letters.more)
+    ok(YO.Letters() == 110, "a step bigger", YO.Letters())
+    for _ = 1, 9 do p.letters.more:GetScript("OnClick")(p.letters.more) end
+    ok(YO.Letters() == YO.LETTERS.most and RU.Sizes(false).name > n0, "the most, and the ruler has it", YO.Letters(), n0, RU.Sizes(false).name)
+    for _ = 1, 9 do p.letters.less:GetScript("OnClick")(p.letters.less) end
+    ok(YO.Letters() == YO.LETTERS.least and RU.Sizes(true).name >= RU.LEAST, "the least, never under what can be read", YO.Letters(), RU.Sizes(true).name)
+    YO.SetLetters("rubbish")
+    ok(YO.Letters() == 100 and RU.Sizes(false).name == n0, "a word that is no number: the deck's own")
+    p.high.more:GetScript("OnClick")(p.high.more)
+    ok(RD.BoxHeight() == 110, "higher boxes", RD.BoxHeight())
+    -- in a fight the layout waits
+    STATE.inCombat = true
+    RD.pending = nil
+    ok(YO.Relay() == "after" and RD.pending == true, "in a fight the letters wait for its end")
+    STATE.inCombat = false
+    RD.pending = nil
+    -- the other colours
+    local own = { RU.LOST[1], RU.LOST[2], RU.LOST[3] }
+    local c, mine = YO.Tint("lost")
+    ok(not mine and c[1] == own[1], "lost health: the deck's own")
+    YO.SetTint("lost", { 0.5, 0.25, 0 })
+    ok(RU.LOST[1] == 0.5 and RU.LOST[2] == 0.25 and select(2, YO.Tint("lost")) == true, "yours is in the ruler's table")
+    YO.SetTint("mana", { 2, -1, 0.5 })
+    ok(RU.POWER[0][1] == 1 and RU.POWER[0][2] == 0 and RU.POWER[0][3] == 0.5, "a colour out of the range is brought in")
+    YO.SetTint("mana", { "x" })
+    ok(RU.POWER[0][3] == YO.OWN.mana[3], "half a colour is none")
+    ok(YO.SetTint("health", { 1, 1, 1 }) == nil, "red, amber and what is not in the list cannot be changed")
+    TB.Normal()
+    ok(RU.LOST[1] == own[1] and RD.BoxHeight() == 100 and d.radar.yours == nil, "Back to normal is all of it")
+    -- the game's wheel
+    local kF, kT, set, rgb = _G.ColorPickerFrame, _G.C_Timer, nil, { 0, 0, 0 }
+    _G.C_Timer = nil
+    ok(TB.Wheel("mana") == false, "no wheel in the game: said, no error")
+    _G.ColorPickerFrame = { SetupColorPickerAndShow = function(_, o) set = o rgb = { o.r, o.g, o.b } o.swatchFunc() end, GetColorRGB = function() return rgb[1], rgb[2], rgb[3] end }
+    ok(TB.Wheel("own") and YO.Get("colour") == nil, "opening the wheel changes nothing")
+    rgb = { 0.2, 0.8, 0.4 } set.swatchFunc()
+    ok(YO.Get("colour") == "own" and math.abs(YO.Own()[2] - 0.8) < 0.001, "turning it does")
+    set.cancelFunc()
+    ok(YO.Get("colour") == nil, "Cancel puts class colours back", tostring(YO.Get("colour")))
+    TB.Wheel("mana") rgb = { 0, 1, 1 } set.swatchFunc()
+    ok(RU.POWER[0][2] == 1, "mana follows the wheel")
+    set.cancelFunc()
+    ok(RU.POWER[0][2] == YO.OWN.mana[2] and not select(2, YO.Tint("mana")), "and goes back to the deck's own, not to a copy of it")
+    _G.ColorPickerFrame, _G.C_Timer = kF, kT
+
+    -- the pretend party wears what is set
+    TB.SetLook("strong")
+    local b1 = TB.f.party.boxes[1]
+    ok(math.abs(b1.hp.__color[2] - 1) < 0.01, "the pretend party wears it")
+    ok(b1.name.__text == "Gorrim", "made-up people", b1.name.__text)
+    RD.SetSw("names", false) TB.Party()
+    ok(b1.name.__text == "", "names off: off there too")
+    RD.SetSw("names", true)
+    YO.Set("num", "pct") TB.Party()
+    ok(b1.num.__text == "62%", "the number too", b1.num.__text)
+    TB.Normal()
+
+    -- your clicks
+    local kSeed = d.bindsSeeded
+    d.binds, d.bindsSeeded = { ["alt-middle"] = "Purge" }, nil                -- (an empty mouse is filled with the class's own again)
+    TB.Show("clicks")
+    ok(#TB.Lines("clicks") == 1 and TB.got == nil, "one click set, none picked")
+    ok(TB.Bind("Healing Wave") == false, "first the click, then what it does")
+    local q, kShift, kCtrl, kAlt = TB.f.pages.clicks, _G.IsShiftKeyDown, _G.IsControlKeyDown, _G.IsAltKeyDown
+    local down = {}
+    _G.IsShiftKeyDown, _G.IsControlKeyDown, _G.IsAltKeyDown = function() return down.s end, function() return down.c end, function() return down.a end
+    down.s = true
+    q.box:GetScript("OnMouseDown")(q.box, "LeftButton")
+    ok(TB.got and TB.got[1] == "shift-" and TB.got[2] == "left", "Shift and the left button, pressed on the box")
+    ok(TB.Bind("Healing Wave") and FM.Get("shift-", "left") == "Healing Wave", "it casts that now", tostring(FM.Get("shift-", "left")))
+    local L = TB.Lines("clicks")
+    ok(#L == 2 and L[1].name == "Shift + left click" and L[1].says:find("Healing Wave", 1, true), "and says so", L[1] and L[1].name)
+    down.s, down.c = nil, true
+    q.box:GetScript("OnMouseWheel")(q.box, 1)
+    ok(TB.got[1] == "ctrl-" and TB.got[2] == "wheelup", "the wheel counts")
+    down.c, down.a = nil, true
+    q.box:GetScript("OnMouseDown")(q.box, "Button5")
+    ok(TB.got[1] == "alt-" and TB.got[2] == "button5", "and a thumb button")
+    down.a = nil
+    ok(TB.Press("nonsense") == nil and TB.got[2] == "button5", "a button it does not know: nothing")
+    -- the same click on an enemy is another one
+    TB.side, TB.got = "harm:", nil
+    TB.Press("left", "")
+    TB.Bind("Earth Shock")
+    ok(FM.Get("harm:", "left") == "Earth Shock" and FM.Get("", "left") == nil and FM.Get("shift-", "left") == "Healing Wave", "an enemy's click is its own")
+    ok(#TB.Lines("clicks") == 1, "each side lists its own")
+    TB.side = ""
+    -- a drag onto a line
+    CURSOR.kind = nil
+    ok(TB.Drop("shift-", "left") == false, "an empty hand drops nothing")
+    local kCur = FM.CursorSpell
+    FM.CursorSpell = function() return "Chain Heal" end
+    ok(TB.Drop("shift-", "left") and FM.Get("shift-", "left") == "Chain Heal", "a spell dropped on a line")
+    FM.CursorSpell = kCur
+    TB.Act(TB.Lines("clicks")[1])
+    ok(TB.got[1] == "shift-" and TB.got[2] == "left", "a press on a line picks that click")
+    STATE.inCombat = true
+    ok(TB.Bind(nil) == false and FM.Get("shift-", "left") == "Chain Heal", "nothing is written in a fight")
+    STATE.inCombat = false
+    ok(TB.Bind(nil) and FM.Get("shift-", "left") == nil and #TB.Lines("clicks") == 1, "Take it off")
+    _G.IsShiftKeyDown, _G.IsControlKeyDown, _G.IsAltKeyDown = kShift, kCtrl, kAlt
+
+    -- every switch stands on one page, once
+    local seen, twice, lost = {}, 0, {}
+    for _, page in ipairs({ "deck", "bars", "cues" }) do
+        for _, l in ipairs(TB.Lines(page)) do
+            if l.kind == "switch" then if seen[l.key] then twice = twice + 1 end seen[l.key] = true end
+        end
+    end
+    for _, s in ipairs(RD.SW) do if RD.SwInList(s) and not seen[s.key] then lost[#lost + 1] = s.key end end
+    ok(twice == 0, "no switch twice", twice)
+    ok(#lost == 0, "and none lost", table.concat(lost, " "))
+    for k in pairs(TB.ON_BARS) do
+        local real
+        for _, s in ipairs(RD.SW) do if s.key == k then real = true end end
+        ok(real, "a switch there is: " .. k)
+    end
+    for _, s in ipairs(RD.SW) do ok(TB.GROUPS[s.group], "a plain word for the group " .. tostring(s.group)) end
+    TB.Show("deck")
+    local was = RD.Sw("edges")
+    for _, l in ipairs(TB.Lines("deck")) do if l.key == "edges" then TB.Act(l) end end
+    ok(RD.Sw("edges") == not was, "a press turns it")
+    STATE.inCombat = true
+    for _, l in ipairs(TB.Lines("deck")) do if l.key == "edges" then ok(TB.Act(l) == false, "not in a fight") end end
+    STATE.inCombat = false
+    RD.SetSw("edges", was)
+    local sort = RD.DeckSort()
+    TB.Act(TB.Lines("deck")[2])
+    ok(RD.DeckSort() ~= sort, "the order goes on to the next")
+    RD.SetDeckSort(sort)
+    -- the wheel stops at both ends
+    local list = TB.f.pages.deck.list
+    list:GetScript("OnMouseWheel")(list, 1)
+    ok(list.at == 0, "no further up than the top", list.at)
+    for _ = 1, 60 do list:GetScript("OnMouseWheel")(list, -1) end
+    ok(list.at == math.max(0, #list.lines - list.n), "no further down than the last line", list.at, #list.lines)
+    ok(list.rows[math.min(list.n, #list.lines)]:IsShown(), "the last line stands there")
+
+    -- the probe deck's list opens every page and sets nothing
+    do
+        local kB, kY = {}, d.radar.yours
+        for k, v in pairs(d.binds) do kB[k] = v end
+        local kAnchor = FG.anchor
+        FG.anchor = FG.anchor or CreateFrame("Frame")                          -- (alone, this section has no grid)
+        local shots = _G.BiSHealingAPI.StudioShots("tablet")
+        FG.anchor = kAnchor
+        ok(type(shots) == "table" and #shots == #TB.SHOTS, "a picture of every page", tostring(shots))
+        local ids = {}
+        for _, z in ipairs(shots or {}) do
+            ok(z.Stage() == TB.f and TB.f:IsShown() and TB.page == z.title and not ids[z.id], "it opens: " .. z.id)
+            ids[z.id] = true
+            local a, b = z.Say()
+            ok(type(a) == "string" and type(b) == "string", "and says what it found: " .. z.id, tostring(a), tostring(b))
+            z.Clear()
+            ok(not TB.f:IsShown() and TB.got == nil, "and goes again: " .. z.id)
+        end
+        for _, p in ipairs(TB.PAGES) do local on for _, s in ipairs(TB.SHOTS) do on = on or s[1] == p.key end ok(on, "none is left out: " .. p.key) end
+        for k, v in pairs(d.binds) do ok(kB[k] == v, "no click was changed: " .. k) end
+        ok(d.radar.yours == kY, "no colour either")
+        STATE.inCombat = true
+        ok(TB.Shots()[1].Stage() == nil, "not in a fight")
+        STATE.inCombat = false
+        TB.Show("deck")
+    end
+    -- a fight takes it away
+    fire(TB.events, "PLAYER_REGEN_DISABLED")
+    ok(not TB.f:IsShown(), "a fight closes it")
+    TB.Toggle()
+    ok(TB.f:IsShown() and TB.Toggle() == false and not TB.f:IsShown(), "the command opens and closes")
+    if BiSTheme then BiSTheme.Glass = kGlass end
+    d.look, RU.old, d.radar.sw, d.radar.yours, d.binds, RD.FORCE_DISC, d.radar.boxH = kLook, kOld, kSwt, kYours, kBinds, kDisc, kH
+    d.bindsSeeded = kSeed
+    YO.Dye()
+    FM.Apply()
+end)()
+
 print(fail == 0 and ("== BiS Healing ok (" .. checks .. " checks)")
       or ("!! BiS Healing: " .. fail .. " of " .. checks .. " failed"))
 os.exit(fail == 0 and 0 or 1)

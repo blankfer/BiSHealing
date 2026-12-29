@@ -577,6 +577,13 @@ function CFG.DressRow()
       set = function(_, on) if NS.DO.dress then NS.DO.dress(on) end end }
 end
 
+--- The one window for everything (Tablet.lua, 28 Dec 2026).
+function CFG.TabletRow()
+    return { key = "tablet", kind = "button", label = "the new window", button = "OPEN",
+      help = "Your frames, your clicks and every switch in one window: colours, letters, what a click does. The windows you know stay.",
+      action = function() if NS.DO.tablet then NS.DO.tablet() end end }
+end
+
 --- The deck sets itself up again (First.lua).
 function CFG.SetupRow()
     return { key = "setup", kind = "button", label = "set up my deck again", button = "SET UP",
@@ -607,6 +614,7 @@ function CFG.Entries()
     o.dress = CFG.DressRow()
     o.vip = CFG.VipRow()
     o.setup = CFG.SetupRow()
+    o.tablet = CFG.TabletRow()
     local function pick(...)
         local out = {}
         for _, k in ipairs({ ... }) do if o[k] then out[#out + 1] = o[k] end end
@@ -648,7 +656,7 @@ function CFG.Entries()
           usage = "/bish look deck|classic  -  /bish number  -  /bish colour  -  /bish ring me|target  -  /bish hover  -  /bish dim 40  -  /bish markers 12" },
         { key = "layout", title = "layout",
           desc = "How the groups sit: a column each, a row each, or tanks on top. PvP mode adds, beside everyone, whoever they are targeting, to click - in whichever of those shapes you picked.",
-          options = pick("setup", "layout", "vip", "pvp", "kickfx"), db = db,
+          options = pick("tablet", "setup", "layout", "vip", "pvp", "kickfx"), db = db,
           usage = "/bish layout columns|across|pyramid  -  /bish pvpmode off|bg|on  -  /bish vip  -  /bish setup" },
         { key = "cells", title = "target & pets",
           desc = "Extra cells beside the grid - your target, its target, the other healers' mana - and where pets go.",

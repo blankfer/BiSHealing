@@ -55,10 +55,62 @@ function YO.Set(key, v, own)
     YO.Again()
     return YO.Get(key)
 end
+-- THE LETTERS AND THE OTHER COLOURS (28 Dec 2026, "Every colour" in the tablet). The deck's own stay in YO.OWN; yours are written into
+-- the ruler's tables (RU.LOST, RU.POWER), so everything that paints with them follows without knowing.
+YO.LETTERS = { least = 90, most = 140, step = 10 }                 -- % of the deck's own letters: out of a fight only (boxes are cut by it)
+YO.TINTS = { lost = function() return RU.LOST end, mana = function() return RU.POWER[0] end, rage = function() return RU.POWER[1] end,
+             energy = function() return RU.POWER[3] end }
+YO.OWN = {}
+for k, at in pairs(YO.TINTS) do local c = at() YO.OWN[k] = { c[1], c[2], c[3] } end
+function YO.Letters()
+    local v, L = tonumber(kept().letters), YO.LETTERS
+    return v and math.max(L.least, math.min(L.most, math.floor(v + 0.5))) or 100
+end
+function YO.SetLetters(v)
+    v = tonumber(v)
+    kept(true).letters = v ~= 100 and v or nil                      -- (held inside the range where it is read)
+    YO.Relay()
+    return YO.Letters()
+end
+--- Laid out again: now, or when the fight is over.
+function YO.Relay()
+    if InCombatLockdown and InCombatLockdown() then RD.pending = true return "after" end
+    if RD.Active() then RD.Arm() end
+    return "now"
+end
+local function triple(c)
+    if type(c) ~= "table" then return nil end
+    local r, g, b = part(c[1]), part(c[2]), part(c[3])
+    return r and g and b and { r, g, b } or nil
+end
+--- The colour now, and whether it is yours.
+function YO.Tint(key)
+    local own = YO.OWN[key]
+    if not own then return nil end
+    local c = triple(kept()[key])
+    return c or own, c ~= nil
+end
+--- nil = the deck's own again. `quiet` = saved and worn, painted by the caller later (a colour wheel being turned).
+function YO.SetTint(key, c, quiet)
+    if not YO.OWN[key] then return nil end
+    kept(true)[key] = triple(c)
+    YO.Dye()
+    if not quiet then YO.Again() end
+    return YO.Tint(key)
+end
+--- Yours into the ruler's own tables (RU.Sizes asks at every layout: the save is there by then).
+function YO.Dye()
+    for key, at in pairs(YO.TINTS) do
+        local to, c = at(), YO.Tint(key)
+        to[1], to[2], to[3] = c[1], c[2], c[3]
+    end
+end
 --- Everything back to the deck's own way.
 function YO.Reset()
     local d = NS.DB and NS.DB()
-    if type(d) == "table" and type(d.radar) == "table" then d.radar.yours = nil end
+    if type(d) == "table" and type(d.radar) == "table" then d.radar.yours, d.radar.boxH = nil, nil end
+    YO.Dye()
+    YO.Relay()
     YO.Again()
 end
 --- What a classic player has set, on the deck (for the day they move over: nothing they chose is lost). Never over a choice made here.

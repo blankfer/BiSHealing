@@ -87,13 +87,15 @@ end
 function RU.Sizes(raid)
     local RD, k = NS.RD, RU.Per()
     local row, tall = RD.SwIcons(), RD.BoxHeight()
-    local key = ("%s %.4f %s %d"):format(raid and "raid" or "party", k, row and "row" or "bare", tall)
+    local words = NS.YO and NS.YO.Letters() or 100                       -- (your letters, Yours.lua)
+    local key = ("%s %.4f %s %d %d"):format(raid and "raid" or "party", k, row and "row" or "bare", tall, words)
     if RU.key == key then return RU.sizes end
+    if NS.YO then NS.YO.Dye() end
     local N = raid and RU.NOM.raid or RU.NOM.party
     local function px(v, least) return math.max(least or 1, math.floor(v * k + 0.5)) end
     local M = { k = k, u = 1 / k, raid = raid and true or false, cell = px(N.w), dw = px(N.dw), gap = px(RU.GAP, 5),
                 edge = px(RU.EDGE, 2), brk = row and px(RU.BREAK, 4) or 0, foot = row and px(N.row, 13) or 0,
-                name = px(N.name, RU.LEAST), pad = px(RU.PAD), icon = px(16) }
+                name = px(N.name * words / 100, RU.LEAST), pad = px(RU.PAD), icon = px(16) }
     M.tag = M.name + 3
     local function high(h)
         return math.max(M.tag, math.floor((h - N.row - RU.BREAK) * k * tall / 100 + 0.5)) + M.brk + M.foot

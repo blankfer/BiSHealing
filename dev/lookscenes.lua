@@ -54,7 +54,8 @@ local STR = { BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5, FULLSCR
 local LAY = { BACKGROUND = 1, BORDER = 2, ARTWORK = 3, OVERLAY = 4, HIGHLIGHT = 9 }
 local function css(c, a) c = c or { 1, 1, 1, 1 } return ("rgba(%d,%d,%d,%.3f)"):format((num(c[1], 1)) * 255, (num(c[2], 1)) * 255, (num(c[3], 1)) * 255, num(c[4], 1) * a) end
 local function seen(o) local p = o while p do if p.__shown == false then return false end p = p.__parent end return true end
-local function under(o) local p = o while p do if p == RD.frame or (NSX.AS and p == NSX.AS.win) or (NSX.RI and p == NSX.RI.host) or (p.__pic) then return true end p = p.__parent end return false end
+local ONLY                                   -- (one window drawn alone)
+local function under(o) local p = o while p do if ONLY then if p == ONLY then return true end elseif p == RD.frame or (NSX.AS and p == NSX.AS.win) or (NSX.RI and p == NSX.RI.host) or (p.__pic) then return true end p = p.__parent end return false end
 local function alphaOf(o) local a, p = 1, o while p do a = a * num(p.__alpha, 1) if p.__ignoreParentAlpha then break end p = p.__parent end return a end
 local function strata(o) local p = o while p do if p.__strata then return STR[p.__strata] or 3 end p = p.__parent end return 3 end
 local function clipOf(o) local p, c = o, nil while p do if p.__clips then local l, t, r, b = rect(p) if l then c = c and { math.max(c[1], l), math.max(c[2], t), math.min(c[3], r), math.min(c[4], b) } or { l, t, r, b } end end p = p.__parent end return c end
@@ -104,7 +105,7 @@ function SHOOT(name, zoom, note)
                         if L and ga > 0.01 and R > L and B > T then
                             local tex, h = tostring(g.__texture or ""), nil
                             if g.__color then h = "<i style='background:" .. css(g.__color, ga) .. "'></i>"
-                            elseif tex:lower():find("white") then h = "<i style='background:" .. css(g.__vertex, ga) .. "'></i>"
+                            elseif tex:lower():find("white") or tex:find("TempPortraitAlphaMask") then h = "<i style='background:" .. css(g.__vertex, ga) .. "'></i>"
                             else h = ("<i title='%s' style='opacity:%.2f;background:%s;filter:%s;box-shadow:inset 0 0 0 1px #0008'></i>"):format(tex:gsub("'", ""), ga, ICON[tex] or "linear-gradient(135deg,#7b93c8,#5b4a86 55%,#c08a4a)", (g.__desat and "grayscale(1) " or "") .. ("brightness(%.2f)"):format(g.__vertex and num(g.__vertex[1], 1) or 1)) end
                             put(g, fr, g.__layer, num(g.__sublevel, 0), h, L, T, R, B)
                         end
@@ -489,6 +490,26 @@ SC[#SC + 1] = { "top40", function() charges("last", nil, 40) end, 2 }
 SC[#SC + 1] = { "groundthin", function() charges("up") NSX.TP.SetGround("thin") end, 2 }
 SC[#SC + 1] = { "groundboxes", function() charges("up") NSX.TP.SetGround("boxes") end, 2 }
 SC[#SC + 1] = { "toptall", function() charges("up", true) end, 2 }
+-- the tablet (28 Dec): a page of it, what was pressed, what is set
+local function tablet(page, first)
+    shaman()
+    for _, n in ipairs({ "Letters", "DeckLook", "Glass" }) do assert(loadfile("Libs/BiSKit/" .. n .. ".lua"))("BiSHealing", {}) end
+    NSX.DB().radar.yours = nil
+    if first then first(NSX.TB) end
+    NSX.TB.page = nil
+    NSX.TB.Show(page)
+    ONLY = NSX.TB.f
+end
+SC[#SC + 1] = { "tabframes", function() tablet("frames", function(TB) TB.every = true end) end, 2 }
+local function binds()
+    local FM = NSX.FM
+    for _, b in ipairs({ { "", "left", "Healing Wave" }, { "", "right", "Chain Heal" }, { "shift-", "left", "Lesser Healing Wave" }, { "ctrl-", "wheelup", "Cure Poison" } }) do FM.Set(b[1], b[2], b[3]) end
+end
+SC[#SC + 1] = { "tabclicks0", function() tablet("clicks", binds) end, 2 }
+SC[#SC + 1] = { "tabclicks", function() tablet("clicks", binds) NSX.TB.Press("left", "shift-") end, 2 }
+SC[#SC + 1] = { "tabdeck", function() tablet("deck") end, 2 }
+SC[#SC + 1] = { "tabbars", function() tablet("bars") end, 2 }
+SC[#SC + 1] = { "tabcues", function() tablet("cues") end, 2 }
 local want = {}
 for i = 2, select("#", ...) do want[select(i, ...)] = true end
 for _, s in ipairs(SC) do

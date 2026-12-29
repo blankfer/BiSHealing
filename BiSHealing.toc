@@ -12,11 +12,15 @@
 ## X-Curse-Project-ID: 1703250
 ## X-CurseForge-GameVersionType: Burning Crusade
 
-# BiSKit 5: look minimap talk rez - written by BiSTheme/dev/kit.py put, never by hand
+# BiSKit 7: look minimap glass letters talk rez - written by BiSTheme/dev/kit.py put, never by hand
 Libs\BiSKit\Console.lua
 Libs\BiSKit\Options.lua
 Libs\BiSKit\Minimap.lua
 Libs\BiSKit\Settings.lua
+Libs\BiSKit\Letters.lua
+Libs\BiSKit\LettersFiles.lua
+Libs\BiSKit\DeckLook.lua
+Libs\BiSKit\Glass.lua
 Libs\BiSKit\LibBiSComm-1.0.lua
 Libs\BiSKit\RezComm-1.0.lua
 # BiSKit end
@@ -115,6 +119,8 @@ Ask.lua
 Studio.lua
 # the first time: names and health, and then one question at a time on a pretend party
 First.lua
+# one window for everything in Healing: your frames, your clicks, every switch (28 Dec)
+Tablet.lua
 # last before the UI-only files: BiSHealingAPI, for other addons (playbook 5a)
 API.lua
 

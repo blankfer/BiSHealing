@@ -807,6 +807,9 @@ function NS.DO.setup()
     if NS.FI.Again() then Print("above your deck. Your data stays, and nothing changes until you are done.") else Print("not now: after the fight, with the deck on the screen") end
 end
 
+--- /bish tablet: one window for everything (Tablet.lua).
+function NS.DO.tablet(page) if NS.TB then return NS.TB.Toggle(page) end end
+
 --- /bish ask: the deck's yes / no questions once more (Ask.lua).
 function NS.DO.ask()
     if not NS.AS then return end
@@ -2244,6 +2247,7 @@ function NS.DO.help()
     Print("  |cffb980ffauras|r  mark every debuff, to prove the markers draw")
     Print("  |cffb980ffminimap|r  hide or show the button")
     Print("  |cffb980ffmissing|r |cffb980ffpercent|r |cffb980ffnumber off|r  the number on the cells")
+    Print("  |cffb980fftablet|r  one window for everything: your frames, your clicks, every switch")
     Print("  |cffb980ffsetup|r  set up my deck again: one question at a time (your data stays)")
     Print("  |cffb980ffcolour|r  bars by class, or by health")
     Print("  |cffb980ffhots|r  your heals over time on the cells, on or off")
@@ -2302,7 +2306,7 @@ SLASH_BISHEALING3 = "/bishf"
 -- reads it, so the parser has one spelling of each command and nothing in it changed.
 -- (`buff` is NOT short for `buffs`: they are two commands - the reminder on you, and the buff buttons.)
 NS.SHORT = {
-    rollin = "roll",
+    rollin = "roll", tablet = "tab",
     options = "opt", setup = "set", mouse = "bind", center = "ctr", rescan = "rsc", auras = "aura", minimap = "mini",
     scale = "scl", missing = "miss", percent = "%", number = "num", colour = "clr", target = "tgt",
     targetoftarget = "tot", heals = "heal", efficiency = "hpm", range = "rng", overheal = "over",
@@ -2552,6 +2556,8 @@ SlashCmdList.BISHEALING = function(input)
         NS.DO.deck(msg:match("^deck%s+(%a+)$"))
     elseif msg == "give" or msg:match("^give%s+%a+$") then
         NS.DO.give(msg:match("^give%s+(%a+)$"))
+    elseif msg == "tablet" then
+        NS.DO.tablet()
     elseif msg == "setup" then
         NS.DO.setup()
     elseif msg == "ask" then
