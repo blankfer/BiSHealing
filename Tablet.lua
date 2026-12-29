@@ -736,7 +736,8 @@ function TB.Toggle(key)
 end
 --- THE ONE DOOR (29 Dec 2026): the minimap button, the button on the deck, a right-click on a trinket and every word come through here. Without a page: where you
 --- were last. nil = the family's kit is not in the game: the caller opens its old window.
-function TB.Door(key)
+function TB.Door(key, stay)
+    if stay and glass() and TB.f and TB.f:IsShown() and (not key or TB.page == key) then return true end    -- (another addon asks: open, never away)
     if not glass() then return nil end
     return TB.Toggle(key) and true or false
 end

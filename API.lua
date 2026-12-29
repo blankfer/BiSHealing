@@ -337,9 +337,17 @@ function API.Tank()
     return t
 end
 
+-- Since 29 Dec 2026 both are pages of the one window (Tablet.lua). nil = no kit in the game: the older window.
+local function tablet(page)
+    if not NS.TB then return nil end
+    return try(NS.TB.Door, page, true)
+end
+
 function API.OpenBinds()
     local d, why = ready()
     if not d then return nil, why end
+    local done = tablet("clicks")
+    if done ~= nil then return done or nil, not done and "failed" or nil end
     local FM = NS.FM or {}
     local w = try(FM.Window)
     if not (w and w.IsShown) then return nil, "failed" end
@@ -353,6 +361,8 @@ end
 function API.OpenOptions()
     local d, why = ready()
     if not d then return nil, why end
+    local done = tablet()
+    if done ~= nil then return done or nil, not done and "failed" or nil end
     local CFG = NS.CFG or {}
     local f = try(CFG.Build)
     if not (f and f.IsShown) then return nil, "failed" end

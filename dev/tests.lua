@@ -26126,6 +26126,18 @@ end)()
             x[2]()
             ok(not TB.f:IsShown() and old == 0, x[1] .. " again: it closes")
         end
+        -- another addon asks (the API): opened, never closed by it
+        TB.Close() TB.page = "bars"
+        local A = _G.BiSHealingAPI
+        ok(A.OpenOptions() == true and TB.f:IsShown() and TB.page == "bars" and old == 0, "the API's options: the one window", TB.page, old)
+        ok(A.OpenOptions() == true and TB.f:IsShown(), "asked again it stays")
+        ok(A.OpenBinds() == true and TB.page == "clicks" and old == 0, "the API's binds: its page", TB.page)
+        ok(A.OpenBinds() == true and TB.f:IsShown(), "asked again it stays")
+        TB.Close()
+        STATE.inCombat = true
+        local got, why = A.OpenBinds()
+        ok(got == nil and why == "failed" and not TB.f:IsShown(), "in a fight: failed", tostring(got), why)
+        STATE.inCombat = false
         TB.Show("deck") NS.DO.mouse()
         ok(TB.f:IsShown() and TB.page == "clicks", "open on another page: it turns to that one")
         TB.Close()
