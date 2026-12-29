@@ -19783,7 +19783,7 @@ do
             STATE.worn = { [13] = 503, [14] = 502 }
             RD.Arm()
             ok(p.more == b.more, "and the other one grows with it", p.more)
-            ok(RU.barSig ~= sig and b.more <= M.name * 6 and b.word.__w < b.more * M.u, "another trinket: the row is measured again, a very long word is cut", b.more)
+            ok(RU.barSig ~= sig and RU.TrinketRoom(b, M, 9999) <= M.name * 6 and b.word.__w < b.more * M.u, "another trinket: the row is measured again, a very long word is cut", b.more)
             RU.BarsOff()
             ok(b.more == nil and b.word:GetAlpha() == 1 and not b.wordGround:IsShown(), "the bars away: the old chip is itself again")
             STATE.worn, C_Item.GetItemSpell, C_Item.GetItemNameByID, _G.GetInventoryItemCooldown = kWorn, kUse, kName, kCd
@@ -25511,6 +25511,8 @@ end)()
             -- THE TRINKETS TOGETHER IN THE MIDDLE, whatever stands left and right
             local set = { { job = { key = "mana" }, items = { { b = {} }, { b = {} }, { b = { trinket = true }, more = 40 } } },
                 { job = { key = "save" }, items = { { b = {} }, { b = { trinket = true }, more = 40 }, { b = {} } } } }
+            local kFill = RD.Sw("trinkfill")
+            RD.SetSw("trinkfill", false)
             local rows = RU.BarRows(set)
             ok(#rows == 1 and #rows[1] == 3 and rows[1][2].mid and #rows[1][2] == 2, "mana, the two trinkets, the rest")
             for width = 260, 700, 11 do
@@ -25525,6 +25527,62 @@ end)()
                 if #at > 0 and last == at[#at] and (math.abs(left - right) > 1 or last.x + s ~= width) then ok(false, "not in the middle", width .. " " .. left .. " " .. right) break end
             end
             ok(true, "together and in the middle at every width")
+            -- THEY GROW INTO THE EMPTY ROOM (29 Dec): no gap on a line but the ones between buttons, both the same, the last at the edge
+            RD.SetSw("trinkfill", true)
+            local function own(p) return p.more or p.it.more or 0 end
+            local shapes = { { 2, 2 }, { 3, 0 }, { 0, 2 }, { 0, 0 }, { 1, 5 } }
+            for _, sh in ipairs(shapes) do
+                local mana, save = {}, {}
+                for _ = 1, sh[1] do mana[#mana + 1] = { b = {} } end
+                for _ = 1, sh[2] do save[#save + 1] = { b = {} } end
+                mana[#mana + 1] = { b = { trinket = true }, more = 40 }
+                save[#save + 1] = { b = { trinket = true }, more = 40 }
+                local grown = RU.BarRows({ { job = { key = "mana" }, items = mana }, { job = { key = "save" }, items = save } })
+                for width = 260, 900, 7 do
+                    local at, _, s = RU.BarBlock(M, width, grown, false)
+                    local byLine, t = {}, {}
+                    for _, p in ipairs(at) do
+                        byLine[p.line] = byLine[p.line] or {}
+                        table.insert(byLine[p.line], p)
+                        if p.it.b.trinket then t[#t + 1] = p end
+                    end
+                    local why
+                    if #t ~= 2 then why = "two of them" elseif t[1].line == t[2].line then
+                        local line = byLine[t[1].line]
+                        if math.abs(own(t[1]) - own(t[2])) > 1 or own(t[2]) < 40 then why = "not the same width" end
+                        if line[1].x ~= 0 or line[#line].x + s + own(line[#line]) ~= width then why = "not from edge to edge" end
+                        for i = 2, #line do
+                            local gap = line[i].x - line[i - 1].x - s - own(line[i - 1])
+                            if gap < 1 or gap > 14 then why = "a gap of " .. gap end
+                        end
+                    end
+                    if why then ok(false, "the trinkets fill the row", why, width .. " " .. sh[1] .. "+" .. sh[2]) break end
+                end
+            end
+            ok(true, "no empty room beside them at any width")
+            -- on the deck: the click, the plate and the red edge go as far as the button; the thin box only when it does not fill
+            do
+                local kW, kU, kSl = STATE.worn, C_Item.GetItemSpell, RD.Sw("tools")
+                STATE.worn = { [13] = 501, [14] = 503 }
+                C_Item.GetItemSpell = function(id) if id == 501 or id == 503 then return "Use it", 24658 end return kU(id) end
+                RD.SetSw("tools", true)
+                RD.Arm()
+                local b = RD.trink1
+                local wide = b.more
+                ok(b:IsShown() and wide and wide > RU.TrinketRoom(b, RU.sizes, 9999), "wider than its name", tostring(wide))
+                ok(math.abs(b.__hit[2] + wide * RU.sizes.u) < 0.01, "and clickable all the way", tostring(b.__hit and b.__hit[2]))
+                ok(not (b.wordRim and b.wordRim[1]:IsShown()), "no box round it")
+                RD.Arm() RD.Arm()
+                ok(b.more == wide, "laid out again: no wider", b.more, wide)
+                RD.SetSw("trinkfill", false) RD.Arm()
+                ok(b.more < wide and b.wordRim and b.wordRim[1]:IsShown() and b.wordRim[4]:IsShown(), "the other choice: as long as its name, in a thin box", tostring(b.more))
+                RD.SetSw("trinkfill", true) RD.Arm()
+                ok(b.more == wide and not b.wordRim[1]:IsShown(), "and back", tostring(b.more))
+                STATE.worn, C_Item.GetItemSpell = kW, kU
+                RD.SetSw("tools", kSl)
+                RD.Arm()
+            end
+            RD.SetSw("trinkfill", kFill)
         end
         do      -- the shield of a cast you cannot interrupt is as big as the interrupt's picture, not as its button (a grey smear in a raid, 28 Dec)
             local KG = NS.KG

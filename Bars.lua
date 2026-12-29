@@ -58,6 +58,8 @@ table.insert(RD.SW, (at or #RD.SW) + 1, { key = "barwords", group = "LAYOUT", na
     tip = "Off: the mini action bars are one tight block, as wide as the boxes. On: MANA, SAVE, YOU, GIVE, TOTEMS under their own buttons, with room between (the words leave when a fight starts)." })
 table.insert(RD.SW, (at or #RD.SW) + 2, { key = "saywhy", group = "LOOK", name = "Say why a button is lit", layout = true,
     tip = "Point at a button that lights up: one line says why, like \"you do not have Water Shield\"." })
+table.insert(RD.SW, (at or #RD.SW) + 3, { key = "trinkfill", group = "LAYOUT", name = "Trinkets fill the row", layout = true,
+    tip = "On: your two trinkets grow into the empty room beside them, all of it takes the click. Off: as long as their name, in the middle, each in a thin box." })
 RD.SW_OFF = RD.SW_OFF or {}
 RD.SW_OFF.barwords = true
 
@@ -286,8 +288,30 @@ local function side(b, M)
     end
     return more, on
 end
+--- THE BOX THAT SAYS HOW FAR THE CLICK GOES (29 Dec 2026, Arn: "or put a box around so i know whats clickable"): only while they do not fill the row.
+local function rim(b, M, on)
+    on = on and not RD.Sw("trinkfill")
+    if not (b.wordRim or on) then return end
+    if not b.wordRim then
+        b.wordRim = {}
+        for i = 1, 4 do b.wordRim[i] = b:CreateTexture(nil, "OVERLAY") RU.Fill(b.wordRim[i], RU.SOFT) b.wordRim[i]:SetAlpha(0.55) end
+    end
+    local right = (b.more or 0) * M.u
+    for i, t in ipairs(b.wordRim) do
+        t:SetShown(on)
+        t:ClearAllPoints()
+        if i <= 2 then
+            local y = i == 1 and "TOP" or "BOTTOM"
+            t:SetPoint(y .. "LEFT", b, y .. "LEFT", 0, 0) t:SetPoint(y .. "RIGHT", b, y .. "RIGHT", right, 0) t:SetHeight(M.u)
+        else
+            local x, by = i == 3 and "LEFT" or "RIGHT", i == 3 and 0 or right
+            t:SetPoint("TOP" .. x, b, "TOP" .. x, by, 0) t:SetPoint("BOTTOM" .. x, b, "BOTTOM" .. x, by, 0) t:SetWidth(M.u)
+        end
+    end
+end
 function RU.DressTrinket(b, M)
     local more, on = side(b, M)
+    rim(b, M, on)
     if b.pink then                                                                                         -- (no box; a queued trinket's picture hangs on it)
         for _, t in ipairs(b.pink.edges or {}) do t:Hide() end
         b.pink:ClearAllPoints()
@@ -318,6 +342,7 @@ end
 function RU.UndressTrinket(b)
     b.more = nil
     if b.wordGround then b.wordGround:Hide() end
+    for _, t in ipairs(b.wordRim or {}) do t:Hide() end
     for _, t in ipairs(b.pink and b.pink.edges or {}) do t:Show() end
     if b.num then
         b.num:SetAlpha(1)
@@ -601,7 +626,7 @@ end
 
 --- The rows of the block: each a list of runs (buttons that stand close), each run a list of items.
 function RU.BarRows(set)
-    local first, rest, mid, after = {}, {}, { mid = true }, 1
+    local first, rest, mid, after = {}, {}, { mid = true, fill = RD.Sw("trinkfill") }, 1
     local function runs(row, items)
         local run, part
         for _, it in ipairs(items) do
@@ -649,7 +674,7 @@ function RU.BarBlock(M, w, rows, lines)
                     local gap = #line == 0 and 0 or j == 1 and kind or g
                     local own = s + (it.more or 0)
                     if #line > 0 and line.wide + gap + own > w then line, gap = { wide = 0 }, 0 out[#out + 1] = line end
-                    line[#line + 1] = { it = it, run = i, x = line.wide + gap, mid = run.mid }
+                    line[#line + 1] = { it = it, run = i, x = line.wide + gap, mid = run.mid, fill = run.fill }
                     line.wide = line.wide + gap + own
                 end
             end
@@ -691,7 +716,18 @@ function RU.BarBlock(M, w, rows, lines)
         local a, z
         for i, p in ipairs(line) do if p.mid then a, z = a or i, i end end
         if a and not k then                                    -- the trinkets in the middle, what is left of them left, the rest at the right edge
-            local wideOf = line[z].x + s + (line[z].it.more or 0) - line[a].x
+            -- THEY GROW INTO WHAT IS LEFT (29 Dec 2026, Arn: "because we left empty space next to them either we make the button size adjust on the fly out of combat to
+            -- fill in empty space or put a box around"): the same for both, so nothing beside a trinket is empty and every pixel of it is a click
+            if line[a].fill and free > 0 then
+                local one, over, given = math.floor(free / (z - a + 1)), free % (z - a + 1), 0
+                for i = a, #line do
+                    local p = line[i]
+                    p.x = p.x + given
+                    if i <= z then p.more = (p.it.more or 0) + one + (i - a < over and 1 or 0) given = given + p.more - (p.it.more or 0) end
+                end
+                free = 0
+            end
+            local wideOf = line[z].x + s + (line[z].more or line[z].it.more or 0) - line[a].x
             local low = a > 1 and line[a].x or 0
             local x = math.max(low, math.min(math.floor((w - wideOf) / 2), line[a].x + free))
             local by = x - line[a].x
@@ -808,7 +844,7 @@ function RU.Bars(M, l, top, w)
             RU.Put(b, M, l + p.x, top + p.y, l + p.x + s, top + p.y + s)
             b.swHidden = nil
             b:Show()
-            if it.kind == "totem" then b.more = p.more end
+            if it.kind == "totem" then b.more = p.more elseif b.trinket then b.more = p.more or it.more end
             RU.Dress(b, it.kind, M)
             if it.kind == "timer" then CR.ArmBox(b) end
         end

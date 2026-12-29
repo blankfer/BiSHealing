@@ -213,7 +213,7 @@ local function shaman()
     NSX.FM.BookChanged()
     STATE.powerMax = 5000
     NSX.DB().radar.totemSlots = { "Searing Totem", "Strength of Earth Totem", "Mana Spring Totem", "Windfury Totem" }
-    for _, k in ipairs({ "tools", "totems", "timers" }) do RD.SetSw(k, true) end
+    for _, k in ipairs({ "tools", "totems", "timers", "trinkfill" }) do RD.SetSw(k, true) end
     RD.SetSw("bb", false)
 end
 SC[#SC + 1] = { "bars", function() shaman() RD.Arm() end, 3 }
@@ -224,6 +224,19 @@ SC[#SC + 1] = { "barstrink", function()
     C_Item.GetItemNameByID = function(id) return ({ [501] = "Talisman of Ephemeral Power", [503] = "Zandalarian Hero Charm" })[id] end
     local use = C_Item.GetItemSpell
     C_Item.GetItemSpell = function(id) if id == 501 or id == 503 then return "Use it", 24658 end return use(id) end
+    RD.Arm()
+end, 3 }
+-- the same under a raid of forty (29 Dec)
+SC[#SC + 1] = { "barsraid", function()
+    for _, z in ipairs(SC) do if z[1] == "barstrink" then z[2]() end end
+    raid(40)
+    for _, k in ipairs({ "tools", "totems", "timers" }) do RD.SetSw(k, true) end
+    RD.Arm()
+end, 3 }
+-- as long as their name, each in a thin box (29 Dec: the other choice)
+SC[#SC + 1] = { "barsbox", function()
+    for _, z in ipairs(SC) do if z[1] == "barstrink" then z[2]() end end
+    RD.SetSw("trinkfill", false)
     RD.Arm()
 end, 3 }
 -- one of the two has no Use: as wide, quieter (28 Dec)

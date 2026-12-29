@@ -195,9 +195,9 @@ put{ keys = { "ctimers" }, name = "Your big cooldowns", tip = "Innervate, Tranqu
 put{ keys = { "eats" }, name = "Consumables in dungeons", tip = "Potions, oil, elixirs and flask, with how many you carry.", also = "consumes raid runes" }
 
 at("bars", "Trinkets")
-for _, t in ipairs({ { 13, "Top slot" }, { 14, "Bottom slot" } }) do
+for _, t in ipairs({ { 13, "Top trinket" }, { 14, "Bottom trinket" } }) do
     local slot = t[1]
-    put{ key = "trinket" .. slot, own = true, name = t[2], also = "trinket swap priority", tip = "Out of a fight the first one that is ready goes on.",
+    put{ key = "trinket" .. slot, own = true, name = t[2], also = "slot swap priority", tip = "Out of a fight the first one that is ready goes on.",
         says = function()
             local n = 0
             for _, r in ipairs(TR.Rows(slot)) do if r.place then n = n + 1 end end
@@ -215,6 +215,10 @@ for _, t in ipairs({ { 13, "Top slot" }, { 14, "Bottom slot" } }) do
             if #rows == 0 then out[#out + 1] = { kind = "note", name = "You carry no trinket." } end
         end }
 end
+
+put{ key = "trinkfill", keys = { "trinkfill" }, name = "Trinket buttons", tip = "All of a button takes the click.", also = "size wide long box fill width empty",
+    pick = { { true, "Fill the row", "No empty room beside them." }, { false, "As long as their name", "In the middle, each in a thin box." } },
+    get = function() return RD.Sw("trinkfill") end, set = function(v) RD.SetSw("trinkfill", v) end }
 
 at("bars", "How they look")
 put{ keys = { "smartlit" }, name = "Dim until useful", tip = "Off: every button always bright.", also = "smart lit dark" }
