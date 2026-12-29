@@ -263,7 +263,7 @@ function FA.Again(sp)
     end
     return n
 end
-FA.ROWS = { "sg", "dc", "dh", "bd", "hp" }      -- signs, cue icons, your heals over time, boss debuff, heal past
+FA.ROWS = { "sg", "dc", "dh", "bd", "hp", "hc" }      -- signs, cue icons, your heals over time, boss debuff, heal past, the painted cue
 --- A target box with nobody in it (a hidden answer is not "nobody").
 function FA.Nobody(unit)
     if not UnitExists then return false end

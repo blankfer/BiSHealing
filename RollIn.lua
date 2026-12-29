@@ -72,9 +72,9 @@ end
 --- { key, word = what it says, any = the spells (one of them is enough), fam = a buff somebody else may give you (Buffs.lua's
 --- ids), ids = the same by hand, hand = a weapon's own buff: 0 main hand, 1 off hand }
 RI.FAM = {
-    SHAMAN = { { key = "water", any = { "Water Shield" }, one = "shield" }, { key = "lightning", any = { "Lightning Shield" }, one = "shield" },
+    SHAMAN = { { key = "water", any = { "Water Shield" }, one = "shield", charges = true }, { key = "lightning", any = { "Lightning Shield" }, one = "shield", charges = true },
                { key = "imbue", word = "Weapon Buff", hand = 0, any = { "Windfury Weapon", "Flametongue Weapon", "Rockbiter Weapon", "Frostbrand Weapon", "Earthliving Weapon" } } },
-    PRIEST = { { key = "inner", any = { "Inner Fire" } }, { key = "fort", word = "Fortitude", fam = "fort" }, { key = "spirit", word = "Spirit", fam = "spirit" },
+    PRIEST = { { key = "inner", any = { "Inner Fire" }, charges = true }, { key = "fort", word = "Fortitude", fam = "fort" }, { key = "spirit", word = "Spirit", fam = "spirit" },
                { key = "form", any = { "Shadowform" } }, { key = "shadow", word = "Shadow Protection", fam = "shadow" } },
     DRUID = { { key = "mark", word = "Mark of the Wild", fam = "mark" }, { key = "omen", any = { "Omen of Clarity" } }, { key = "thorns", fam = "thorns" } },
     PALADIN = { { key = "seal", word = "Seal", any = { "Seal of Wisdom", "Seal of Light", "Seal of Righteousness", "Seal of the Crusader", "Seal of Justice", "Seal of Command" } },
@@ -435,7 +435,14 @@ function RI.Room()
     return (h.many == "all" and #h.rows or 1) * h.h * h:GetScale() + 4
 end
 --- Is this what tells you now? Then the thin red band (ShieldAlarm.lua) and its room are gone (Arn, 28 Dec 2026, with both on his screen: "still got 2").
-function RI.Stands() return RI.Want() and not RI.failed and #RI.Plan() > 0 end
+function RI.Stands() return NS.TP and NS.TP.On() or RI.Want() and not RI.failed and #RI.Plan() > 0 end
+--- Your plan without what has its own button on top of the deck (TopRow.lua: never twice). Over your character it is another place, and your pick.
+function RI.Shown()
+    local plan, out = RI.Plan(), {}
+    if RI.over or RI.Get("look") ~= "tile" or not NS.TP then return plan end
+    for _, e in ipairs(plan) do if not NS.TP.Takes(RI.Spell(e)) then out[#out + 1] = e end end
+    return out
+end
 function RI.Want()
     if not RD.Sw("rollin") and not RI.over then return false end
     if NS.FI and NS.FI.on then return false end               -- (the deck is introducing itself)
@@ -490,7 +497,7 @@ function RI.Build()
     RI.late = nil
     local h = RI.host
     if not RI.Want() then drop(h) RI.See() return false end
-    local plan = RI.Plan()
+    local plan = RI.Shown()
     h = host("host")
     if not h or #plan == 0 then drop(h) RI.See() return false end
     local look, again, many = RI.Get("look"), RI.Get("again"), RI.Get("many")

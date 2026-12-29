@@ -3374,6 +3374,7 @@ function RD.PairTick()
         if sp.unit and sp.unit ~= "target" and sp.slot and sp.slot.box then
             RD.PaintHeal(sp)
             if NS.FA then NS.FA.Again(sp) end
+            if sp.hc then NS.DH.CueSee(sp, true, true) end
             if NS.EN and NS.EN.HeadMana and sp.en then NS.EN.HeadMana(sp) end
             if sp.deckTag and not (sp.ru and NS.RU.Name(sp)) then sp.deckTag.text:SetText(RD.DeckName(sp)) end
             n = n + 1
@@ -6110,7 +6111,32 @@ function RD.ShieldWash(button)
     t:SetTexture((sb and sb.shieldTex) or nil)
     t:SetVertexColor(1, 1, 1, RD.SHIELD_UP_DIM)
     RD.washHole = t
+    -- THE NEW DECK (28 Dec 2026, Arn's shot of the last charge, an orange square round nothing: "this is just ugly"): the
+    -- game hands the picture itself, dark as every button that needs no press, and the last charge is a thin edge round it
+    if NS.RU and NS.RU.On() then
+        if button.SetIcon then pcall(button.SetIcon, button, t) end
+        RD.ShieldFit()
+    end
     return pcall(button.SetApplicationCount, button, fs, { formatter = RD.washFmt })
+end
+
+--- The picture and the dark under it, one edge inside the button (the ruler's own edge; asked again with every size).
+function RD.ShieldFit()
+    local RU, t, back = NS.RU, RD.washHole, RD.washBack
+    local M = RU and RU.sizes
+    if not (t and back and M) then return false end
+    local inn = M.edge * M.u
+    for _, x in ipairs({ back, t }) do
+        local host = x:GetParent()
+        x:ClearAllPoints()
+        x:SetPoint("TOPLEFT", host, "TOPLEFT", inn, -inn)
+        x:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -inn, inn)
+    end
+    back:SetColorTexture(RU.GROUND[1], RU.GROUND[2], RU.GROUND[3], 1)
+    local smart = RD.Sw("smartlit")
+    if t.SetDesaturated then pcall(t.SetDesaturated, t, smart and true or false) end
+    t:SetVertexColor(1, 1, 1, smart and RU.REST or 1)
+    return true
 end
 
 --[[ THE STABILIZER (8 Nov 2026, Arn: "i dont want a shield icon i want an icon that a jet pilot would see in combat and
@@ -6218,6 +6244,8 @@ local function armShield()
         initializeFrame = FA.Placed(function(button)
             if button.GetRegions then for _, r in ipairs({ button:GetRegions() }) do if r.Hide then pcall(r.Hide, r) end end end
             b.handed = true
+            -- as big as the button, whatever the deck's size (it was cut for the old deck's 24, the new one's are bigger)
+            if NS.RU and NS.RU.On() then pcall(function() button:ClearAllPoints() button:SetAllPoints(b) end) end
             pcall(function()
                 -- NOTHING TO CLICK WHILE IT IS UP (Arn, 8 Nov: "this stabilizer is 3/3 it needs to go away or ill keep
                 -- trying to click it"): the cover is a plain square in the PLATE's own dark (RD.PLATE, drawn under the
@@ -6451,7 +6479,7 @@ function RD.PaintBuffDims()
     local sh = RD.shield
     if RD.washHole and sh and sh.shieldName then
         local left = RD.BuffLeft(sh.shieldName)
-        if left and left > 0 then RD.washHole:SetVertexColor(1, 1, 1, RD.CascadeAlpha(left)) end
+        if left and left > 0 and not (NS.RU and NS.RU.On()) then RD.washHole:SetVertexColor(1, 1, 1, RD.CascadeAlpha(left)) end
     end
     -- your shield: the red box when it is missing (or nearly out of time); its LAST CHARGE has its own amber ring (the
     -- client's square, RD.ShieldWash), so no time-based amber here on top of it
@@ -7036,6 +7064,8 @@ function RD.RipMarks()
         local has = on and key and RD.rips[key] and RD.rips[key] - lead > now
         local tex, word, ck
         if key and RD.CueDead(sp.unit) then key, has = nil, nil end   -- (dead: nothing to heal there - the mark waits)
+        -- somebody the game hides in a fight (your target's target): it paints the cue itself (DeckHots.lua, DH.CueSee)
+        if sp.pair and NS.DH and NS.DH.CueSee(sp, shown) then key, has = nil, nil end
         if has then tex, word, ck = RD.SpellTex(RD.RIPTIDE), RD.CUE_WORD.rip, "rip" elseif deck and key then tex, word, ck = RD.CueFor(key, now) end
         if tex or word then
             local q = RD.CueMark(sp)

@@ -188,6 +188,7 @@ function BT.Head()
     local function shown(x) return x and x.IsShown and x:IsShown() and x or h end
     local head, foot = shown(NS.EN and NS.EN.rail), shown(RD.bbRail)
     if head == h and NS.RU and NS.RU.On() then head = shown(NS.RU.strip) end      -- (no mana strip: its row still stands there)
+    head = NS.TP and head ~= h and NS.TP.Head() or head                            -- (your charges stand over it)
     return head, foot, h
 end
 --- The window: over the deck's top edge, under its foot when the screen ends there, high on the screen with no deck.

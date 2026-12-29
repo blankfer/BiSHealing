@@ -172,6 +172,7 @@ function RU.Buttons()
             for _, k in ipairs(job.tools) do
                 local b = RD[k]
                 local other = k == "shield" and (b.shieldName == RU.MANA_SHIELD) ~= (job.key == "mana")
+                if k == "shield" and NS.TP and NS.TP.Takes(b.shieldName) then other = true end      -- (its button is on top: TopRow.lua)
                 if RU.HasTool(k) and not (b.trinket and b.mana) and not other then add(b, "tool", k .. word(b)) end
             end
         end
@@ -376,6 +377,7 @@ function RU.Dress(b, kind, M)
         if b.shieldIcon then
             whole(b.shieldIcon, b)
             for i, t in ipairs(b.shieldRim or {}) do if i <= 2 then t:SetHeight(M.edge * M.u) else t:SetWidth(M.edge * M.u) end end
+            RD.ShieldFit()
             if b.plate then b.plate:SetVertexColor(RU.GROUND[1], RU.GROUND[2], RU.GROUND[3], 1) end
             if b.SetClipsChildren then b:SetClipsChildren(true) end      -- (the client's cover is a hair wider than the button)
         end

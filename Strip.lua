@@ -346,7 +346,7 @@ function RU.Heads(set)
             q:SetFrameLevel(s:GetFrameLevel() + 9)
             if EN.BarUp() then                              -- the time on the boxes is switched off: the bar over the strip
                 for _, e in ipairs(q.edges or {}) do e:Show() end
-                q:SetPoint("BOTTOMLEFT", s, "TOPLEFT", 0, 2 * M.u)
+                q:SetPoint("BOTTOMLEFT", NS.TP and NS.TP.Head() or s, "TOPLEFT", 0, 2 * M.u)
                 q:SetSize(EN.HEAD_DECK[5].w, EN.HEAD_DECK_H)
                 if q:IsShown() then s.high = EN.HEAD_DECK_H + 2 * M.u end
             else

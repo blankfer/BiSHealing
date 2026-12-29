@@ -402,6 +402,37 @@ SC[#SC + 1] = { "goneall", function() gone("tile", "all") end, 3 }
 SC[#SC + 1] = { "gonewords", function() gone("words", "first") end, 2 }
 SC[#SC + 1] = { "gonepic", function() gone("pic", "first") end, 2 }
 SC[#SC + 1] = { "gonepage", function() gone("tile", "first") NSX.CU.Open("buffs") NSX.CU.card.__pic = true end, 2 }
+-- your charges on top (28 Dec): gone, up, the last charge
+local function charges(state, big)
+    shaman()
+    if big then RD.SetSw("toptall", true) end
+    local TP, cf, add, made = NSX.TP, CreateFrame, NSX.FA.AddSlot, {}
+    CreateFrame = function(k, ...) if k == "AuraContainer" then return cf("Frame", nil, (select(2, ...))) end return cf(k, ...) end
+    if TP.b then TP.b.sig = nil end
+    NSX.FA.AddSlot = function(c, _, _, o)
+        local b = cf("Frame", nil, c)
+        for _, m in ipairs({ "SetDurationText", "SetDurationBar", "SetApplicationCount" }) do b[m] = function() end end
+        o.initializeFrame(b)
+        made[#made + 1] = b
+        return b
+    end
+    local fmt = TP.Format
+    TP.Format = function() return {} end
+    RD.Arm()
+    CreateFrame, NSX.FA.AddSlot, TP.Format = cf, add, fmt
+    local up, last, word = made[1], made[2], made[3]
+    if not word then print("BROKE no top row", TP.Report()) return end
+    up:SetShown(state ~= "gone") last:SetShown(state == "last") word:SetShown(state == "last")
+    up.tp.time:SetText("8 m") up.tp.count:SetText("3  \194\183")
+    up.tp.bar:SetMinMaxValues(0, 100) up.tp.bar:SetValue(78)
+    local t = last.tp.text:GetParent():CreateTexture(nil, "ARTWORK") t:SetAllPoints(last) t:SetColorTexture(TP.AMBER[1], TP.AMBER[2], TP.AMBER[3], 1)
+    word.tp.text:SetText("1 charge")
+    TP.See(state == "gone")
+end
+SC[#SC + 1] = { "topgone", function() charges("gone") end, 2 }
+SC[#SC + 1] = { "topup", function() charges("up") end, 2 }
+SC[#SC + 1] = { "toplast", function() charges("last") end, 2 }
+SC[#SC + 1] = { "toptall", function() charges("up", true) end, 2 }
 local want = {}
 for i = 2, select("#", ...) do want[select(i, ...)] = true end
 for _, s in ipairs(SC) do

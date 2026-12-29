@@ -899,6 +899,9 @@ _G.CreateFrameUnguarded = function(kind, name, parent, template)
                 -- (12 Oct 2026, the shield's charges: EllesmereUI, ForeverAuras use it)
                 function slot:SetApplicationCount(fs, o) self.countText, self.countOpts = fs, o end
                 function slot:SetMouseClickEnabled(v) self.clicks = v end
+                function slot:SetIcon(t) self.pic = t end
+                function slot:SetDurationText(fs, o) self.timeText, self.timeOpts = fs, o end
+                function slot:SetDurationBar(bar, o) self.timeBar, self.timeBarOpts = bar, o end
             end
             -- A SLOT THE CLIENT WILL NOT LET US TOUCH (6 Oct 2026, 0.8.1 on a player's own PC):
             -- "Auras.lua:317: calling 'SetSize' on bad self (Attempt to access forbidden object
@@ -19480,7 +19483,11 @@ do
         local set, sig = RU.Buttons()
         local jobs = {}
         for _, g in ipairs(set) do jobs[#jobs + 1] = g.job.key .. #g.items end
-        ok(table.concat(jobs, " ") == "mana3 save4 totems7" and RU.Buttons()[1].items[1].b == RD.shield, "a shaman's buttons by job, Water Shield with the mana", table.concat(jobs, " ") .. " / " .. sig)
+        ok(table.concat(jobs, " ") == "mana2 save4 totems7" and NS.TP.stands, "a shaman's buttons by job, Water Shield on top", table.concat(jobs, " ") .. " / " .. sig)
+        RD.SetSw("toprow", false)
+        ok(RU.Buttons()[1].items[1].b == RD.shield, "not on top: with the mana")
+        RD.SetSw("toprow", true)
+        RD.Arm()
         ok(not RU.HasTool("potion") and not RD.potion:IsShown(), "a potion never carried: no empty square")
         RD.SetSw("barwords", true)
         local hold = RU.barWords
@@ -20566,7 +20573,7 @@ do
                 local want, target, big = r.sw.shieldalarm, NS.FS.Target, r.sw.rollin
                 r.sw.rollin = false
                 NS.FS.Target = function() return "Water Shield", { 24398 } end
-                r.sw.shieldalarm = true
+                r.sw.shieldalarm, r.sw.toprow = true, false
                 RD.Arm()
                 ok(RD.ShieldBandH() > 0, "(your shield alarm is on)")
                 say("setup")
@@ -20583,7 +20590,7 @@ do
                 ok(tip == 1, "without a question it says what it is")
                 GameTooltip.SetOwner = owner
                 ok(RD.ShieldBandH() > 0 and r.sw.shieldalarm == true, "never mind: your alarm is back")
-                r.sw.shieldalarm, NS.FS.Target, r.sw.rollin = want, target, big
+                r.sw.shieldalarm, NS.FS.Target, r.sw.rollin, r.sw.toprow = want, target, big, nil
                 RD.Arm()
                 -- the kick's picture and the number under it
                 local sp = box("party1")
@@ -24987,6 +24994,166 @@ end)()
     _G.UnitClass, _G.C_UnitAuras, _G.C_Timer, _G.GetInventoryItemID, _G.GetInventoryItemTexture, _G.IsMounted = keep.class, keep.aura, keep.timer, keep.item, keep.tex, keep.mounted
     d.radar.rollin, d.radar.sw, d.selfBuffs, RI.Under, RI.armed, RI.failed = keep.ri, keep.sw, keep.self, keep.under, nil, nil
     if NS.FI then NS.FI.on = keep.fi end
+    NS.FM.BookChanged()
+end)()
+
+-- TOPROW: your charges on top of the deck, and the cue the game paints (Arn, 28 Dec 2026)
+;(function()
+    local RD, RU, TP, RI = NS.RD, NS.RU, NS.TP, NS.RI
+    ok(TP ~= nil, "TopRow.lua is loaded")
+    if not TP then return end
+    local d = NS.DB()
+    d.radar = d.radar or {}
+    local kLook, kOld, kSwt, kRoll, kCls, kFi = d.look, RU.old, d.radar.sw, d.radar.rollin, UnitClass, NS.FI and NS.FI.on
+    local kBook = {}
+    for i = 1, 500 do kBook[i] = BOOK[i] end
+    d.look, RU.old, d.radar.sw, d.radar.rollin = "radar", false, nil, nil
+    if NS.FI then NS.FI.on = nil end
+    local kHid, kDisc = d.radar.hidden, RD.FORCE_DISC
+    d.radar.hidden, RD.FORCE_DISC = nil, false
+    RD.Apply()
+    local cls = "SHAMAN"
+    _G.UnitClass = function(u) if u == "player" then return cls, cls end return kCls(u) end
+    local function book(...)
+        for i = 1, 500 do if BOOK[i] then BOOK[i] = nil end end
+        BOOK[1] = { name = "Attack", rank = "" }
+        for i, n in ipairs({ ... }) do BOOK[69 + i] = { name = n, rank = "Rank 1" } end
+        NS.FM.BookChanged()
+        RD.Arm()
+    end
+    -- THE BUTTON
+    do
+        local kSU, kEn, kCC, kNew = C_StringUtil, _G.Enum, C_CurveUtil, CreateColor
+        _G.C_StringUtil = { CreateNumericRuleFormatter = function() return { SetBreakpoints = function(self, p) self.points = p end } end }
+        _G.Enum = setmetatable({ NumericRuleFormatRounding = { Up = 1 }, DurationTextBindingProperty = { RemainingDuration = 0 }, LuaCurveType = { Step = 2 },
+            StatusBarTimerDirection = { ElapsedTime = 0, RemainingTime = 1 } }, { __index = kEn })
+        _G.CreateColor = function(r, g, b, a) return { r = r, g = g, b = b, a = a, GetRGBA = function() return r, g, b, a end } end
+        _G.C_CurveUtil = setmetatable({ CreateColorCurve = function() return { at = {}, SetType = function(self, t) self.kind = t end, AddPoint = function(self, x, c) self.at[#self.at + 1] = { x, c } end } end }, { __index = kCC })
+        if TP.b then TP.b.sig = nil end
+        book("Water Shield", "Windfury Weapon", "Riptide", "Chain Heal")
+        local b, M = TP.b, RU.sizes
+        ok(TP.stands and b:IsShown() and b.spell == "Water Shield", "a shaman's shield stands on top")
+        ok(b:GetAttribute("*type1") == "macro" and b:GetAttribute("*macrotext1") == "/cast Water Shield" and b.__secure, "a click casts it")
+        local function has(b0) for _, g in ipairs(RU.Buttons()) do for _, it in ipairs(g.items) do if it.b == b0 then return true end end end return false end
+        ok(not has(RD.shield) and not RD.shield:IsShown(), "and its button is gone from the mini action bars")
+        local function edges(f) local q = f.points[1] return q[4] / M.u, -q[5] / M.u, (q[4] + f.__w) / M.u, (-q[5] + f.__h) / M.u end
+        local l, t, r, foot = edges(b)
+        local sl, st, sr = edges(RU.strip)
+        ok(math.abs(l - sl) < 0.02 and math.abs(r - sr) < 0.02 and math.abs(st - foot - M.gap) < 0.02, "edge on edge with the mana under it, one gap between", foot .. " " .. st)
+        ok(math.abs(t - math.floor(t + 0.5)) < 0.01 and math.abs((foot - t) - TP.High(M)) < 0.02, "on whole pixels")
+        ok(#b.covers == 3, "three of the game's own over it")
+        local full, last, word = b.covers[1].slot, b.covers[2].slot, b.covers[3].slot
+        ok(full.filter == "HELPFUL" and full.opts.candidateFilters.includeSpellIDs[1070] and full.__w == b.__w and full.__h == b.__h and full.clicks == false, "the first hides the red whole while it is up, and lets the click through")
+        local tm = full.timeOpts
+        ok(full.timeText == full.tp.time and tm.textFormatter.points[2].format == "%.0f m" and tm.textFormatter.points[2].components[1].div == 60, "the time, in minutes")
+        ok(tm.textColor.curve.kind == 2 and tm.textColor.curve.at[2][1] == TP.SOON and tm.textColor.curve.at[1][2].r == TP.AMBER[1] and tm.textColor.curve.at[2][2].b == RU.INK[3], "amber in its last minute")
+        ok(full.timeBar == full.tp.bar and full.timeBarOpts.direction == 1 and full.pic == nil, "the line runs out behind the name")
+        local n = full.countOpts.formatter.points
+        ok(n[1].format == "" and n[2].threshold == 2 and n[2].format:find("%.0f", 1, true), "two charges and more: how many")
+        local am = last.countOpts.formatter.points
+        ok(last.__w < b.__w and am[1].format == "" and am[2].threshold == 1 and am[2].format:find(":255:175:61|t", 1, true) and am[3].format == "", "the last charge: the time's place turns amber", am[2].format)
+        ok(last.countText.__parent.__clips and last.countText.__parent.__level > full.tp.time.__parent.__level, "cut to its place, over the time")
+        local wd = word.countOpts.formatter.points
+        ok(wd[2].format == "1 charge" and wd[1].format == "" and wd[3].format == "" and word.countText.__parent.__level > last.countText.__parent.__level, "and says so on it")
+        ok(b.word.__text == "WATER SHIELD" and b.word.__fontFile == RI.FONT and full.tp.word.__text == "Water Shield", "gone: only its name")
+        ok(TP.Head() == b and select(1, NS.BT.Head()) == b, "the lines over the deck stand over it")
+        ok(math.abs(RU.Over() - (TP.High(M) + M.gap) * M.u - math.max(0, -st * M.u)) < 0.01, "and the screen's edge does not cut it", RU.Over())
+        -- calm outside a fight, flashing in one, never while dead
+        ok(not b.flash.playing and b.glow:GetAlpha() == TP.CALM, "outside a fight it stands still")
+        fire(TP.ev, "PLAYER_REGEN_DISABLED") ok(b.flash.playing and b.glow:GetAlpha() == 1, "in a fight it flashes")
+        local kDead = UnitIsDeadOrGhost
+        STATE.inCombat = true
+        fire(TP.ev, "PLAYER_DEAD") ok(not b.flash.playing, "not while you are dead")
+        _G.UnitIsDeadOrGhost = function() return false end
+        fire(TP.ev, "PLAYER_ALIVE") ok(b.flash.playing, "alive again")
+        local made = TP.made
+        ok(TP.Lay() == true and TP.made == made, "a fight builds nothing")
+        STATE.inCombat = false
+        fire(TP.ev, "PLAYER_REGEN_ENABLED") ok(not b.flash.playing, "over: still")
+        _G.UnitIsDeadOrGhost = kDead
+        RD.Arm() ok(TP.made == made, "laid out again: nothing new")
+        -- one place for it
+        RD.SetSw("rollin", true)
+        d.radar.rollin = { list = { "water", "imbue" } }
+        ok(#RI.Shown() == 1 and RI.Shown()[1].key == "imbue", "what rolls in leaves it alone, the weapon buff still rolls in")
+        d.radar.rollin.look = "words" ok(#RI.Shown() == 2, "over your character: another place, and your pick") d.radar.rollin.look = nil
+        RD.SetSw("rollin", false) RD.SetSw("shieldalarm", true)
+        ok(RI.Stands() == true, "the thin red band stays away too")
+        RD.SetSw("shieldalarm", false)
+        -- which one
+        d.radar.rollin = { list = { "lightning" } }
+        book("Water Shield", "Lightning Shield")
+        ok(b.spell == "Lightning Shield", "the one you ticked", b.spell)
+        d.radar.rollin = nil
+        local low = b.__h
+        RD.SetSw("toptall", true) RD.Arm() ok(b.__h > low, "taller by its switch") RD.SetSw("toptall", false)
+        RD.SetSw("toprow", false) RD.Arm()
+        ok(not b:IsShown() and has(RD.shield) and TP.Head() == nil and TP.Over() == 0, "switched off: its old button is back")
+        d.radar.sw = { tools = false } ok(RD.Sw("toprow") == false, "no mini action bars, never touched: off") d.radar.sw = nil
+        ok(RD.Sw("toprow") == true, "with them: on")
+        cls = "PRIEST" book("Inner Fire", "Power Word: Fortitude") ok(TP.stands and b.spell == "Inner Fire", "a priest: Inner Fire")
+        cls = "WARRIOR" book("Battle Shout") ok(not TP.stands and not b:IsShown(), "a buff without charges has no place here")
+        cls = "SHAMAN"
+        local kAdd = NS.FA.AddSlot
+        book("Water Shield") ok(b:IsShown(), "(a shaman again)")
+        b.sig = nil NS.FA.AddSlot = function() return nil end
+        book("Water Shield") ok(not b:IsShown() and TP.failed and TP.Report():find(TP.failed, 1, true), "a game that will not cover the red: no red at all")
+        NS.FA.AddSlot, TP.failed = kAdd, nil
+        _G.C_StringUtil, _G.Enum, _G.C_CurveUtil, _G.CreateColor = kSU, kEn, kCC, kNew
+    end
+    -- THE CUE THE GAME PAINTS on your target's target in a fight
+    do
+        book("Riptide", "Chain Heal")
+    local DH, kGuid, kSU, kEn, kCC, kNew = NS.DH, UnitGUID, C_StringUtil, _G.Enum, C_CurveUtil, CreateColor
+    local hide = {}
+    _G.UnitGUID = function(u) if hide[u] then return secret() end return u == "targettarget" and "guid-player" or kGuid(u) end
+    _G.C_StringUtil = { CreateNumericRuleFormatter = function() return { SetBreakpoints = function(self, p) self.points = p end } end }
+    _G.Enum = setmetatable({ NumericRuleFormatRounding = { Up = 1 }, DurationTextBindingProperty = { RemainingDuration = 0 }, LuaCurveType = { Step = 2 },
+        StatusBarTimerDirection = { ElapsedTime = 0, RemainingTime = 1 } }, { __index = kEn })
+    _G.CreateColor = function(r, g, b, a) return { r = r, g = g, b = b, a = a, GetRGBA = function() return r, g, b, a end } end
+    _G.C_CurveUtil = setmetatable({ CreateColorCurve = function() return { at = {}, SetType = function(self, t) self.kind = t end, AddPoint = function(self, x, c) self.at[#self.at + 1] = { x, c } end } end }, { __index = kCC })
+                local kExists = UnitExists
+    _G.UnitExists = function(u) if u == "targettarget" or u == "target" then return true end return kExists(u) end
+    RD.SetSw("rip", true) RD.SetSw("timeline", true)
+    RD.Arm() RD.RipMarks()
+    local tot, own
+    for _, sp in ipairs(RD.spokes) do if sp.unit == "targettarget" then tot = sp elseif sp.unit == "player" then own = sp end end
+    local h = tot and tot.hc
+    ok(h and h.unit == "targettarget" and own and not own.hc, "the target boxes have the game's cue, the group's own do not")
+    local b = h.row.slots["BiSHCrip" .. (next(h.row.slots) or ""):match("%d+$")]
+    ok(b and b.filter == "HELPFUL|PLAYER" and b.opts.candidateFilters.includeSpellIDs[1070], "yours alone, by its spell")
+    local pts = b.timeOpts.textFormatter.points
+    ok(b.timeText == b.hc.word and pts[1].format:find("^Chain") and pts[2].threshold == NS.EN.LINE_SECS and pts[2].format:find("^Chain") and not pts[2].format:find("%%"), "the word with its seconds, written by the game", pts[1].format)
+    local cv = b.timeOpts.textColor.curve
+    ok(cv.kind == 2 and cv.at[1][1] == 0 and cv.at[2][1] >= 1 and cv.at[1][2].r < cv.at[2][2].r, "grey when a Chain Heal comes too late", cv.at[2][1])
+    ok(b.timeBar and b.timeBar == b.hc.bar and b.timeBarOpts.direction == 1 and b.timeBar.points[1][2] == tot.line and b.clicks == false, "the line under the health, running out; no click")
+    ok(b.__w <= RU.At(tot).room + 0.01, "inside its room: the right of the health stays clear")
+    local now = GetTime()
+    RD.rips = { ["guid-player"] = now + 14 } hide = {}
+    RD.RipMarks()
+    ok(h.host:GetAlpha() == 0 and tot.cue and tot.cue.word:IsShown(), "somebody we can name: our own cue, not two")
+    hide.targettarget = true RD.RipMarks()
+    ok(h.host:GetAlpha() == 1 and not tot.cue.word:IsShown() and tot.hc == h, "hidden in a fight: the game's, ours away")
+    STATE.inCombat = true
+    hide = {} RD.PairTick() ok(h.host:GetAlpha() == 0, "the tick sees who can be named again")
+    hide.targettarget = true RD.PairTick() ok(h.host:GetAlpha() == 1 and tot.hc == h, "and who cannot, in a fight, nothing built")
+    _G.UnitExists = function(u) if u == "targettarget" then return false end return kExists(u) end
+    RD.PairTick() ok(h.host:GetAlpha() == 0, "nobody there: nothing")
+    STATE.inCombat = false
+    _G.UnitExists = function(u) if u == "targettarget" or u == "target" then return true end return kExists(u) end
+    local made = DH.made RD.RipMarks() RD.RipMarks() ok(DH.made == made, "looked at again: nothing new is built")
+    RD.SetSw("rip", false) RD.RipMarks() ok(not tot.hc and not h.host:IsShown(), "the cue off: gone")
+    RD.SetSw("rip", true)
+    b = nil _G.C_StringUtil = {} DH.sig = nil RD.RipMarks()
+    for _, s in pairs(tot.hc.row.slots) do b = s end
+    ok(b and not b.timeText and b.hc.word.__text:find("^Chain"), "a game without that writer: the word alone")
+        _G.UnitGUID, _G.C_StringUtil, _G.Enum, _G.C_CurveUtil, _G.CreateColor, _G.UnitExists = kGuid, kSU, kEn, kCC, kNew, kExists
+        RD.rips = {}
+    end
+    for i = 1, 500 do if BOOK[i] or kBook[i] then BOOK[i] = kBook[i] end end
+    _G.UnitClass, d.radar.hidden, RD.FORCE_DISC = kCls, kHid, kDisc
+    d.look, RU.old, d.radar.sw, d.radar.rollin = kLook, kOld, kSwt, kRoll
+    if NS.FI then NS.FI.on = kFi end
     NS.FM.BookChanged()
 end)()
 
