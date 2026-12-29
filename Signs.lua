@@ -148,6 +148,7 @@ function SG.Geo(sp)
         local w, h = row.rowW, row.rowH
         local px = math.floor(math.max(SG.PX_MIN, math.min(SG.PX_MAX, h, w * SG.PX_SHARE)))
         local g = { w = sp.deckW, h = h, px = px, x = 0, y = 0, tall = h, row = row, clear = math.floor(w * SG.ROW_CLEAR) }
+        if sp.ru and sp.rowCut then g.clear = math.min(g.clear, math.floor(sp.rowCut)) end      -- (the cures' half of the row)
         g.tx = px + SG.GAP
         g.room = g.clear - g.tx
         if g.room < 10 then g.room = 0 end
@@ -584,6 +585,12 @@ SG.SAMPLE = {
     reduce = { "care", { "-50%" } }, past = { "care", { "PAST 90%", "90%" } }, boss = { "boss", {} }, mc = { "bad", SG.MC },
     hell = { "fire", { "FIRE" } },
 }
+function SG.Pretended(b, out, p)
+    if out.secs then out.secs:SetText(p[2]) end
+    out.stacks:SetText(p[3] or "")
+    b.word = out.word
+    return b
+end
 function SG.Sample(sp, key)
     if sp.sgSample then sp.sgSample:Hide() sp.sgSample = nil end
     local kind = key and tostring(key):match("^%a+")
@@ -616,16 +623,14 @@ function SG.Sample(sp, key)
         b.lit:SetSize(side, side)
         b.lit:SetPoint("CENTER", c.box, "CENTER", 0, 0)
         b.lit:SetFrameLevel(sp.heal:GetFrameLevel() + NS.RD.ROW_UP + 2)
+        if sp.ru and c.want then NS.RU.CureLike(b.lit, c) return SG.Pretended(b, out, p) end
         b.lit.icon = b.lit:CreateTexture(nil, "OVERLAY")
         b.lit.icon:SetAllPoints(b.lit)
         b.lit.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         pcall(function() t = C_Spell.GetSpellTexture(c.cure) end)
         b.lit.icon:SetTexture(t or p[1])
     end
-    if out.secs then out.secs:SetText(p[2]) end
-    out.stacks:SetText(p[3] or "")
-    b.word = out.word
-    return b
+    return SG.Pretended(b, out, p)
 end
 
 function SG.Paint(sp, shown)

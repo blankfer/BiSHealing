@@ -470,7 +470,7 @@ function ST.PretendKicks(own)                                  -- (own: your rea
         b:SetMinMaxValues(0, 1)
         b:SetValue(k.fill or 0.5)
         b:SetStatusBarColor(c[1], c[2], c[3])
-        b:SetAlpha(1)
+        b:SetAlpha(k.shield and sp.ru and 0 or 1)                  -- (the new deck: one nobody can stop leaves the resource bar)
         return true
     end)
     local realLook = realOf(RD, "Look")

@@ -262,7 +262,7 @@ function RU.Row(sp, M, c, kick, lvl)
     local RD, row = NS.RD, c.row
     local shown = {}
     for n, q in ipairs(sp.cures or {}) do
-        q.placed = row and RD.Sw("cures") and n <= sp.room.cures or false
+        q.placed = row and not q.unused and RD.Sw("cures") and n <= sp.room.cures or false
         if not q.placed then
             if q.box:IsShown() then q.swHidden = true q.box:Hide() end
             if q.container and q.container.Hide then q.container:Hide() end
@@ -275,25 +275,27 @@ function RU.Row(sp, M, c, kick, lvl)
             shown[#shown + 1] = q
         end
     end
-    kick = kick and row and RD.Sw("kicks") and sp.bogey or nil
-    if row and sp.foot then                                -- the number beside the kick's picture, not under it
-        sp.foot.pct:ClearAllPoints()
-        local room = kick or RD.Sw("kicks") and NS.FG.KickSpell()      -- (the same place in every box, a kick on it or not: 28 Dec, Arn's picture)
-        sp.foot.pct:SetPoint("LEFT", sp.foot, "LEFT", ((room and M.foot or 0) + 5) * M.u, 0)
-        sp.foot.ends, sp.foot.crowd = row[1] + (room and M.foot or 0) + 5 + math.ceil(M.name * 1.9), nil      -- (how far "100%" reaches)
-    end
+    -- (no interrupt in the book: its button leaves the row to the cures; alone it stays, for the right-click on their target)
+    kick = kick and row and RD.Sw("kicks") and (#shown == 0 or NS.FG.KickSpell()) and sp.bogey or nil
+    sp.rowCut = nil
     if sp.bogey and not kick then sp.bogey:Hide() end
     local rb = NS.DM and NS.DM.RowButton(sp, row and M.foot * M.u or nil, lvl) or nil
     if not row then return end
     local s, L, R = M.foot, row[1], row[3]
-    local cut = R
-    if #shown > 0 then
-        cut = R - math.max(#shown * s, math.floor(c.w * RD.FOOT_CURE + 0.5))
-        cut = kick and math.max(cut, L + s) or L
+    -- who has the row: an interrupt alone or cures alone all of it, both = half each, the same in every box (one without a kick
+    -- too: a boss's debuff and the mana keep the left half)
+    local knows = kick or RD.Sw("kicks") and NS.FG.KickSpell()
+    local cut = #shown == 0 and R or knows and math.floor((L + R) / 2 + 0.5) or L
+    if sp.foot then
+        sp.foot.pct:ClearAllPoints()
+        sp.foot.pct:SetPoint("LEFT", sp.foot, "LEFT", 5 * M.u, 0)
+        local ends = L + 5 + math.ceil(M.name * 1.9)                      -- (how far "100%" reaches)
+        sp.foot.crowd = cut > L and cut < ends or nil
     end
-    local kr, cl = cut, cut
+    if cut > L and cut < R then sp.rowCut = (cut - L) * M.u end           -- (the signs end there: Signs.lua)
+    local kr, cl = cut, kick and cut or L                                  -- the clicks: no kick here = the cures take the click to the row's left end
     if rb then
-        local mid = math.max(L + (kick and s or 0), math.min(R - #shown * s - s, cut - math.floor(s / 2)))
+        local mid = math.max(L + (kick and s or 0), math.min(R - #shown * s - s, (kick or #shown == 0) and cut - math.floor(s / 2) or L))
         RU.Put(rb, M, mid, row[2], mid + s, row[4])
         rb.icon:ClearAllPoints()
         rb.icon:SetPoint("CENTER", rb, "CENTER", 0, 0)
@@ -304,26 +306,181 @@ function RU.Row(sp, M, c, kick, lvl)
         RU.Put(kick, M, L, row[2], kr, row[4])
         kick:SetFrameLevel(lvl + RD.ROW_UP + 1)
         RD.DeckKick(sp)
-        RD.KickFace(kick, s * M.u, 0)
+        RU.KickDress(kick, M, kr - L)
         sp.kickPx = s * M.u
         if kick.SetClipsChildren then kick:SetClipsChildren(true) end
+        -- the enemy's cast runs inside the interrupt's piece: what is red is what you click
+        sp.rowAt = { L * M.u, row[2] * M.u, kr * M.u, row[4] * M.u }
+        RD.PlaceCastStrip(sp, sp.rowAt)
+        if sp.rowClip then RU.Put(sp.rowClip, M, L, row[2], kr, row[4]) end
     end
-    -- the pictures stand in the row's right part in EVERY box, a kick on it or not: the number at the left stays readable
-    -- (28 Dec, a raid: a cure's picture on the target's target lay on its mana). The button still takes the click up to its edge
-    local edge, own = R, math.max(#shown * s, math.floor(c.w * RD.FOOT_CURE + 0.5)) / math.max(1, #shown)
-    -- no kick: the cures reach the row's left, where a boss's debuff says its seconds. The last one is wide enough for its picture
-    -- to stand clear of them (28 Dec, a raid: "14 s" was cut to "1")
-    local clear = L + s + math.ceil((NS.SG and NS.SG.GAP or 3) / M.u) + math.ceil(1.6 * math.min(13 / M.u, s - 4 / M.u)) + s
+    local edge, from = R, math.max(cut, cl)
     for n, q in ipairs(shown) do
-        local l = n == #shown and cl or R - math.floor(n * (R - cl) / #shown + 0.5)
-        if cl == L and n == #shown - 1 then l = math.max(l, math.min(R - n * s, clear)) end
+        local fl = R - math.floor(n * (R - from) / #shown + 0.5)
+        local l = n == #shown and cl or fl
         RU.Put(q.box, M, l, row[2], edge, row[4])
         q.box:SetFrameLevel(lvl + RD.ROW_UP + 1)
         if q.holder then q.holder:SetFrameLevel(lvl + RD.ROW_UP + 2) end
-        local pl = math.max(l, math.min(edge - s, math.floor(R - (n - 0.5) * own - s / 2 + 0.5)))      -- (its left edge, a whole pixel)
-        if sp.foot and sp.foot.ends and pl < sp.foot.ends then sp.foot.crowd = true end      -- (too narrow for both: the number goes)
-        RD.CurePic(q, s * M.u, 0, (pl + s / 2 - (l + edge) / 2) * M.u)
-        edge = l
+        q.want = { w = edge - fl, off = (fl - l) / 2 * M.u, m = M }
+        RU.CureMark(sp, n, q)
+        edge = fl
+    end
+end
+
+--[[ LIT = THE WHOLE PIECE (28 Dec 2026, Arn: "if you only have interrupt the whole bar before combat is the interrupt button roll
+  it in, if have a clense and a interupt , we split the bar in half before combat no more little icons" ... "nothing to clenser
+  and interupt back to a resource bar"). The clicks stand there from before the pull; lit, a piece is filled from end to end: the
+  spell's name on the cure's colour, on the interrupt the enemy's cast running under it. Two cures side by side: what each takes
+  off in three letters, on its colour. No pictures on it. ]]
+local RD = NS.RD
+RU.FACE = 0.50                                          -- how dark the cure's colour is under white letters
+RU.FACE_SHORT = { Poison = "PSN", Disease = "DIS", Magic = "MAG", Curse = "CUR" }
+function RU.FaceSize(M) return math.min(M.name, M.foot - 2) end
+--- The spell's name, its last word ("Shock") or `short`, whichever fits `w` screen pixels; nil = none.
+function RU.FaceWord(M, w, name, short)
+    if type(name) ~= "string" then return nil end
+    local fs = RU.faceRuler
+    if not fs then fs = CreateFrame("Frame"):CreateFontString(nil, "OVERLAY") RU.faceRuler = fs end
+    RU.Letters(fs, M, RU.FaceSize(M))
+    for i, word in ipairs({ name, name:match("(%S+)$") or name, short }) do
+        fs:SetText(word)
+        local ok, sw = pcall(fs.GetStringWidth, fs)
+        sw = ok and num(sw)
+        if sw and sw > 0 and sw <= (w - (i == 3 and 3 or 8)) * M.u then return word end
+    end
+    return nil
+end
+--- A square picture over a wide piece: its middle band, never squeezed.
+function RU.FacePic(tex, w, h)
+    if not tex.SetTexCoord then return end
+    local x, y = 0.42, 0.42
+    if w >= h then y = x * h / w else x = y * w / h end
+    tex:SetTexCoord(0.5 - x, 0.5 + x, 0.5 - y, 0.5 + y)
+end
+--- `host` filled as a lit piece: { edge, ground, text }. The host is as big as the piece.
+function RU.FaceDress(host, M, w, name, kind)
+    local out, col = host.ruFace, RD.CURE_COL[kind or ""] or RD.COL.green
+    if not out then
+        out = { edge = host:CreateTexture(nil, "BACKGROUND", nil, 1), ground = host:CreateTexture(nil, "BACKGROUND", nil, 2), text = host:CreateFontString(nil, "OVERLAY") }
+        out.edge:SetAllPoints(host)
+        out.text:SetTextColor(1, 1, 1, 1)
+        out.text:SetPoint("CENTER", host, "CENTER", 0, 0)
+        host.ruFace = out
+    end
+    RU.Fill(out.edge, col)
+    out.ground:ClearAllPoints()
+    out.ground:SetPoint("TOPLEFT", host, "TOPLEFT", M.u, -M.u)
+    out.ground:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -M.u, M.u)
+    RU.Fill(out.ground, { col[1] * RU.FACE, col[2] * RU.FACE, col[3] * RU.FACE })
+    RU.Letters(out.text, M, RU.FaceSize(M))
+    out.word = RU.FaceWord(M, w, name, RU.FACE_SHORT[kind or ""])
+    out.text:SetText(out.word or "")
+    return out
+end
+
+--- The interrupt's face over its whole piece: its name on the cast that runs there, else its picture. Out of a fight.
+function RU.KickDress(k, M, w)
+    RD.KickFace(k, M.foot * M.u, 0, w * M.u)
+    if not k.deckWord then
+        local lit = CreateFrame("Frame", nil, k.face)          -- all of it that a cast nobody can stop takes away again (Guard.lua)
+        lit:SetAllPoints(k.face)
+        lit:EnableMouse(false)
+        k.face.lit = lit
+        if k.deckIcon then k.deckIcon:SetParent(lit) end
+        for _, t in ipairs(k.deckRim or {}) do t:SetParent(lit) end
+        k.deckWord = lit:CreateFontString(nil, "OVERLAY", nil, 6)
+        k.deckWord:SetPoint("CENTER", lit, "CENTER", 0, 0)
+        k.deckWord:SetTextColor(1, 1, 1, 1)
+    end
+    RU.Letters(k.deckWord, M, RU.FaceSize(M))
+    local word = RU.FaceWord(M, w, NS.FG and NS.FG.KickSpell and NS.FG.KickSpell() or nil)
+    k.deckWord:SetText(word or "")
+    k.deckWord:Show()
+    if k.deckIcon then
+        k.deckIcon:SetShown(word == nil)
+        RU.FacePic(k.deckIcon, w, M.foot)
+    end
+end
+
+--- The cure's marker, as big as its piece: the game shows it while there is something to cure and nothing else of it is ours. Its
+--- size is fixed when it is made, so every size has its own (kept for when that size comes back). Out of a fight, never in a drag.
+function RU.CureMark(sp, n, q)
+    local FA, want = NS.FA, q.want
+    if not (want and FA and FA.AddSlot) then return false end
+    local M = want.m
+    local key = ("%s:%d:%d:%.3f"):format(tostring(q.cure), want.w, M.foot, M.u)
+    if q.fillKey ~= key then
+        if (InCombatLockdown and InCombatLockdown()) or (NS.SG and NS.SG.Dragging and NS.SG.Dragging()) then return false end
+        RU.CureDrop(q)
+        q.fills = q.fills or {}
+        local rec = q.fills[key]
+        if not rec then
+            local ok, c = pcall(CreateFrame, "AuraContainer", nil, q.holder or RD.frame, "CustomAuraContainerTemplate")
+            if not (ok and c) then return false end
+            rec = { container = c }
+            q.fills[key] = rec
+            c:SetSize(1, 1)
+            c:SetUnit(sp.unit)
+            local types, name, first = nil, q.cure, nil
+            for _, d in ipairs(FA.Cures()) do if d.name == name then types = d.types end end
+            for t in pairs(types or {}) do first = first or t end
+            RU.marks = (RU.marks or 0) + 1
+            rec.slot = FA.AddSlot(c, "BiSCureFill" .. RU.marks, "HARMFUL|RAID_PLAYER_DISPELLABLE", {
+                candidateFilters = { includeDispelTypes = types },
+                initializeFrame = FA.Placed(function(b)
+                    if b.GetRegions then for _, r in ipairs({ b:GetRegions() }) do if r.Hide then pcall(r.Hide, r) end end end
+                    for _, k in ipairs({ "Icon", "icon", "Border", "border", "Count", "count", "Cooldown" }) do
+                        local part = b[k]
+                        if type(part) == "table" and part.Hide then pcall(part.Hide, part) end
+                    end
+                    RU.FaceDress(b, M, want.w, name, first)
+                    if b.EnableMouse then pcall(b.EnableMouse, b, false) end
+                    if b.SetMouseClickEnabled then pcall(b.SetMouseClickEnabled, b, false) end
+                    if not rec.sweep then rec.sweep = RD.Sweep(b) end
+                    if q.container == c then q.sweep = rec.sweep end
+                end, { want.w * M.u, M.foot * M.u }, "CENTER", c, 0, 0),
+            })
+        end
+        q.container, q.fillKey, q.sweep, q.slot = rec.container, key, rec.sweep, rec.slot
+        RD.Resweep(q.sweep)
+        pcall(q.container.SetUnit, q.container, sp.unit)
+        if q.container.SetEnabled then pcall(q.container.SetEnabled, q.container, true) end
+        q.container:Show()
+    end
+    q.container:ClearAllPoints()
+    q.container:SetPoint("CENTER", q.box, "CENTER", want.off, 0)
+    return true
+end
+--- A pretend one on a frame of ours (the setup, the signs' samples): where and how the real one stands.
+function RU.CureLike(fr, q)
+    local want, first = q.want, nil
+    local M = want.m
+    for _, d in ipairs(NS.FA.Cures()) do if d.name == q.cure then for t in pairs(d.types) do first = first or t end end end
+    fr:ClearAllPoints()
+    fr:SetPoint("CENTER", q.box, "CENTER", want.off, 0)
+    fr:SetSize(want.w * M.u, M.foot * M.u)
+    return RU.FaceDress(fr, M, want.w, q.cure, first)
+end
+--- The marker of now put away.
+function RU.CureDrop(q)
+    local c = q.container
+    if c then
+        if c.SetEnabled then pcall(c.SetEnabled, c, false) end
+        c:Hide()
+    end
+    RD.Unsweep(q.sweep)
+    q.container, q.key, q.fillKey, q.sweep = nil, nil, nil, nil
+end
+do      -- the drag is over: the markers in their new size (dragging the width lays nothing again by itself)
+    local let = RD.EndGrip
+    function RD.EndGrip(...)
+        local r = let(...)
+        if r and RU.On() then
+            for _, sp in ipairs(RD.spokes or {}) do
+                if sp.ru then for n, q in ipairs(sp.cures or {}) do if q.placed then RU.CureMark(sp, n, q) end end end
+            end
+        end
+        return r
     end
 end
 

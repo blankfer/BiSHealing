@@ -178,18 +178,21 @@ STATE.classes = STATE.classes or {}
 local SC = {}
 SC[#SC + 1] = { "party", function() party() RD.Arm() end, 3 }
 SC[#SC + 1] = { "raid20", function() raid(20) RD.Arm() end, 2 }
-SC[#SC + 1] = { "roll", function()
+local function reorder(t)
     raid(20)
     local swap = {}
     UnitGUID = function(u) return "Player-1-" .. tostring(swap[u] or u) end
     RD.Arm()
     RD.frame:Show()
+    NSX.RO.Stop()
     local was = NSX.RO.Before()
-    for i = 3, 8 do swap["raid" .. i] = "x" .. i end
-    for _, l in pairs(was) do l.name = "Before" end
+    for i = 3, 8 do swap["raid" .. i] = "raid" .. (i == 3 and 8 or i - 1) end
+    for k, l in pairs(was) do if type(l) == "table" and l.key then l.name = "Before" end end
     NSX.RO.Roll(was)
-    NSX.RO.Draw(0.55)
-end, 3 }
+    NSX.RO.Tick(t)
+end
+SC[#SC + 1] = { "roll", function() reorder(0.05) end, 3 }
+SC[#SC + 1] = { "rollsaid", function() reorder(0.4) end, 3 }
 SC[#SC + 1] = { "raid40", function() raid(40) RD.Arm() end, 2 }
 -- the mini action bars: a shaman who knows everything
 local function shaman()
@@ -312,6 +315,42 @@ local function setup(at, yes)
     for _ = 1, 4 do NSX.RO.SmallTick(1) end
     AS.Draw(1)
 end
+--- What lights fills its piece of the row: `cures` = the names, `kick` false = a class without an interrupt.
+local function lit(cures, kick, n)
+    shaman()
+    if n then raid(n) end
+    local types = { ["Cure Poison"] = "Poison", ["Cure Disease"] = "Disease", Cleanse = "Magic" }
+    NSX.FA.Cures = function()
+        local out = {}
+        for _, name in ipairs(cures) do out[#out + 1] = { name = name, types = { [types[name]] = true } } end
+        return out
+    end
+    NSX.FG.KickSpell = function() return kick ~= false and "Earth Shock" or nil end
+    NSX.FG.KickCast = NSX.FG.KickSpell
+    RD.Arm()
+    RD.Look = function() end
+    for i, sp in ipairs(RD.spokes) do
+        if sp.ru and sp.heal:IsShown() then
+            if kick ~= false and sp.kickPx and sp.bogey:IsShown() and i % 3 ~= 2 then
+                RD.BogeyAlpha(sp.bogey, 1, RD.COL.bogey)
+                sp.castStrip:SetMinMaxValues(0, 1) sp.castStrip:SetValue(0.6)
+                sp.castStrip:SetStatusBarColor(RD.CAST_COL[1], RD.CAST_COL[2], RD.CAST_COL[3]) sp.castStrip:SetAlpha(1)
+                sp.castStrip:Show() sp.bogey.face:SetAlpha(1) sp.bogey:SetAlpha(1) sp.bogey.beat:Show()
+            end
+            for m, q in ipairs(sp.cures) do
+                if q.placed and q.want and (i + m) % 3 ~= 0 then
+                    local fr = CreateFrame("Frame", nil, sp.heal)
+                    fr:SetFrameLevel(sp.heal:GetFrameLevel() + RD.ROW_UP + 3)
+                    NSX.RU.CureLike(fr, q)
+                end
+            end
+        end
+    end
+end
+SC[#SC + 1] = { "lithalf", function() lit({ "Cleanse" }) end, 3 }
+SC[#SC + 1] = { "littwo", function() lit({ "Cure Poison", "Cure Disease" }) end, 3 }
+SC[#SC + 1] = { "litkick", function() lit({}) end, 3 }
+SC[#SC + 1] = { "litraid", function() lit({ "Cure Poison", "Cure Disease" }, true, 20) end, 3 }
 SC[#SC + 1] = { "first", function() setup() end, 4 }
 SC[#SC + 1] = { "firstkick", function() setup("kick", "try") end, 4 }
 SC[#SC + 1] = { "firsttime", function() setup("time", "try") end, 4 }

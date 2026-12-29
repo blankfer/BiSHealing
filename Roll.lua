@@ -70,17 +70,35 @@ function RO.Look(sp)
              group = tag and tag.group:IsShown() and tag.group:GetText() or "" }
 end
 
---- Before the deck is laid out: who stands where. nil = nothing to roll from.
+--- Before the deck is laid out: who stands where. nil = nothing to roll from. LIVE 28 Dec 2026 nothing was seen to roll (Arn:
+--- "its not doing it"): after a fight the deck is laid out several times in a row and the second time took the covers off, so a
+--- roll under way is carried over now (`going`); and a raid's numbers are dealt out anew before we are asked, so who stood
+--- there is what we saw at the last layout (`sp.rollWho`), not what the game says of that number now.
 function RO.Before()
+    local going = {}
+    for i = 1, RO.n do
+        local cv = RO.pool[i]
+        going[cv.key] = { who = cv.who, from = cv.from, t = cv.t }
+    end
     RO.Stop()
     RO.SmallStop()
     if not RO.On() or not (RD.frame and RD.frame:IsShown()) then return nil end
-    local was, any = {}, nil
-    for _, sp in ipairs(RD.spokes) do
+    local was, any, rank = { going = going, rank = {}, at = {}, people = 0 }, nil, RO.Ranks()
+    for i, sp in ipairs(RD.spokes) do
         local l = RO.Look(sp)
-        if l then was[l.key], any = l, true end
+        if l then
+            l.who = sp.rollWho or l.who
+            was[l.key], any = l, true
+            if rank[i] then was.rank[l.who], was.at[rank[i]], was.people = rank[i], l, was.people + 1 end
+        end
     end
     return any and was or nil
+end
+--- { [box] = its place in the order, 1 = first }.
+function RO.Ranks()
+    local out = {}
+    for k, i in ipairs(RD.conOrder or {}) do out[i] = k end
+    return out
 end
 
 local function bar(card)
@@ -145,15 +163,87 @@ function RO.Dress(card, l, M)
     card.back:SetShown(l.name ~= "" or l.group ~= "")
 end
 
+--[[ HOW FAR (28 Dec 2026, Arn: "when they rerank no clean roll with the number of how many up or down"): the same people in
+  another order = everybody who moved says for RO.SAY seconds how many places, an arrow up or down before it, on the left end of
+  the row under the health (no clicks). Somebody came or went = no numbers, all the others only moved up behind them. ]]
+RO.chips, RO.told, RO.nc = {}, {}, 0
+local function chip(n)
+    local h = RO.chips[n]
+    if h then return h end
+    h = CreateFrame("Frame", nil, RD.frame)
+    h:EnableMouse(false)
+    h:SetClipsChildren(true)
+    h.card = CreateFrame("Frame", nil, h)
+    h.ground = h.card:CreateTexture(nil, "BACKGROUND")
+    h.ground:SetAllPoints(h.card)
+    NS.RU.Fill(h.ground, NS.RU.GROUND)
+    h.arrow = {}
+    for i = 1, 5 do h.arrow[i] = h.card:CreateTexture(nil, "OVERLAY") end
+    h.text = h.card:CreateFontString(nil, "OVERLAY")
+    RO.chips[n] = h
+    return h
+end
+--- One number: `by` places up (above 0) or down, on box `sp`.
+function RO.Tell(sp, l, by, t)
+    local RU, M, c = NS.RU, NS.RU.sizes, l.c
+    RO.nc = RO.nc + 1
+    local h = chip(RO.nc)
+    local px, size = math.max(1, math.floor(M.foot / 8)), RU.FaceSize(M)
+    local top, foot = c.row and c.row[2] or c.life - M.foot, c.row and c.row[4] or c.life
+    local said = tostring(math.abs(by))
+    local w = 3 + 5 * px + 3 + math.ceil(#said * size * 0.56) + 3
+    RU.Put(h, M, c.l, top, math.min(c.r, c.l + w), foot)
+    h:SetFrameLevel(l.level + RO.LEVEL + 1)
+    h.card:SetSize(w * M.u, (foot - top) * M.u)
+    local col = by > 0 and RO.GAIN or RU.SOFT
+    local down = math.floor((foot - top - 5 * px) / 2)
+    for i, t2 in ipairs(h.arrow) do                          -- its head, then its stem; for a way down the same upside down
+        local line = by > 0 and i - 1 or 5 - i
+        t2:SetColorTexture(col[1], col[2], col[3], 1)
+        t2:SetSize((i <= 3 and 2 * i - 1 or 1) * px * M.u, px * M.u)
+        t2:ClearAllPoints()
+        t2:SetPoint("TOPLEFT", h.card, "TOPLEFT", (3 + (i <= 3 and 3 - i or 2) * px) * M.u, -(down + line * px) * M.u)
+    end
+    RU.Letters(h.text, M, size)
+    h.text:SetTextColor(col[1], col[2], col[3], 1)
+    h.text:SetText(said)
+    h.text:ClearAllPoints()
+    h.text:SetPoint("LEFT", h.card, "LEFT", (6 + 5 * px) * M.u, 0)
+    h.tall, h.u, h.t, h.by = foot - top, M.u, t, by
+    h:Show()
+end
+
 --- After it: every place somebody else stands in now rolls. Answers how many.
 function RO.Roll(was)
     local RU = NS.RU
-    local M = RU.sizes
-    if not (was and M and RO.On()) then return 0 end
-    for _, sp in ipairs(RD.spokes) do
-        local l = RO.Look(sp)
-        local old = l and was[l.key]
-        if old and old.who ~= l.who then
+    local M = RU and RU.sizes
+    local on = was and M and RO.On()
+    local rank, now2, people, same = RO.Ranks(), {}, 0, true
+    for i, sp in ipairs(RD.spokes or {}) do
+        local l = M and RU.On() and RO.Look(sp) or nil
+        sp.rollWho = l and l.who or nil
+        now2[i] = l
+        if on and l and rank[i] then
+            people = people + 1
+            if not was.rank[l.who] then same = false end
+        end
+    end
+    if not on then return 0 end
+    same = same and people == was.people                          -- (the same people, only their order is new)
+    if not same then RO.told = {} end
+    for i, sp in ipairs(RD.spokes) do
+        local l = now2[i]
+        local old, t = l and was[l.key], 0
+        local going = l and was.going[l.key]
+        if l and not old and same and rank[i] and was.at[rank[i]] then      -- (the boxes have other sizes now: who had this rank)
+            old = was.at[rank[i]]
+            old = { who = old.who, c = l.c, hp = old.hp, pw = l.c.row and old.pw or nil, name = old.name, x = old.x, group = old.group }
+        end
+        if old and old.who == l.who then
+            old = going and going.who == l.who and going.from or nil          -- (laid out again under way: on it goes)
+            if old then t = going.t end
+        end
+        if old then
             local n = RO.n + 1
             local cv = RO.pool[n]
             if not cv then
@@ -168,38 +258,72 @@ function RO.Roll(was)
             RO.Dress(cv.old, old, M)
             RO.Dress(cv.new, l, M)
             cv.tall, cv.u = l.c.b - l.c.t, M.u
+            cv.key, cv.who, cv.from, cv.t = l.key, l.who, old, t
             cv:Show()
         end
+        if l and same and rank[i] then
+            local by = was.rank[l.who] - rank[i]
+            local told = RO.told[l.who]
+            if told and told.t >= RO.SAY then told = nil end
+            if by ~= 0 then told = { by = by + (told and told.by or 0), t = 0 } end
+            if told and told.by == 0 then told = nil end                      -- (back where they were)
+            RO.told[l.who] = told
+            if told then RO.Tell(sp, l, told.by, told.t) RO.chips[RO.nc].told = told end
+        end
     end
-    if RO.n > 0 then
-        RO.t = 0
-        RO.Draw(0)
+    if RO.n > 0 or RO.nc > 0 then
+        RO.Draw()
         RO.driver:Show()
     end
     return RO.n
 end
-
---- Every rolling place at share `p` of its way, on whole screen pixels.
+--- Every cover and every number where its own clock has it; `p` = all of them there (0 to 1).
 function RO.Draw(p)
     for i = 1, RO.n do
         local cv = RO.pool[i]
-        local down = math.floor(cv.tall * p + 0.5)
+        local down = math.floor(cv.tall * (p or RO.Ease(cv.t)) + 0.5)
         cv.old:ClearAllPoints()
         cv.old:SetPoint("TOPLEFT", cv, "TOPLEFT", 0, -down * cv.u)
         cv.new:ClearAllPoints()
         cv.new:SetPoint("TOPLEFT", cv, "TOPLEFT", 0, (cv.tall - down) * cv.u)
     end
+    for i = 1, RO.nc do
+        local h = RO.chips[i]
+        local q = p or RO.Ease(h.t)
+        if h.at ~= q then
+            h.at = q
+            h.card:ClearAllPoints()
+            h.card:SetPoint("TOPLEFT", h, "TOPLEFT", 0, math.floor(h.tall * (1 - q) + 0.5) * h.u)
+        end
+    end
 end
 function RO.Tick(dt)
-    RO.t = RO.t + dt
-    if RO.t >= RO.SECS then return RO.Stop() end
-    RO.Draw(RO.Ease(RO.t))
+    local busy, said = false, false
+    for i = 1, RO.n do
+        local cv = RO.pool[i]
+        cv.t = cv.t + dt
+        if cv.t < RO.SECS then busy = true end
+    end
+    for i = 1, RO.nc do
+        local h = RO.chips[i]
+        h.t = h.t + dt
+        if h.told then h.told.t = h.t end
+        if h.t < RO.SAY then said = true end
+    end
+    if not busy then RO.Uncover() end
+    if not said then return RO.Stop() end
+    if busy or RO.nc > 0 then RO.Draw() end
 end
---- Done, or a pull: the covers go, the real boxes stand there.
-function RO.Stop()
-    if RO.n == 0 then return end
+function RO.Uncover()
     for i = 1, RO.n do RO.pool[i]:Hide() end
     RO.n = 0
+end
+--- Done, or a pull: the covers and the numbers go, the real boxes stand there.
+function RO.Stop()
+    if RO.n == 0 and RO.nc == 0 then return end
+    RO.Uncover()
+    for i = 1, RO.nc do RO.chips[i]:Hide() RO.chips[i].at, RO.chips[i].told = nil, nil end
+    RO.nc = 0
     RO.driver:Hide()
 end
 
@@ -381,7 +505,7 @@ function RO.RowDraw(sp, p)
     b:ClearAllPoints()
     b:SetPoint("TOPLEFT", RD.frame, "TOPLEFT", row[1], up - row[2])
     b:SetPoint("BOTTOMRIGHT", RD.frame, "TOPLEFT", row[3], up - row[4])
-    if sp.kickPx then RD.KickFace(sp.bogey, sp.kickPx, up) end
+    if sp.kickPx then RD.KickFace(sp.bogey, sp.kickPx, up, sp.bogey.wide) end
 end
 
 --- One picture of everything small that rolls or still says its number.
@@ -444,6 +568,7 @@ end
 
 RO.driver = CreateFrame("Frame")
 RO.driver:Hide()
+-- cost: only while a box rolls or says its number (RO.SAY seconds at most)
 RO.driver:SetScript("OnUpdate", function(_, dt) RO.Tick(dt) end)
 RO.small = CreateFrame("Frame")
 RO.small:Hide()
@@ -452,5 +577,5 @@ RO.events = CreateFrame("Frame")
 RO.events:RegisterEvent("PLAYER_REGEN_DISABLED")
 RO.events:RegisterEvent("PLAYER_ENTERING_WORLD")
 RO.events:SetScript("OnEvent", function(_, event)
-    if event == "PLAYER_ENTERING_WORLD" then RO.quiet = now() + RO.QUIET else RO.Stop() end
+    if event == "PLAYER_ENTERING_WORLD" then RO.quiet = now() + RO.QUIET else RO.told = {} RO.Stop() end
 end)

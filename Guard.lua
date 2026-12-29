@@ -118,11 +118,27 @@ end
 
 --- Show the shield on `face` when `tok`'s cast cannot be interrupted. Answers true / false / "secret" (the client's) /
 --- nil (no cast).
+--- The dark plate no wider than the shield.
+function KG.Bare(g, px)
+    px = px or g.px
+    if g.bare == px or not px then return end
+    g.bare = px
+    g.plate:ClearAllPoints()
+    g.plate:SetPoint("CENTER", g, "CENTER", 0, 0)
+    g.plate:SetSize(px * 1.2, px)
+end
 function KG.Paint(face, tok, px)
     local g = KG.Build(face, px)
     if not g then return nil end
     KG.Fit(g, px)
     local ni = KG.Protected(tok)
+    -- the new deck's lit piece (Ruler.lua, RU.KickDress): a cast nobody can stop is nothing to interrupt, so the piece stays the
+    -- resource bar it was, with the shield alone on it
+    if face.lit then
+        KG.Bare(g, tonumber(px))
+        if not secret(ni) then face.lit:SetAlpha(ni == true and 0 or 1)
+        elseif not pcall(face.lit.SetAlphaFromBoolean, face.lit, ni, 0, 1) then face.lit:SetAlpha(1) end
+    end
     if ni == "none" then g:SetAlpha(0) return nil end
     if secret(ni) then
         if not pcall(g.SetAlphaFromBoolean, g, ni, 1, 0) then g:SetAlpha(0) end

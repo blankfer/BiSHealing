@@ -592,7 +592,7 @@ end
 
 --- The rows of the block: each a list of runs (buttons that stand close), each run a list of items.
 function RU.BarRows(set)
-    local first, rest = {}, {}
+    local first, rest, mid, after = {}, {}, { mid = true }, 1
     local function runs(row, items)
         local run, part
         for _, it in ipairs(items) do
@@ -605,8 +605,18 @@ function RU.BarRows(set)
             local row = {}
             runs(row, g.items)
             rest[#rest + 1] = row
-        else runs(first, g.items) end
+        else
+            local own = {}
+            for _, it in ipairs(g.items) do
+                if it.b and it.b.trinket then mid[#mid + 1] = it else own[#own + 1] = it end
+            end
+            runs(first, own)
+            if g.job.key == "mana" then after = #first + 1 end
+        end
     end
+    -- THE TWO TRINKETS SIDE BY SIDE IN THE MIDDLE (28 Dec 2026, Arn: "keep the trinkets in the middle can have empty space to the
+    -- left and right of the two of them but next to each otehr"): mana left of them, the rest right
+    if #mid > 0 then table.insert(first, after, mid) end
     if #first > 0 then table.insert(rest, 1, first) end
     return rest
 end
@@ -630,7 +640,7 @@ function RU.BarBlock(M, w, rows, lines)
                     local gap = #line == 0 and 0 or j == 1 and kind or g
                     local own = s + (it.more or 0)
                     if #line > 0 and line.wide + gap + own > w then line, gap = { wide = 0 }, 0 out[#out + 1] = line end
-                    line[#line + 1] = { it = it, run = i, x = line.wide + gap }
+                    line[#line + 1] = { it = it, run = i, x = line.wide + gap, mid = run.mid }
                     line.wide = line.wide + gap + own
                 end
             end
@@ -669,8 +679,20 @@ function RU.BarBlock(M, w, rows, lines)
             end
             free = 0
         end
+        local a, z
+        for i, p in ipairs(line) do if p.mid then a, z = a or i, i end end
+        if a and not k then                                    -- the trinkets in the middle, what is left of them left, the rest at the right edge
+            local wideOf = line[z].x + s + (line[z].it.more or 0) - line[a].x
+            local low = a > 1 and line[a].x or 0
+            local x = math.max(low, math.min(math.floor((w - wideOf) / 2), line[a].x + free))
+            local by = x - line[a].x
+            for i, p in ipairs(line) do
+                if i > z then p.x = p.x + free elseif i >= a then p.x = p.x + by end
+            end
+            free = 0
+        end
         for i = 2, #line do if line[i].run ~= line[i - 1].run then gaps = gaps + 1 end end
-        if gaps == 0 and #line > 1 and free / (#line - 1) + g <= s then gaps, each = #line - 1, true end      -- (one run alone: its buttons spread, while that still reads as a row)
+        if gaps == 0 and not a and #line > 1 and free / (#line - 1) + g <= s then gaps, each = #line - 1, true end      -- (one run alone: its buttons spread, while that still reads as a row)
         local seen = 0
         for i, p in ipairs(line) do
             if i > 1 and (each or p.run ~= line[i - 1].run) then seen = seen + 1 end

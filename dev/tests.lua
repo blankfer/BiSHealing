@@ -19354,6 +19354,10 @@ do
         RU.old = false
         d.radar.sw = nil
         for _, k in ipairs({ "tools", "totems", "timers", "resbar", "gtag" }) do RD.SetSw(k, true) end
+        local kKS, kKC, kFC = NS.FG.KickSpell, NS.FG.KickCast, NS.FA.Cures          -- (a shaman's: an interrupt and two cures)
+        NS.FG.KickSpell = function() return "Earth Shock" end
+        NS.FG.KickCast = NS.FG.KickSpell
+        NS.FA.Cures = function() return { { name = "Cure Poison", types = { Poison = true } }, { name = "Cure Disease", types = { Disease = true } } } end
         local bad, seen, layouts = {}, {}, 0
         local function no(what, say) bad[what] = bad[what] or tostring(say) bad.n = (bad.n or 0) + 1 end
         local function px(fr, k)
@@ -19396,22 +19400,36 @@ do
                         seen.foot = true
                         if not (same(f[1], b[1]) and same(f[3], b[3]) and same(f[4], b[4]) and same(f[2] - h[4], M.brk)) then no("the resource bar does not line up", at) end
                         letters(sp.foot.pct, k, at)
-                        -- a cure's picture never on the number, nor past the box (28 Dec, a raid)
-                        local from = f[1] + sp.foot.pct.points[1][4] * k
+                        -- lit, a piece is filled from end to end: the interrupt left, the cures right, half each (28 Dec, Arn)
+                        local from, half = f[1] + sp.foot.pct.points[1][4] * k, sp.rowCut and f[1] + sp.rowCut * k
+                        local kick = sp.bogey and sp.kickPx and sp.bogey:IsShown() and px(sp.bogey, k)
+                        local edge, own = f[3], say:find("its own", 1, true)
+                        if kick then
+                            local b2 = sp.bogey.beat
+                            if not (same(b2.__w * k, kick[3] - kick[1]) and same(b2.__h * k, M.foot) and same(kick[1], f[1])) then no("the interrupt does not fill its piece", at) end
+                            if not same(kick[3], half or f[3]) then no("the interrupt's piece is not half / all of the row", at) end
+                            local st = px(sp.castStrip, k)
+                            if not (st and same(st[1], kick[1]) and same(st[3], kick[3])) then no("the cast runs beside the interrupt's piece", at) end
+                        end
                         for _, q in ipairs(sp.cures or {}) do
-                            local pt = q.placed and q.container and q.container.points and q.container.points[#q.container.points]
-                            if pt then
-                                local r, half = px(q.box, k), q.pic * k / 2
-                                local mid = (r[1] + r[3]) / 2 + (pt[4] or 0) * (q.pic / q.px) * k
+                            if q.placed and q.want then
+                                local r, w = px(q.box, k), q.want.w
+                                local left = (r[1] + r[3]) / 2 + q.want.off * k - w / 2
                                 seen.pic = true
-                                if math.abs(mid - half - math.floor(mid - half + 0.5)) > 0.02 then no("a cure's picture between two pixels", at .. " " .. mid) end
-                                if mid - half < r[1] - 0.02 or mid + half > r[3] + 0.02 then no("a cure's picture beside its button", at) end
-                                if sp.foot.crowd and say:find("its own", 1, true) then no("no room for the number at the deck's own size", at) end
-                                -- a boss's debuff beside it: its picture and "14 s" stay clear at the deck's own size (28 Dec, a raid)
-                                local g = NS.SG.Geo(sp)
-                                if say:find("its own", 1, true) and g.row and mid - half < f[1] + (g.tx + 1.6 * math.min(13, g.h - 4)) * k then no("a cure's picture on a debuff's seconds", at .. (" w%g cures%d left%g secs from%g h%g g.w%s rowW%s box%g"):format(f[3] - f[1], #sp.cures, mid - half - f[1], g.tx * k, g.h * k, tostring(g.w), tostring(sp.foot.rowW), b[3] - b[1])) end
-                                if sp.room.tags and not sp.foot.crowd and mid - half < from + M.name * 1.7 then no("a cure's picture on the number", at .. (" %g %g"):format(mid - half, from)) end
+                                if math.abs(left - math.floor(left + 0.5)) > 0.02 then no("a cure's piece between two pixels", at .. " " .. left) end
+                                if left < r[1] - 0.02 or not same(left + w, r[3]) or not same(r[3], edge) then no("a cure's piece beside its button", at) end
+                                local mark = q.fills and q.fills[q.fillKey or ""]
+                                if not (mark and mark.container == q.container and q.fillKey:find(":" .. w .. ":" .. M.foot .. ":", 1, true)) then no("a cure's light has another size", at) end
+                                edge = left
                             end
+                        end
+                        if edge < f[3] then
+                            seen.half = seen.half or half
+                            if not same(edge, half or f[1]) then no("the cures do not fill their part", at .. (" %g %s"):format(edge, tostring(half))) end
+                            local g = NS.SG.Geo(sp)
+                            if half and own and half < f[1] + (g.tx + 1.6 * math.min(13, g.h - 4)) * k then no("a cure on a debuff's seconds", at) end
+                            if half and own and sp.foot.crowd then no("no room for the number at the deck's own size", at) end
+                            if half and sp.room.tags and not sp.foot.crowd and half < from + M.name * 1.7 then no("a cure on the number", at) end
                         end
                     end
                     if sp.dc and sp.dc.row and sp.deckTag and sp.deckTag.ru == sp.dc.ru and sp.deckTag.text:IsShown() then      -- (one that is on)
@@ -19484,9 +19502,10 @@ do
         end
         local n = bad.n or 0
         bad.n = nil
+        NS.FG.KickSpell, NS.FG.KickCast, NS.FA.Cures = kKS, kKC, kFC
         for what, say in pairs(bad) do ok(false, "THE RULER'S DECK: " .. what, say) end
         ok(n == 0, "the ruler's deck: nothing off by a pixel in " .. layouts .. " layouts", n)
-        ok(seen.pic, "(cures' pictures were looked at)")
+        ok(seen.pic and seen.half, "(cures and halves were looked at)")
         ok(layouts > 250 and seen.foot and seen.click and seen.strip and (seen.bars or 0) >= 8, "the bars, the buttons and the strip were really there", tostring(seen.foot) .. tostring(seen.click) .. tostring(seen.strip) .. tostring(seen.bars))
         _G.GetPhysicalScreenSize = kPhys
         -- THE MINI ACTION BARS: whole groups, one line at the left, a group that does not fit starts the next line
@@ -20631,10 +20650,10 @@ do
                 ok(RD.ShieldBandH() > 0 and r.sw.shieldalarm == true, "never mind: your alarm is back")
                 r.sw.shieldalarm, NS.FS.Target, r.sw.rollin, r.sw.toprow = want, target, big, nil
                 RD.Arm()
-                -- the kick's picture and the number under it
+                -- the number
                 local sp = box("party1")
                 local x = sp.foot.pct.points[1][4]
-                ok(x >= RU.sizes.foot * RU.sizes.u, "the number stands beside the kick's picture", x)
+                ok(x == 5 * RU.sizes.u, "the number at the row's left end: at rest it is a resource bar", x)
                 r.sw.kicks = false RD.Arm()
                 ok(box("party1").foot.pct.points[1][4] < RU.sizes.foot * RU.sizes.u, "no kick button: at the left end again")
                 r.sw.kicks = MINE.kicks RD.Arm()
@@ -20685,9 +20704,10 @@ do
             ok(lights == 1, "one of them", lights)
             do
                 local cu = NS.FA.Cures
-                NS.FA.Cures = function() return { "Poison" } end
+                NS.FA.Cures = function() return { { name = "Cure Poison", types = { Poison = true } } } end
+                RD.Arm()
                 FI.Demo("kick")
-                ok(FI.pic and FI.pic:IsShown() and math.abs(FI.pic.tex.__w - RU.sizes.foot * RU.sizes.u) < 0.01, "the cure picture is as high as its row", FI.pic and FI.pic.tex.__w)
+                ok(FI.pic and FI.pic:IsShown() and math.abs(FI.pic.__h - RU.sizes.foot * RU.sizes.u) < 0.01 and FI.pic.__w == box("party2").cures[1].want.w * RU.sizes.u and FI.pic.ruFace, "the cure fills its piece of the row", FI.pic and FI.pic.__w)
                 NS.FA.Cures = cu
             end
             local after = {}
@@ -20807,7 +20827,7 @@ do
             raid(10, even)
             RD.SetDeckSort("group")
             RD.Arm()
-            RO.Stop()
+            RO.Stop() RO.told = {}
             RD.Arm()
             ok(RO.n == 0 and not RO.driver:IsShown(), "laid out again, nobody moved: nothing rolls, nothing runs", RO.n)
             local a, b = spOf("raid3"), spOf("raid4")
@@ -20834,10 +20854,22 @@ do
             q1, q2, q3, q4 = spot(cv.new.hp, cv.new, cv)
             ok(off(q1, q2, q3, q4, spot(a.heal)) < 0.01, "at the end the drawn health lies on the real one, to the pixel", q1 .. " " .. q2 .. " " .. q3 .. " " .. q4)
             ok(RO.Ease(0) == 0 and RO.Ease(RO.SECS) == 1 and RO.Ease(RO.SECS / 2) > 0.8, "quick off, soft landing")
-            local calls = dofile("../_bisdev/dev/cost.lua").Count(function() RO.Tick(0.01) end)
-            ok(calls <= 2 * 4 + 4, "one picture of the roll: four calls a box", calls)
+            local COST = dofile("../_bisdev/dev/cost.lua")
+            local calls = COST.Count(function() RO.Tick(0.01) end)
+            ok(calls <= 2 * 4 + 2 * 2 + 4, "one picture of the roll: four calls a box, two a number", calls)
+            -- HOW FAR (Arn: "with the number of how many up or down")
+            local up, dn = RO.chips[1], RO.chips[2]
+            if up.by < 0 then up, dn = dn, up end
+            ok(RO.nc == 2 and up.by == 1 and dn.by == -1 and up.text.__text == "1" and dn.text.__text == "1", "the two say how far: one up, one down", RO.nc)
+            ok(up.arrow[1].__w < up.arrow[3].__w and up.arrow[1].points[1][5] > up.arrow[3].points[1][5] and dn.arrow[1].points[1][5] < dn.arrow[3].points[1][5], "an arrow up, an arrow down")
+            ok(up.__clips and up.__mouse == false and up.__level > cv.__level, "over the roll, no click on it")
             RO.Tick(RO.SECS)
-            ok(RO.n == 0 and not cv:IsShown() and not RO.driver:IsShown(), "a quarter of a second later it is over, nothing runs")
+            ok(RO.n == 0 and not cv:IsShown() and RO.driver:IsShown() and up:IsShown(), "a quarter of a second later the boxes stand, the numbers stay a moment")
+            ok(up.card.points[1][5] == 0, "(the number has rolled in)")
+            RO.Draw()
+            ok(COST.Count(function() RO.Tick(0.01) end) == 0, "a number standing there asks nothing")
+            RO.Tick(RO.SAY)
+            ok(RO.nc == 0 and not up:IsShown() and not RO.driver:IsShown(), "then they go, nothing runs")
             before = RO.Before()
             swap = {}
             RO.Roll(before)
@@ -20850,10 +20882,43 @@ do
             RD.Arm()
             ok(b ~= nil and RD.deckSorted == "smart", "(another order)")
             RO.Stop()
-            local kArm = RD.conOrder
             STATE.roles = { raid10 = "TANK" }
             RD.Arm()
             ok(RO.n >= 1 and RO.driver:IsShown(), "another main tank: the layout itself starts the roll", RO.n)
+            -- LIVE 28 Dec: after a fight the deck is laid out several times in a row, and the second one ended the roll unseen
+            local n, nc = RO.n, RO.nc
+            RO.Tick(0.05)
+            RD.Arm()
+            RD.Arm()
+            ok(RO.n == n and RO.nc == nc and math.abs(RO.pool[1].t - 0.05) < 1e-9 and RO.pool[1]:IsShown(), "laid out twice more under way: on it rolls from where it was", RO.n .. " of " .. n)
+            local by = 0
+            for i2 = 1, RO.nc do by = by + RO.chips[i2].by end
+            ok(by == 0, "all the ways up and down together are none", by)
+            RO.Tick(RO.SECS)
+            RD.Arm()
+            ok(RO.n == 0 and RO.nc == nc and RO.chips[1].t > RO.SECS, "after it: no second roll, the numbers go on")
+            RO.Stop() RO.told = {}
+            RD.Arm()
+            ok(RO.n == 0 and RO.nc == 0 and not RO.driver:IsShown(), "nobody moved: quiet")
+            -- the boxes have other sizes in the new order (two tanks): who had the place in the order rolls out
+            STATE.roles = { raid10 = "TANK", raid2 = "TANK", raid5 = "TANK" }
+            RD.Arm()
+            ok(RO.n >= 2 and RO.nc >= 2, "another shape of the deck: it still rolls", RO.n)
+            RO.Stop() RO.told = {}
+            -- the raid's numbers are dealt out anew before we are asked: nobody changed place
+            RD.SetDeckSort("group")
+            RD.Arm()
+            RO.Stop() RO.told = {}
+            swap = { raid3 = "raid4", raid4 = "raid3" }
+            RD.Arm()
+            ok(RO.n == 2, "the game's numbers changed hands: seen by who stood there before", RO.n)
+            RO.Stop() RO.told = {} swap = {}
+            RD.Arm() RO.Stop() RO.told = {}
+            swap.raid7 = "new one"
+            RD.Arm()
+            ok(RO.n == 1 and RO.nc == 0, "somebody new: that box rolls, no numbers", RO.n .. " " .. RO.nc)
+            swap = {}
+            RD.Arm() RO.Stop() RO.told = {}
             RD.SetSw("roll", false)
             ok(RO.Before() == nil and RO.n == 0, "switched off: never")
             ok(not RD.Sw("rollbars") and not RD.Sw("rollkick"), "off when it was the one switch for all: the other two stay off")
@@ -25123,17 +25188,17 @@ end)()
             local kLead, kText, kPic, kUnit = g.ru.lead, g.text.__text, g.ru.pic, sp.unit
             g.ru.pic, sp.unit = nil, "party1"
             local function at(name, lead) g.text:SetText(name) g.ru.lead = lead NS.DC.PlaceRow(sp, row) local q = row.points[#row.points] return q[4], q[5] end
-            local x, y = at("Mala", 10)
+            local x, y = at("Bibi", 10)
             ok(math.abs(x - (g.nameX + g.text:GetStringWidth() + 6 * M.u)) < 0.01 and y == -M.u, "a short name: right after it", x)
             x, y = at(("Longname"):rep(9), 10)
             ok(x == M.u and y == -M.u, "a long one keeps its letters: on the group's number", x)
             g.ru.pic = 40
             x, y = at(("Longname"):rep(9), 0)
             ok(x == 40 * M.u and y == -M.u, "no number there: the place kept for it at the tag's end", x)
-            x = at("Mala", 0)
+            x = at("Bibi", 0)
             ok(x < 40 * M.u, "a short name there: right after it", x)
             sp.unit = "targettarget"
-            x = at("Mala", 0)
+            x = at("Bibi", 0)
             ok(x == 40 * M.u, "a target's box: always there, its name changes in a fight", x)
             sp.unit = kUnit
             g.ru.lead, g.ru.pic = kLead, kPic g.text:SetText(kText or "")
@@ -25152,20 +25217,20 @@ end)()
             sp.unit = "pet"
             tag = RU.Tag(sp, M, c, nil, true)
             ok(tag.ru.lead > 0 and tag.ru.pic == wide - M.tag + 1 and tag.nameX + tag.ru.room < tag.ru.pic * M.u, "a pet's box keeps that place too", tostring(tag.ru.pic))
-            x = at("Mala", tag.ru.lead)
+            x = at("Bibi", tag.ru.lead)
             ok(x == tag.ru.pic * M.u, "and the picture always stands there: pets come and go in a fight", x)
             -- another name in the same box: the picture moves with it, in a fight only after it
             sp.unit = "party1"
             tag = RU.Tag(sp, M, c, 1, nil)
             local kBox, kDc, kPlace, moved = RD.BoxName, sp.dc, DC.PlaceRow, 0
-            local said = "Mala"
+            local said = "Bibi"
             RD.BoxName = function() return said end
             DC.PlaceRow = function() moved = moved + 1 return "name" end
             sp.dc = { row = CreateFrame("Frame") }
             RU.Name(sp) moved = 0
             RU.Name(sp)
             ok(moved == 0, "the same name: nothing to do", moved)
-            said = "Legashi" RU.Name(sp)
+            said = "Zippeli" RU.Name(sp)
             ok(moved == 1 and sp.dc.ru == tag.ru, "a longer name: the picture moves along", moved)
             STATE.inCombat = true
             said = "Bo" RU.Name(sp)
@@ -25194,6 +25259,82 @@ end)()
             ok(full > (wide - M.tag) * M.u - 8 * M.u and not sp.deckTag.ru.pic, "no such cue switched on: the name has the room", full)
             DC.Kinds, sp.unit, sp.room = kKinds, kUnit, gKind
             RD.Arm()
+        end
+        do      -- WHAT LIGHTS FILLS ITS WHOLE PIECE, SPLIT BEFORE THE FIGHT; nothing to do = the resource bar (28 Dec, Arn)
+            local FG, FA, KG = NS.FG, NS.FA, NS.KG
+            local kK, kC, kCu, kP, kN = FG.KickSpell, FG.KickCast, FA.Cures, KG.Protected, #RD.spokes
+            local M
+            local function lay(kick, cures)
+                FG.KickSpell, FG.KickCast = function() return kick end, function() return kick end
+                FA.Cures = function()
+                    local out = {}
+                    for i, t in ipairs(cures) do out[i] = { name = "Cure " .. t, types = { [t] = true } } end
+                    return out
+                end
+                RD.Arm()
+                M = RU.sizes
+                local sp
+                for _, q in ipairs(RD.spokes) do if q.unit == "player" and q.ru and q.heal:IsShown() then sp = q end end
+                return sp
+            end
+            local sp = lay("Earth Shock", {})
+            local w = sp and math.floor(sp.heal.__w / M.u + 0.5) or 0
+            ok(sp and sp.kickPx and math.abs(sp.bogey.wide - w * M.u) < 0.01 and not sp.rowCut, "only an interrupt: the whole bar", sp and sp.bogey.wide)
+            ok(sp.bogey.deckWord.__text == "Earth Shock" and not sp.bogey.deckIcon:IsShown(), "its name on it, no picture", sp.bogey.deckWord.__text)
+            ok(sp.foot.pct.points[1][4] == 5 * M.u, "the number at the left end")
+            sp = lay("Earth Shock", { "Poison" })
+            local q = sp.cures[1]
+            ok(math.abs(sp.bogey.wide + q.want.w * M.u - w * M.u) < 0.01 and math.abs(sp.bogey.wide - q.want.w * M.u) <= M.u + 0.01, "both: half and half, nothing between", sp.bogey.wide .. " " .. q.want.w * M.u)
+            local first = q.container
+            ok(first and first.__shown ~= false and first.unit == sp.unit, "the game shows the cure", first and first.unit)
+            sp = lay("Earth Shock", { "Poison", "Disease" })
+            q = sp.cures[1]
+            ok(q.want.w + sp.cures[2].want.w == math.floor(w - sp.bogey.wide / M.u + 0.5) and q.container ~= first and first.__shown == false, "two cures share the cures' half; the old size is put away", q.want.w)
+            local fr = CreateFrame("Frame")
+            ok(RU.CureLike(fr, q).text.__text == "PSN" and fr.ruFace.pic == nil, "too narrow for a name: three letters, no picture", fr.ruFace.text.__text)
+            local marks = RU.marks
+            STATE.inCombat = true
+            q.want.w = q.want.w + 4
+            ok(RU.CureMark(sp, 1, q) == false and RU.marks == marks, "nothing is made in a fight")
+            STATE.inCombat = false
+            q.want.w = q.want.w - 4
+            sp = lay("Earth Shock", { "Poison" })
+            ok(sp.cures[1].container == first and first.__shown ~= false and RU.marks == marks, "a size it had before comes back, nothing new made", RU.marks - marks)
+            sp = lay(nil, { "Poison" })
+            ok(sp.cures[1].want.w == w and not sp.rowCut, "only a cure: the whole bar", sp.cures[1].want.w)
+            sp = lay("Earth Shock", { "Poison" })
+            local face = sp.bogey.face
+            KG.Protected = function() return true end
+            KG.Paint(face, "party1target", sp.bogey.px)
+            ok(face.lit:GetAlpha() == 0 and face.guard:GetAlpha() == 1 and face.guard.plate.__w < sp.bogey.wide / 2, "a cast nobody can stop: the resource bar, a small shield on it", face.guard.plate.__w)
+            KG.Protected = function() return false end
+            KG.Paint(face, "party1target", sp.bogey.px)
+            ok(face.lit:GetAlpha() == 1 and face.guard:GetAlpha() == 0, "one you can stop: lit, no shield")
+            local yes, no = nil, nil
+            face.lit.SetAlphaFromBoolean = function(_, _, a, b) yes, no = a, b end
+            KG.Protected = function() return secret() end
+            KG.Paint(face, "party1target", sp.bogey.px)
+            ok(yes == 0 and no == 1, "hidden in a fight: the game decides", tostring(yes))
+            face.lit.SetAlphaFromBoolean = nil
+            FG.KickSpell, FG.KickCast, FA.Cures, KG.Protected = kK, kC, kCu, kP
+            RD.Arm()
+            -- THE TRINKETS TOGETHER IN THE MIDDLE, whatever stands left and right
+            local set = { { job = { key = "mana" }, items = { { b = {} }, { b = {} }, { b = { trinket = true }, more = 40 } } },
+                { job = { key = "save" }, items = { { b = {} }, { b = { trinket = true }, more = 40 }, { b = {} } } } }
+            local rows = RU.BarRows(set)
+            ok(#rows == 1 and #rows[1] == 3 and rows[1][2].mid and #rows[1][2] == 2, "mana, the two trinkets, the rest")
+            for width = 260, 700, 11 do
+                local at, _, s = RU.BarBlock(M, width, rows, false)
+                local a, b, last
+                for _, p in ipairs(at) do
+                    if p.it.b.trinket then if a then b = p else a = p end end
+                    if p.line == 1 then last = p end
+                end
+                local left, right = a.x, width - (b.x + s + 40)
+                if a.line ~= b.line or b.x - (a.x + s + 40) > 4 then ok(false, "the trinkets stand apart", width) break end
+                if #at > 0 and last == at[#at] and (math.abs(left - right) > 1 or last.x + s ~= width) then ok(false, "not in the middle", width .. " " .. left .. " " .. right) break end
+            end
+            ok(true, "together and in the middle at every width")
         end
         do      -- the shield of a cast you cannot interrupt is as big as the interrupt's picture, not as its button (a grey smear in a raid, 28 Dec)
             local KG = NS.KG

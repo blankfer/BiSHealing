@@ -3007,13 +3007,15 @@ end
 
 --- The kick's picture inside its button: a square of `px` at the button's left end (the deck, whose button is as long as
 --- its half of the row), nil = the whole button, as everywhere else.
-function RD.KickFace(k, px, y)
+function RD.KickFace(k, px, y, w)
     if not (k and k.beat) then return end
     k.px = px                                                  -- (the shield of a cast you cannot interrupt is as big: Guard.lua)
     k.beat:ClearAllPoints()
+    k.wide = w                                                 -- (the new deck: the whole piece of the row, Ruler.lua RU.KickDress)
+    if k.deckWord and not w then k.deckWord:Hide() end
     if px then
-        k.beat:SetSize(px, px)
-        k.beat:SetPoint("LEFT", k, "LEFT", 1, y or 0)
+        k.beat:SetSize(w or px, px)
+        k.beat:SetPoint("LEFT", k, "LEFT", w and 0 or 1, y or 0)
     else
         k.beat:SetAllPoints(k)
     end
@@ -5896,6 +5898,7 @@ local function armCures(sp, unit)
     local cures = (unit and s and FA and FA.Cures and FA.Available and FA.Available()) and FA.Cures() or {}
     -- a box beyond what this spoke needs now: off (its marker stops drawing, its click does nothing)
     for n, c in ipairs(sp.cures) do
+        c.unused = not cures[n] or nil         -- (it takes no part of the row: Ruler.lua, RU.Row)
         if not cures[n] then
             if c.container and c.container.SetEnabled then pcall(c.container.SetEnabled, c.container, false) end
             RD.Unsweep(c.sweep)                -- a marker switched off is fed no sweep (kept, for when it comes back)
@@ -5931,14 +5934,17 @@ local function armCures(sp, unit)
         c.box:EnableMouse(true)
         c.cure = cure.name
         RD.DriveCure(c, unit)
+        -- (the new deck lays its markers itself, as big as their piece of the row: Ruler.lua, RU.CureMark)
+        local fill = NS.RU and NS.RU.On and NS.RU.On() or false
+        if (fill and c.container and not c.fillKey) or (not fill and c.fillKey) then NS.RU.CureDrop(c) end
         -- the client's marker: a diamond in the cure's colour, only while there is something to cure. Built once per
         -- place and cure; a new unit in the same place is only told who to watch.
         local key = cure.name .. ":" .. math.floor(cx + 0.5) .. ":" .. math.floor(cy + 0.5) .. ":" .. px
-        if c.key == key and c.container then
+        if (fill or c.key == key) and c.container then
             pcall(c.container.SetUnit, c.container, unit)
             if c.container.SetEnabled then pcall(c.container.SetEnabled, c.container, true) end
             RD.Resweep(c.sweep)
-        else
+        elseif not fill then
             if c.container and c.container.SetEnabled then pcall(c.container.SetEnabled, c.container, false) end
             c.container, c.key = nil, nil
             RD.Unsweep(c.sweep)                -- the old marker's sweep is fed no more
@@ -8819,7 +8825,7 @@ function RD.Arm()
     RD.ApplyView()                                   -- what steps aside in the console, and the view button
     RD.Paint()
     if RD.Deck() then RD.CueSeed() end               -- (out of a fight here: a login, a /reload, a new group - the cues read the truth)
-    if was then NS.RO.Roll(was) end
+    if NS.RO then NS.RO.Roll(was) end
     return true
 end
 
@@ -9074,6 +9080,12 @@ function RD.CastStrip(sp, lit)
     -- never `x and flag or false`: in a fight the flag is a secret boolean and `and`/`or` test it (live 15 Nov, Radar:5087)
     local ni = false
     if NS.KG then ni = NS.KG.Protected(tok) end
+    if sp.ru and sp.bogey and sp.bogey.wide then                -- (one nobody can stop is no interrupt: the resource bar stays, Guard.lua KG.Paint)
+        b:SetStatusBarColor(A[1], A[2], A[3])
+        if not (NS.Secret and NS.Secret(ni)) then b:SetAlpha(ni == true and 0 or 1)
+        elseif not pcall(b.SetAlphaFromBoolean, b, ni, 0, 1) then b:SetAlpha(1) end
+        return true
+    end
     if NS.Secret and NS.Secret(ni) then
         local tern = C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean
         local drew = false

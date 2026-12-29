@@ -142,18 +142,12 @@ function FI.Demo(key)
             if not p then
                 p = CreateFrame("Frame", nil, RD.conLayer)
                 p:EnableMouse(false)
-                p.tex = p:CreateTexture(nil, "OVERLAY")
-                p.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
                 FI.pic = p
             end
             p:ClearAllPoints()                                       -- (on the row, as big as the row: where the real one lights)
             p:SetAllPoints(c.box)
             p:SetFrameLevel(c.box:GetFrameLevel() + 3)
-            local px = c.pic or 16
-            p.tex:ClearAllPoints()
-            p.tex:SetPoint("CENTER", p, "CENTER", 0, 0)
-            p.tex:SetSize(px, px)
-            p.tex:SetTexture(RD.SpellTex(c.cure))
+            NS.RU.CureLike(p, c)
             p:Show()
         end
     end
