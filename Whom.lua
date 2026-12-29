@@ -461,5 +461,8 @@ ev:SetScript("OnEvent", function(_, e, unit)
 end)
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+-- the other look, or the deck put away and back: on and off with it
+local look = RD.Apply
+function RD.Apply(...) local r = look(...) WH.Arm() return r end
 local apply = RD.SwApply
 function RD.SwApply(...) local r = apply(...) WH.Arm() return r end

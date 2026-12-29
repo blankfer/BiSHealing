@@ -26900,6 +26900,15 @@ end)()
     go(nil) ok(not WH.on, "never outside")
     RD.SetSw("foeall", false)
 
+    -- the other look in the middle of it, and back
+    go("pvp") local ran = ticks - stopped
+    d.look = "classic" RD.Apply()
+    ok(not WH.on and ticks - stopped == ran - 1 and not row("raid2"), "classic put on: it stops with the deck")
+    go("pvp") ok(not WH.on, "a battleground on classic: not ours")
+    d.look = "radar" RD.Apply()
+    ok(WH.on and ticks - stopped == ran and row("raid2") and WH.line:IsShown(), "the deck back in the middle of a battleground: it is there")
+    go(nil)
+
     -- what it costs, forty of them and twenty plates
     go("pvp")
     _G.GetNumGroupMembers = function() return 40 end
