@@ -19407,6 +19407,9 @@ do
                                 if math.abs(mid - half - math.floor(mid - half + 0.5)) > 0.02 then no("a cure's picture between two pixels", at .. " " .. mid) end
                                 if mid - half < r[1] - 0.02 or mid + half > r[3] + 0.02 then no("a cure's picture beside its button", at) end
                                 if sp.foot.crowd and say:find("its own", 1, true) then no("no room for the number at the deck's own size", at) end
+                                -- a boss's debuff beside it: its picture and "14 s" stay clear at the deck's own size (28 Dec, a raid)
+                                local g = NS.SG.Geo(sp)
+                                if say:find("its own", 1, true) and g.row and mid - half < f[1] + (g.tx + 1.6 * math.min(13, g.h - 4)) * k then no("a cure's picture on a debuff's seconds", at .. (" w%g cures%d left%g secs from%g h%g g.w%s rowW%s box%g"):format(f[3] - f[1], #sp.cures, mid - half - f[1], g.tx * k, g.h * k, tostring(g.w), tostring(sp.foot.rowW), b[3] - b[1])) end
                                 if sp.room.tags and not sp.foot.crowd and mid - half < from + M.name * 1.7 then no("a cure's picture on the number", at .. (" %g %g"):format(mid - half, from)) end
                             end
                         end
@@ -25145,6 +25148,47 @@ end)()
             local tag = RU.Tag(sp, M, c, nil, nil)
             local wide = math.floor(110 * RU.NAME_SHARE)
             ok(tag.ru.pic and tag.ru.pic + M.tag - 2 <= wide and tag.nameX + tag.ru.room < tag.ru.pic * M.u, "the name stops before it, it stands inside the tag", tostring(tag.ru.pic))
+            -- a pet: the paw before its name, the same place at the tag's end
+            sp.unit = "pet"
+            tag = RU.Tag(sp, M, c, nil, true)
+            ok(tag.ru.lead > 0 and tag.ru.pic == wide - M.tag + 1 and tag.nameX + tag.ru.room < tag.ru.pic * M.u, "a pet's box keeps that place too", tostring(tag.ru.pic))
+            x = at("Mala", tag.ru.lead)
+            ok(x == tag.ru.pic * M.u, "and the picture always stands there: pets come and go in a fight", x)
+            -- another name in the same box: the picture moves with it, in a fight only after it
+            sp.unit = "party1"
+            tag = RU.Tag(sp, M, c, 1, nil)
+            local kBox, kDc, kPlace, moved = RD.BoxName, sp.dc, DC.PlaceRow, 0
+            local said = "Mala"
+            RD.BoxName = function() return said end
+            DC.PlaceRow = function() moved = moved + 1 return "name" end
+            sp.dc = { row = CreateFrame("Frame") }
+            RU.Name(sp) moved = 0
+            RU.Name(sp)
+            ok(moved == 0, "the same name: nothing to do", moved)
+            said = "Legashi" RU.Name(sp)
+            ok(moved == 1 and sp.dc.ru == tag.ru, "a longer name: the picture moves along", moved)
+            STATE.inCombat = true
+            said = "Bo" RU.Name(sp)
+            ok(moved == 1 and sp.dc.ru == nil, "in a fight it waits", moved)
+            STATE.inCombat = false
+            DC.PlaceRow = kPlace
+            -- (the first repaint after the fight: DC.Arm)
+            local CU, kCu, n = NS.CU, NS.CU.On, 0
+            CU.On = function(key) return key == "armor" end
+            DC.Kinds, sp.dc = kKinds, nil
+            DC.Arm(sp)
+            ok(sp.dc and sp.dc.row, "(a row to try it on)")
+            DC.PlaceRow = function() n = n + 1 return "name" end
+            sp.dc.ru = nil STATE.inCombat = true DC.Arm(sp)
+            ok(n == 0, "a repaint in the fight leaves it", n)
+            STATE.inCombat = false DC.Arm(sp)
+            ok(n == 1 and sp.dc.ru == sp.deckTag.ru, "the first one after it puts it right", n)
+            sp.dc.ru = nil
+            CU.On = function() return false end
+            said = "Another" RU.Name(sp)
+            ok(n == 1 and sp.dc.ru == nil, "a row switched off is left alone", n)
+            DC.PlaceRow, CU.On = kPlace, kCu
+            sp.dc, RD.BoxName, sp.unit = kDc, kBox, "targettarget"
             DC.Kinds = function() return {} end
             local full = RU.Tag(sp, M, c, nil, nil).ru.room
             ok(full > (wide - M.tag) * M.u - 8 * M.u and not sp.deckTag.ru.pic, "no such cue switched on: the name has the room", full)

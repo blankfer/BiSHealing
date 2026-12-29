@@ -180,6 +180,16 @@ function RU.Name(sp)
     local none = not (NS.Secret and NS.Secret(name)) and (name == nil or name == "")
     t.back:SetShown((not none and t.text:IsShown()) or g.lead > 0)
     if YO then YO.Tag(sp, t, g.m) end                      -- (your own number and colours)
+    -- another name = another width: the buff's picture after it moves along (28 Dec, a raid: it stood on a pet's last letter).
+    -- Never in a fight; then it waits for the first repaint after it (DC.Arm)
+    local said = type(name) == "string" and not (NS.Secret and NS.Secret(name)) and name or ""
+    if g.said ~= said then
+        g.said = said
+        if sp.dc and sp.dc.row then
+            sp.dc.ru = nil
+            if not (InCombatLockdown and InCombatLockdown()) and #NS.DC.Kinds() > 0 then sp.dc.ru, sp.dc.where = g, NS.DC.PlaceRow(sp, sp.dc.row) end
+        end
+    end
     return true
 end
 
@@ -214,8 +224,8 @@ function RU.Tag(sp, M, c, group, paw)
     local names = RD.Sw("names")
     local lead = 0
     if paw then lead = M.tag - 1 elseif group then lead = math.ceil(M.name * 0.62) + 2 end
-    -- a box without a group's number keeps a place for one buff's picture at the tag's end (DC.PlaceRow): the name stops before it
-    local pic = lead == 0 and NS.DC and NS.DC.Keeps(sp) and wide - M.tag + 1 or nil
+    -- a box without a group's number (a target's, a pet's) keeps a place for one buff's picture at the tag's end (DC.PlaceRow): the name stops before it
+    local pic = (lead == 0 or paw) and NS.DC and NS.DC.Keeps(sp) and wide - M.tag + 1 or nil
     t.ru = { lead = lead, room = ((pic and pic - 1 or wide) - 8 - lead) * u, m = M, high = c.high, under = c.under, pic = pic }
     t.group:SetText(group and tostring(group) or "")
     t.group:SetShown(group ~= nil and not paw)
@@ -301,8 +311,12 @@ function RU.Row(sp, M, c, kick, lvl)
     -- the pictures stand in the row's right part in EVERY box, a kick on it or not: the number at the left stays readable
     -- (28 Dec, a raid: a cure's picture on the target's target lay on its mana). The button still takes the click up to its edge
     local edge, own = R, math.max(#shown * s, math.floor(c.w * RD.FOOT_CURE + 0.5)) / math.max(1, #shown)
+    -- no kick: the cures reach the row's left, where a boss's debuff says its seconds. The last one is wide enough for its picture
+    -- to stand clear of them (28 Dec, a raid: "14 s" was cut to "1")
+    local clear = L + s + math.ceil((NS.SG and NS.SG.GAP or 3) / M.u) + math.ceil(1.6 * math.min(13 / M.u, s - 4 / M.u)) + s
     for n, q in ipairs(shown) do
         local l = n == #shown and cl or R - math.floor(n * (R - cl) / #shown + 0.5)
+        if cl == L and n == #shown - 1 then l = math.max(l, math.min(R - n * s, clear)) end
         RU.Put(q.box, M, l, row[2], edge, row[4])
         q.box:SetFrameLevel(lvl + RD.ROW_UP + 1)
         if q.holder then q.holder:SetFrameLevel(lvl + RD.ROW_UP + 2) end

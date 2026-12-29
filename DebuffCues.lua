@@ -154,10 +154,10 @@ function DC.PlaceRow(sp, row)
         end
         local most = math.floor(sp.ru.w * NS.RU.CLEAR) * M.u - (M.tag - 2) * M.u
         -- a long name keeps its letters (28 Dec, a raid: "Foodpa(icon)y"): the picture stands on the group's number then, for as
-        -- long as the buff lasts; no number there = the place kept for it at the tag's end (RU.Tag). A target's box always there:
-        -- who it is changes in a fight, and its name with it
+        -- long as the buff lasts; no number there = the place kept for it at the tag's end (RU.Tag). A target's and a pet's box
+        -- always there: who it is changes in a fight, and its name with it
         local x, y = (t.nameX or 0) + wide + 2 * M.u, -M.u
-        if t.ru.pic and (x > most or tostring(sp.unit):find("target$")) then x = t.ru.pic * M.u
+        if t.ru.pic and (x > most or tostring(sp.unit):find("target$") or tostring(sp.unit):find("pet")) then x = t.ru.pic * M.u
         elseif x > most then x = M.u end
         row:SetPoint("TOPLEFT", sp.en and sp.en.bar or sp.heal, "TOPLEFT", x, y)
         return "name"
@@ -283,7 +283,7 @@ function DC.Arm(sp)
             d.ru = nil
         end
         local cut = sp.ru and sp.deckTag and sp.deckTag.ru or false          -- (new at every layout: another width, another place)
-        if d.row and d.ru ~= cut then d.ru, d.where = cut, DC.PlaceRow(sp, d.row) end
+        if d.row and d.ru ~= cut and not inFight then d.ru, d.where = cut, DC.PlaceRow(sp, d.row) end
         for _, c in ipairs({ d.row }) do if c and c.SetEnabled then pcall(c.SetEnabled, c, true) end end
         return true
     end
