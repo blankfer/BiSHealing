@@ -178,7 +178,13 @@ function RU.Name(sp)
     local room = sp.room
     local name = (room and room.name == false) and "" or RD.BoxName(sp.unit, true)
     local YO = NS.YO
-    RU.Cut(t.text, name, YO and g.room - YO.Room(g.m) * g.m.u or g.room)
+    local ours = not (NS.Secret and NS.Secret(name)) and (name == RD.TANK_WORD or name == RD.BOX_WORD.target or name == RD.BOX_WORD.targettarget)
+    if ours then                                           -- (nobody there: no buff's picture and no number to keep a place for, and never "ITS TARGE", seen live 28 Dec)
+        RU.Cut(t.text, name, g.full)
+        if t.text:GetText() ~= name then RU.Cut(t.text, name:match("^%S+"), g.full) end
+    else
+        RU.Cut(t.text, name, YO and g.room - YO.Room(g.m) * g.m.u or g.room)
+    end
     local none = not (NS.Secret and NS.Secret(name)) and (name == nil or name == "")
     t.back:SetShown((not none and t.text:IsShown()) or g.lead > 0)
     if YO then YO.Tag(sp, t, g.m) end                      -- (your own number and colours)
@@ -228,7 +234,7 @@ function RU.Tag(sp, M, c, group, paw)
     if paw then lead = M.tag - 1 elseif group then lead = math.ceil(M.name * 0.62) + 2 end
     -- a box without a group's number (a target's, a pet's) keeps a place for one buff's picture at the tag's end (DC.PlaceRow): the name stops before it
     local pic = (lead == 0 or paw) and NS.DC and NS.DC.Keeps(sp) and wide - M.tag + 1 or nil
-    t.ru = { lead = lead, room = ((pic and pic - 1 or wide) - 8 - lead) * u, m = M, high = c.high, under = c.under, pic = pic }
+    t.ru = { lead = lead, room = ((pic and pic - 1 or wide) - 8 - lead) * u, full = (wide - 8 - lead) * u, m = M, high = c.high, under = c.under, pic = pic }
     t.group:SetText(group and tostring(group) or "")
     t.group:SetShown(group ~= nil and not paw)
     t.group:ClearAllPoints()

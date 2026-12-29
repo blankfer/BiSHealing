@@ -20495,6 +20495,16 @@ do
                 say("number lost") RU.Name(sp)
                 ok(math.abs(wide - cut - YO.Room(RU.sizes) * RU.sizes.u) < 0.01 and YO.Room(RU.sizes) >= 2.5 * RU.sizes.name, "the name gives the number its room", wide - cut)
                 RU.Cut = was
+                do      -- our own words on an empty box: whole ("ITS TARGE", live 28 Dec), into the buff's place too; never half a word
+                    local g, bn = sp.deckTag.ru, RD.BoxName
+                    local room, full = g.room, g.full
+                    ok(full and full >= room, "the whole tag is at least the name's room", full, room)
+                    local function says(word, a, b) RD.BoxName = function() return word end g.room, g.full = a, b RU.Name(sp) return sp.deckTag.text:GetText() end
+                    ok(says("ITS TARGET", 40, 52) == "ITS TARGET", "it takes the empty place", sp.deckTag.text:GetText())
+                    ok(says("ITS TARGET", 40, 45) == "ITS" and says(RD.TANK_WORD, 40, 45) == "TANK'S", "too narrow: its first word, whole", sp.deckTag.text:GetText())
+                    ok(says("Longnameson", 40 + YO.Room(g.m) * g.m.u, 200) == "Longname", "a person keeps the place for the buff", sp.deckTag.text:GetText())
+                    RD.BoxName, g.room, g.full = bn, room, full RU.Name(sp)
+                end
                 put = nil n.SetText = function(_, v) put = v end
                 local pm = FG2.PaintMissing
                 FG2.PaintMissing = function(fs) fs:SetText("1.2k") return true end
