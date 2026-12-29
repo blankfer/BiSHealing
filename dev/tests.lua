@@ -25522,6 +25522,14 @@ end)()
             local w = sp and math.floor(sp.heal.__w / M.u + 0.5) or 0
             ok(sp and sp.kickPx and math.abs(sp.bogey.wide - w * M.u) < 0.01 and not sp.rowCut, "only an interrupt: the whole bar", sp and sp.bogey.wide)
             ok(sp.bogey.deckWord.__text == "Earth Shock" and not sp.bogey.deckIcon:IsShown(), "its name on it, no picture", sp.bogey.deckWord.__text)
+            do      -- a name too long for its piece (a mage's Counterspell): a short word, never a strip of its picture
+                local kKS2, M2 = NS.FG.KickSpell, NS.RU.sizes
+                NS.FG.KickSpell = function() return "Counterspell" end
+                NS.RU.KickDress(sp.bogey, M2, 50)
+                ok(sp.bogey.deckWord.__text == "Kick" and not sp.bogey.deckIcon:IsShown(), "too long for its piece: Kick, no picture", sp.bogey.deckWord.__text)
+                NS.FG.KickSpell = kKS2
+                RD.Arm()
+            end
             ok(sp.foot.pct.points[1][4] == 5 * M.u, "the number at the left end")
             sp = lay("Earth Shock", { "Poison" })
             local q = sp.cures[1]

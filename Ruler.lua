@@ -352,6 +352,7 @@ end
   off in three letters, on its colour. No pictures on it. ]]
 local RD = NS.RD
 RU.FACE = 0.50                                          -- how dark the cure's colour is under white letters
+RU.KICK_WORD = "Kick"
 RU.FACE_SHORT = { Poison = "PSN", Disease = "DIS", Magic = "MAG", Curse = "CUR" }
 function RU.FaceSize(M) return math.min(M.name, M.foot - 2) end
 --- The spell's name, its last word ("Shock") or `short`, whichever fits `w` screen pixels, and its size; nil = none. `short` gets
@@ -422,7 +423,9 @@ function RU.KickDress(k, M, w)
         k.deckWord:SetTextColor(1, 1, 1, 1)
     end
     RU.Letters(k.deckWord, M, RU.FaceSize(M))
-    local word = RU.FaceWord(M, w, NS.FG and NS.FG.KickSpell and NS.FG.KickSpell() or nil)
+    -- (a mage's "Counterspell" is too long for half a row: it said nothing and showed a strip of its picture, live 29 Dec 2026)
+    local word, size = RU.FaceWord(M, w, NS.FG and NS.FG.KickSpell and NS.FG.KickSpell() or nil, RU.KICK_WORD)
+    if size then RU.Letters(k.deckWord, M, size) end
     k.deckWord:SetText(word or "")
     k.deckWord:Show()
     if k.deckIcon then
