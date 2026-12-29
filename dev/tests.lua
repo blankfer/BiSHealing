@@ -25481,6 +25481,18 @@ end)()
         _G.UnitGUID, _G.C_StringUtil, _G.Enum, _G.C_CurveUtil, _G.CreateColor, _G.UnitExists = kGuid, kSU, kEn, kCC, kNew, kExists
         RD.rips = {}
     end
+    do      -- a name the game hides, hides its place as well (28 Dec, a raid: SetPoint's Usage error, six times)
+        local t = CreateFrame("Frame")
+        t.text = t:CreateFontString()
+        t.text.GetPoint = function() return secretString(), t, secretString(), secretNumber(), secretNumber() end
+        local okG, g = pcall(NS.DC.Ghost, { deckTag = t })
+        ok(okG and g and #g.points == 1 and g.points[1][1] == "LEFT" and g.points[1][2] == t.text, "a hidden name: its copy hangs on the name itself", tostring(g))
+        t = CreateFrame("Frame")
+        t.text = t:CreateFontString()
+        t.text.GetPoint = function() return "TOPLEFT", t, "TOPLEFT", 7, -2 end
+        okG, g = pcall(NS.DC.Ghost, { deckTag = t })
+        ok(okG and g and g.points[1][1] == "TOPLEFT" and g.points[1][4] == 7 and g.points[1][5] == -2, "a plain name: where the name stands")
+    end
     for i = 1, 500 do if BOOK[i] or kBook[i] then BOOK[i] = kBook[i] end end
     _G.UnitClass, d.radar.hidden, RD.FORCE_DISC = kCls, kHid, kDisc
     d.look, RU.old, d.radar.sw, d.radar.rollin = kLook, kOld, kSwt, kRoll

@@ -121,7 +121,12 @@ function DC.Ghost(sp)
         local okF, font, size, flags = pcall(t.text.GetFont, t.text)
         g:SetFont(okF and font or DC.FONT, okF and size or 10, okF and flags or "OUTLINE")
         local okP, p, rel, rp, x, y = pcall(t.text.GetPoint, t.text, 1)
-        if okP and p then g:SetPoint(p, rel, rp, x, y) else g:SetPoint("TOPLEFT", t, "TOPLEFT", 4, -3) end
+        -- a name the game hides (made in a fight) hides its own place too, and a hidden place cannot be set again (28 Dec, a
+        -- raid: six errors at 17:23, no picture on that box): then it hangs on the name itself
+        local hid = NS.Secret and (NS.Secret(p) or NS.Secret(rp) or NS.Secret(x) or NS.Secret(y))
+        if okP and hid then g:SetPoint("LEFT", t.text, "LEFT", 0, 0)
+        elseif okP and p then g:SetPoint(p, rel, rp, x, y)
+        else g:SetPoint("TOPLEFT", t, "TOPLEFT", 4, -3) end
         g:SetAlpha(0)
         t.dcGhost = g
     end
