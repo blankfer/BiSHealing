@@ -26369,6 +26369,25 @@ end)()
         for _ = 1, 60 do list:GetScript("OnMouseWheel")(list, -1) end
         ok(list.at == math.max(0, #list.lines - list.n), "no further down than the last line", list.at, #list.lines)
         ok(list.rows[math.min(list.n, #list.lines)]:IsShown(), "the last line stands there")
+        do      -- a switch that is off: a faint track, its knob to be seen on it, in every colour (live 29 Dec 2026: white on white)
+            local wore, keepW, seenOff, seenOn, one = {}, _G.BiSTheme.Glass.Wear, false, false, nil
+            for i = 1, list.n do local b = list.rows[i] if not one and b and b:IsShown() and b.line.kind == "switch" and b.on then one = b.line TB.Flip(one) end end
+            _G.BiSTheme.Glass.Wear = function(x, how, name, a, ...) wore[x] = { name, a or 1 } return keepW(x, how, name, a, ...) end
+            list:Paint()
+            _G.BiSTheme.Glass.Wear = keepW
+            local bad
+            for i = 1, list.n do
+                local b = list.rows[i]
+                if b and b:IsShown() and b.line.kind == "switch" then
+                    local t, k = wore[b.track], wore[b.knob]
+                    if b.on then seenOn = true else seenOff = true if not (t and t[2] <= 0.3 and k[2] == 1 and t[1] == "ink" and k[1] == "ink") then bad = b.line.key end end
+                    if b.on and t[1] ~= "fill" then bad = b.line.key end
+                end
+            end
+            ok(seenOn and not bad, "off is faint with its knob on it, on is filled", bad)
+            ok(seenOff, "one of them was off")
+            if one then TB.Flip(one) end
+        end
         list.at = 0
 
         -- A LINE FOR A FRIEND: everything set here, only what we know, never the clicks

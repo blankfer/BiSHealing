@@ -286,8 +286,8 @@ local function list(p, page, y, rows, w)
         end
         b.keys = {}
         for k = 1, 4 do
-            local q = G.Key(b, { word = "", w = 46, h = 22, size = 13, fn = function() TB.Act(b.line, k) end })
-            q:SetPoint("RIGHT", b, "RIGHT", -8 - (4 - k) * 50, 0)
+            local q = G.Key(b, { word = "", w = 52, h = 22, size = 13, fn = function() TB.Act(b.line, k) end })
+            q:SetPoint("RIGHT", b, "RIGHT", -8 - (4 - k) * 56, 0)
             tells(q, function() return b.line and b.line.tip end)
             b.keys[k] = q
         end
@@ -329,7 +329,7 @@ local function list(p, page, y, rows, w)
         if tex then b.icon:SetTexture(tex) b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
         -- the right side: the knob (and Up), the word, or a number between its keys. The name has the rest
         local wide = self:GetWidth() - 12
-        local right = sw and 48 + (l.up and 44 or 0) or kind == "order" and 208 or kind == "step" and 108 or 8
+        local right = sw and 48 + (l.up and 44 or 0) or kind == "order" and 232 or kind == "step" and 120 or 8
         local says = kind == "option" and (l.on and "on" or "") or l.says or ""
         b.says:ClearAllPoints() b.says:SetPoint("RIGHT", b, "RIGHT", -right, 0)
         b.says:SetWidth(0)
@@ -349,7 +349,8 @@ local function list(p, page, y, rows, w)
         if sw then
             local on = TB.IsOn(l)
             b.on = on
-            G.Wear(b.track, "ground", on and "fill" or "line2")
+            -- (off = a quarter of the letters' colour: "line2" is white in some colours, and the white knob was gone in it, live 29 Dec 2026)
+            G.Wear(b.track, "ground", on and "fill" or "ink", on and 1 or 0.25)
             G.Wear(b.knob, "ground", on and "onFill" or "ink")
             b.knobAt:ClearAllPoints() b.knobAt:SetPoint("LEFT", b.hold, "LEFT", on and 18 or 2, 0)
         end
