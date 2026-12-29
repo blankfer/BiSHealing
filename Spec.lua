@@ -59,7 +59,7 @@ end
 
 --- Your class and which of the three has the most points: "SHAMAN", 3. No second answer = not known, a tie or no points yet.
 function SP.Mine()
-    local ok, _, class = pcall(UnitClass, "player")
+    local ok, _, class = pcall(NS.UnitClass, "player")
     class = ok and NS.Plain(class) or nil
     local best, most, tie = nil, 0, false
     for i, g in ipairs(SP.Groups() or {}) do

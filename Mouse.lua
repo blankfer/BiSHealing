@@ -82,7 +82,7 @@ FM.CLASS_DEFAULTS = {
 function FM.Defaults()
     local class
     if UnitClass then
-        local ok, _, token = pcall(UnitClass, "player")
+        local ok, _, token = pcall(NS.UnitClass, "player")
         if ok then class = token end
     end
     local list = FM.CLASS_DEFAULTS[class or ""] or {}
@@ -531,7 +531,7 @@ FM.RES = { SHAMAN = { "Ancestral Spirit" }, PRIEST = { "Resurrection" }, PALADIN
 function FM.ResSpell()
     local d = NS.DB and NS.DB()
     if type(d) == "table" and d.resClick == false then return nil end
-    local class = UnitClass and NS.Plain(select(2, UnitClass("player"))) or nil
+    local class = UnitClass and NS.Plain(select(2, NS.UnitClass("player"))) or nil
     for _, name in ipairs(FM.RES[class or ""] or {}) do
         if #FM.BookIds(name) > 0 then return name end
     end
@@ -548,7 +548,7 @@ end
 --- This character's palette: { name, id (the highest trained rank's), rank } in class order. `list` is
 --- FM.PALETTE (the heals, the default) or FM.HARM_PALETTE (the hostile side).
 function FM.Palette(list)
-    local class = UnitClass and select(2, UnitClass("player"))
+    local class = UnitClass and select(2, NS.UnitClass("player"))
     local out = {}
     for _, name in ipairs((list or FM.PALETTE)[class or ""] or {}) do
         local ranks = FM.Ranks(name)
@@ -905,7 +905,7 @@ function FM.RangeSpell()
     -- select(2, ...), not `local _, class = UnitClass and UnitClass(...)`: `x and f()` keeps only
     -- f's FIRST return, so that line left `class` nil and no class heal was ever asked (7 Oct -
     -- the truncated-returns landmine, which the suite caught and bislint did not)
-    local class = UnitClass and select(2, UnitClass("player"))
+    local class = UnitClass and select(2, NS.UnitClass("player"))
     -- in a FIXED order: `pairs` has none, and between two equal heals the winner would be chance
     local defaults = FM.CLASS_DEFAULTS[class or ""] or {}
     for _, k in ipairs({ "left", "right", "shift-left" }) do add(defaults[k]) end
@@ -1066,6 +1066,7 @@ end
 --- The book as last read, or read now. Second return: the old book's table, filled only when a
 --- caller needs it (pass true).
 function book.get(wantOld)
+    if NS.asBook then return NS.asBook end               -- (the probe pretends a class: its book, Studio.lua)
     local now = GetTime and GetTime()
     local fresh = book.names and now and book.at and (now - book.at) >= 0 and (now - book.at) < FM.BOOK_TTL
     if not fresh then

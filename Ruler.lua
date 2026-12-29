@@ -88,13 +88,14 @@ function RU.Sizes(raid)
     local RD, k = NS.RD, RU.Per()
     local row, tall = RD.SwIcons(), RD.BoxHeight()
     local words = NS.YO and NS.YO.Letters() or 100                       -- (your letters, Yours.lua)
-    local key = ("%s %.4f %s %d %d"):format(raid and "raid" or "party", k, row and "row" or "bare", tall, words)
+    local lanes = NS.DH and NS.DH.Lanes and NS.DH.Lanes() or 1                -- (a line for each of your spells: a higher gap)
+    local key = ("%s %.4f %s %d %d %d"):format(raid and "raid" or "party", k, row and "row" or "bare", tall, words, lanes)
     if RU.key == key then return RU.sizes end
     if NS.YO then NS.YO.Dye() end
     local N = raid and RU.NOM.raid or RU.NOM.party
     local function px(v, least) return math.max(least or 1, math.floor(v * k + 0.5)) end
     local M = { k = k, u = 1 / k, raid = raid and true or false, cell = px(N.w), dw = px(N.dw), gap = px(RU.GAP, 5),
-                edge = px(RU.EDGE, 2), brk = row and px(RU.BREAK, 4) or 0, foot = row and px(N.row, 13) or 0,
+                edge = px(RU.EDGE, 2), lanes = lanes, brk = row and px(RU.BREAK, 4) + (lanes - 1) * (px(RU.EDGE, 2) + 1) or 0, foot = row and px(N.row, 13) or 0,
                 name = px(N.name * words / 100, RU.LEAST), pad = px(RU.PAD), icon = px(16) }
     M.tag = M.name + 3
     local function high(h)
@@ -347,6 +348,7 @@ function RU.FaceSize(M) return math.min(M.name, M.foot - 2) end
 --- smaller first, then its first letter alone: a lit cure always says what it takes off (28 Dec, live: an empty green box).
 function RU.FaceWord(M, w, name, short)
     if type(name) ~= "string" then return nil end
+    name = name:gsub("%s*%b()$", "")                       -- (Forever's "Feral Charge (Bear)": the button says Charge, not (Bear))
     local fs = RU.faceRuler
     if not fs then fs = CreateFrame("Frame"):CreateFontString(nil, "OVERLAY") RU.faceRuler = fs end
     local size = RU.FaceSize(M)
@@ -577,12 +579,11 @@ function RU.Word(sp)
 end
 --- WHERE A WORD STANDS on a health (the cue, DEAD, OFFLINE, the res picture): at its left, under the name, after the small
 --- icons' places. In units: x from the health's left, y from its middle, how wide it may be, the letters' size and least.
-function RU.At(sp)
+function RU.At(sp, dead)
     local c, M = sp.ru, RU.sizes
     if not (c and M) then return nil end
-    local s, n = RU.Small(sp), 0
-    if not c.tight and NS.DH and NS.DH.Places then n = NS.DH.Places(sp) end
-    local x = 4 + n * (s + 1) + (n > 0 and 2 or 0)
+    local wide = not dead and not c.tight and NS.DH and NS.DH.Wide and NS.DH.Wide(sp) or 0         -- your heals over time stand before it (the dead have none)
+    local x = 4 + wide + (wide > 0 and 2 or 0)
     local size, least = RU.Word(sp)
     local clear = math.floor(c.w * RU.CLEAR)
     return { x = x * M.u, y = RU.Mid(sp), room = math.max(0, clear - x - 4) * M.u, size = size, least = least, m = M,

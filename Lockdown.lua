@@ -139,6 +139,16 @@ function NS.Plain(v)
     return v
 end
 
+--- Your class, as the game says it; while the probe pretends another (Studio.lua, ST.Class) that one. Never another unit's.
+function NS.UnitClass(unit)
+    if NS.asClass and unit == "player" then return NS.asClass, NS.asClass end
+    return UnitClass(unit)
+end
+--- A spell's picture by its name; a pretend class's spells are not in this character's book, so by their id.
+function NS.SpellPic(spell)
+    return C_Spell.GetSpellTexture(NS.asIds and NS.asIds[spell] or spell)
+end
+
 --- ONE AURA, BY SPELL ID -- and the only way to ask that works while auras are secret (1 Oct 2026).
 ---
 --- `NS.Restricted()` above exists because the INDEX walk hard-errors under instance restrictions.

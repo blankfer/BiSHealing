@@ -240,7 +240,7 @@ local function off(list) wake(list, false) end
 TP.KEEP = 6                                          -- widths remembered (a party, a raid, back): never built twice
 --- One container of the game's on the button, its own button `w` wide at the right end or over it all.
 local function cover(b, ids, g, dress, w)
-    local ok, c = pcall(CreateFrame, "AuraContainer", nil, b, "CustomAuraContainerTemplate")
+    local ok, c = pcall(FA.NewRow, b)
     if not (ok and c) then return nil end
     c:SetSize(1, 1)
     c:SetPoint("RIGHT", b, "RIGHT", 0, 0)
@@ -255,6 +255,17 @@ local function cover(b, ids, g, dress, w)
     if c.SetEnabled then pcall(c.SetEnabled, c, true) end
     if c.UpdateAllAuras then pcall(c.UpdateAllAuras, c) end
     return c
+end
+
+--- The probe pretends a class (Studio.lua): what was built is put aside, answered, and handed back after (`kept`). A made-up row
+--- must never be found again as your own.
+function TP.Swap(kept)
+    local b = TP.b
+    if not b then return nil end
+    off(b.covers)
+    local was = b.kept
+    b.sig, b.covers, b.kept = nil, nil, kept
+    return was
 end
 
 -- ------------------------------------------------------------------ its place
@@ -292,7 +303,7 @@ function TP.Lay()
     table.sort(list)
     local tex
     if C_Spell and C_Spell.GetSpellTexture then
-        local ok, x = pcall(C_Spell.GetSpellTexture, name)
+        local ok, x = pcall(NS.SpellPic, name)
         tex = ok and NS.Plain(x) or nil
     end
     local sig = ("%s|%s|%s|%d|%d|%.4f"):format(name, table.concat(list, ","), tostring(tex), r - l, h, M.u)
@@ -385,44 +396,9 @@ function TP.SetGround(key)
 end
 RD.SW_AFTER = RD.SW_AFTER or {}
 RD.SW_AFTER.ground = function(p, y, font)
-    local h, w = RD.SW_ROW_H or 18, (RD.SW_W or 200) - 8
-    local row = CreateFrame("Frame", nil, p)
-    row:SetPoint("TOPLEFT", p, "TOPLEFT", 4, y)
-    row:SetSize(w, h)
-    row.b = {}
-    function row:Paint()
-        local now = TP.GroundOf()
-        for i, b in ipairs(self.b) do
-            local on = TP.GROUNDS[i] == now
-            b.text:SetTextColor(on and 1 or 0.55, on and 1 or 0.6, on and 1 or 0.62, 1)
-            b.under:SetShown(on)
-        end
-    end
-    local x = 24
-    for i, g in ipairs(TP.GROUNDS) do
-        local b = CreateFrame("Button", nil, row)
-        b.text = b:CreateFontString(nil, "OVERLAY")
-        b.text:SetFont(font, 10, "")
-        b.text:SetPoint("LEFT", b, "LEFT", 0, 0)
-        b.text:SetText(g.word)
-        local ok, tw = pcall(b.text.GetStringWidth, b.text)
-        tw = math.min(ok and type(tw) == "number" and tw > 0 and tw or 60, (w - 24) / 3 + 8)
-        b:SetPoint("LEFT", row, "LEFT", x, 0)
-        b:SetSize(tw + 4, h)
-        x = x + tw + 10
-        b.hl = b:CreateTexture(nil, "HIGHLIGHT")
-        b.hl:SetAllPoints(b)
-        b.hl:SetColorTexture(1, 1, 1, 0.14)
-        b.under = b:CreateTexture(nil, "ARTWORK")
-        b.under:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 1)
-        b.under:SetSize(tw, 1)
-        b.under:SetColorTexture(1, 1, 1, 0.8)
-        b:SetScript("OnClick", function() TP.SetGround(g.key) row:Paint() end)
-        row.b[i] = b
-    end
-    row:Paint()
+    local low, row = RD.ChoiceRow(p, y, font, TP.GROUNDS, TP.GroundOf, TP.SetGround)
     p.groundRow = row
-    return y - h, row
+    return low, row
 end
 table.insert(RD.SW, 1, { key = "ground", group = "LOOK", name = "Dark ground behind it", layout = true,
     tip = "One dark ground behind the whole deck, so the world does not shine through the gaps and the dimmed boxes." })

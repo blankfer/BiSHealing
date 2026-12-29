@@ -50,7 +50,7 @@ function FS.List()
     -- is switched on again. Before 1.0 `none` only ever sat on an empty list, so this reads it the same.
     if type(own) == "table" and own.none then return {} end
     if type(own) == "table" and #own > 0 then return own end
-    local class = UnitClass and NS.Plain(select(2, UnitClass("player"))) or nil
+    local class = UnitClass and NS.Plain(select(2, NS.UnitClass("player"))) or nil
     return FS.CLASS[class or ""] or {}
 end
 

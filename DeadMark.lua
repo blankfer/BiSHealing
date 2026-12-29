@@ -53,7 +53,7 @@ local function knows(spell)
 end
 local function tex(spell)
     if not (spell and C_Spell and C_Spell.GetSpellTexture) then return nil end
-    local ok, t = pcall(C_Spell.GetSpellTexture, spell)
+    local ok, t = pcall(NS.SpellPic, spell)
     return ok and t or nil
 end
 
@@ -204,7 +204,7 @@ function DM.Paint(sp)
     local h = e.bar.GetHeight and e.bar:GetHeight()
     if type(h) ~= "number" or h <= 0 then h = DM.ICON_MAX + 4 end
     local s = math.max(DM.ICON_MIN, math.min(DM.ICON_MAX, h - 4))
-    local at = sp.ru and NS.RU.At(sp) or nil
+    local at = sp.ru and NS.RU.At(sp, true) or nil
     if at then s = at.pic end
     if m.size ~= s then m:SetSize(s, s) m.size = s end
     if m.at ~= (at and sp.ru) then DM.Stand(m, e, at, at and sp.ru) end

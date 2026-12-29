@@ -67,6 +67,12 @@ function FA.Available()
     return FA.available
 end
 
+--- The game's row of auras on `parent`; while the probe pretends a class (Studio.lua), one of ours that shows pretend ones.
+function FA.NewRow(parent)
+    if FA.Pretend then return FA.Pretend(parent) end
+    return CreateFrame("AuraContainer", nil, parent, "CustomAuraContainerTemplate")
+end
+
 --- One slot on a container, whichever method this build ships. AddAuraSlot is a single marker
 --- (what a dispel highlight wants); AddAuraGroup is the many-buttons form. Older or newer builds
 --- may have only one of them, so try both rather than assume.
@@ -188,7 +194,7 @@ end
 --- The cures this character can cast, in box order: { name =, types = } - at most FA.CURE_MAX.
 function FA.Cures()
     if not FA.CuresOn() then return {} end
-    local class = UnitClass and NS.Plain(select(2, UnitClass("player"))) or nil
+    local class = UnitClass and NS.Plain(select(2, NS.UnitClass("player"))) or nil
     local out = {}
     for _, c in ipairs(FA.CURES[class or ""] or {}) do
         if not (c.unless and known(c.unless)) then
@@ -260,10 +266,11 @@ function FA.Again(sp)
     for _, k in ipairs(FA.ROWS) do
         local h = sp[k]
         if h and FA.Ask(h.row or h.container) then n = n + 1 end
+        if h and h.more then FA.Ask(h.more) end
     end
     return n
 end
-FA.ROWS = { "sg", "dc", "dh", "bd", "hp", "hc" }      -- signs, cue icons, your heals over time, boss debuff, heal past, the painted cue
+FA.ROWS = { "sg", "dc", "dh", "dd", "bd", "hp", "hc" }      -- signs, cue icons, your heals over time, your damage over time, boss debuff, heal past, the painted cue
 --- A target box with nobody in it (a hidden answer is not "nobody").
 function FA.Nobody(unit)
     if not UnitExists then return false end
@@ -555,7 +562,7 @@ end
 function FA.Hots()
     local d = NS.DB and NS.DB()
     if type(d) == "table" and d.hots == false then return {} end
-    local class = UnitClass and NS.Plain(select(2, UnitClass("player"))) or nil
+    local class = UnitClass and NS.Plain(select(2, NS.UnitClass("player"))) or nil
     return FA.HOTS[class or ""] or {}
 end
 

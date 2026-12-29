@@ -49,7 +49,7 @@ local function ask(f, ...)
     if not ok then return nil end
     return NS.Plain(v)
 end
-local function class() return NS.Plain(select(2, UnitClass("player"))) end
+local function class() return NS.Plain(select(2, NS.UnitClass("player"))) end
 
 -- ------------------------------------------------------------------ the switch
 local at
@@ -356,7 +356,7 @@ function RI.Row(parent, e, o)
     local wide = bar and o.w or pic and tall or math.floor(w + size + 0.5)
     local function side(text)
         return { text = text, size = size, pic = pic, ink = o.first and RI.WHITE or RI.DARK, ground = o.first and RI.RED or RI.AMBER,
-                 icon = pic and (ask(C_Spell and C_Spell.GetSpellTexture, (RI.Spell(e))) or (e.hand and ask(GetInventoryItemTexture, "player", 16 + e.hand)) or 136048) }
+                 icon = pic and (ask(NS.SpellPic, (RI.Spell(e))) or (e.hand and ask(GetInventoryItemTexture, "player", 16 + e.hand)) or 136048) }
     end
     local d = RI.Wheel(row, wide, tall, side(row.word), o.keep)
     if not d then return nil end
@@ -744,7 +744,7 @@ function RI.Paint()
             row.text:SetText((r.place and r.place .. ". " or "") .. RI.Word(r.e))
             row.text:SetTextColor(c[1], c[2], c[3], 1)
             row.fill:SetShown(r.place ~= nil) row.up:SetShown(r.place ~= nil) row.down:SetShown(r.place ~= nil)
-            row.icon:SetTexture(ask(C_Spell and C_Spell.GetSpellTexture, RI.Spell(r.e)) or 136048)
+            row.icon:SetTexture(ask(NS.SpellPic, RI.Spell(r.e)) or 136048)
         end
     end
     local on = RD.Sw("rollin")

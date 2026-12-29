@@ -2646,7 +2646,7 @@ FG.PVP_W = math.floor(FRAME_W / 2)       -- half a member cell: about square (Ar
 -- is the Felhunter's, found through FM.PET_SPELLS; a protection warrior's Pummel needs Berserker Stance (FG.KICK_STANCE).
 FG.KICK = {
     SHAMAN = { "Earth Shock" }, ROGUE = { "Kick" }, WARRIOR = { "Pummel", "Shield Bash" }, MAGE = { "Counterspell" },
-    PALADIN = { "Hammer of Justice" }, PRIEST = { "Silence" }, DRUID = { "Feral Charge", "Bash" },
+    PALADIN = { "Hammer of Justice" }, PRIEST = { "Silence" }, DRUID = { "Feral Charge (Bear)", "Feral Charge", "Bash" },
     WARLOCK = { "Spell Lock", "Death Coil" }, HUNTER = { "Scatter Shot" },
 }
 -- PUMMEL OR SHIELD BASH, BY STANCE: Pummel is Berserker Stance only (stance 3), Shield Bash Battle or Defensive with a
@@ -2669,7 +2669,7 @@ FG.KICK_DIM, FG.KICK_SIZE, FG.KICK_BOUNCE, FG.KICK_GAP = 0, 20, 1.35, 1
 --- layout asks again (FG.kickSpell = nil) so a spell learned since shows at the next roster change.
 function FG.KickSpell()
     if FG.kickSpell ~= nil then return FG.kickSpell or nil end
-    local okC, _, class = pcall(UnitClass, "player")
+    local okC, _, class = pcall(NS.UnitClass, "player")
     class = okC and NS.Plain(class) or nil
     for _, name in ipairs(FG.KICK[class or ""] or {}) do
         if NS.FM and NS.FM.BookIds and #NS.FM.BookIds(name) > 0 then FG.kickSpell = name return name end
@@ -2682,7 +2682,7 @@ end
 --- (FG.backupSpell), and again at each layout, with the interrupt.
 function FG.BackupSpell()
     if FG.backupSpell ~= nil then return FG.backupSpell or nil end
-    local okC, _, class = pcall(UnitClass, "player")
+    local okC, _, class = pcall(NS.UnitClass, "player")
     class = okC and NS.Plain(class) or nil
     local main = FG.KickSpell()
     for _, name in ipairs(FG.BACKUP[class or ""] or {}) do
@@ -2708,6 +2708,7 @@ function FG.BackupIcon() return iconOf(FG.BackupSpell()) end
 function FG.KickCast()
     local name = FG.KickSpell()
     if not name then return nil end
+    if name:sub(-1) == ")" then return name .. "()" end        -- (Forever's "Feral Charge (Bear)": the game would read the end as a rank)
     local ranks = NS.FM and NS.FM.Ranks and NS.FM.Ranks(name) or {}
     local low = ranks[1] and ranks[1].rank
     return (NS.FM and NS.FM.Cast) and NS.FM.Cast(name, low) or name
@@ -2715,7 +2716,7 @@ end
 
 --- The stance-picked kick as macro text aimed at `tok`, or nil (not a warrior, or not both trained).
 function FG.KickStanceMacro(tok)
-    local okC, _, class = pcall(UnitClass, "player")
+    local okC, _, class = pcall(NS.UnitClass, "player")
     local st = FG.KICK_STANCE[okC and NS.Plain(class) or ""]
     if not st or type(tok) ~= "string" or not (NS.FM and NS.FM.BookIds) then return nil end
     if #NS.FM.BookIds(st.first) == 0 or #NS.FM.BookIds(st.other) == 0 then return nil end

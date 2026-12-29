@@ -68,7 +68,7 @@ function RU.Learn()
     RU.one = nil
     local ok, cls = false, nil
     if UnitClass then
-        local fine, _, token = pcall(UnitClass, "player")
+        local fine, _, token = pcall(NS.UnitClass, "player")
         ok, cls = fine, plain(token)
     end
     local spell = ok and RU.BIG[cls or ""]

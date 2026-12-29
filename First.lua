@@ -109,7 +109,7 @@ function FI.People(kind)
         out[i] = q
     end
     local ok, name = pcall(UnitName, "player")
-    local okC, _, class = pcall(UnitClass, "player")
+    local okC, _, class = pcall(NS.UnitClass, "player")
     out[1].name = ok and NS.Plain(name) or "You"
     out[1].class = okC and NS.Plain(class) or out[1].class
     return out

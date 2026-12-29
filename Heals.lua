@@ -81,7 +81,7 @@ end
 function FE.Probe()
     local out = {}
     local function line(fmt, ...) out[#out + 1] = select("#", ...) > 0 and fmt:format(...) or fmt end
-    local _, class = ask(UnitClass, "player")
+    local _, class = ask(NS.UnitClass, "player")
     class = plain(class)
     local level = ask(UnitLevel, "player")
     line("BiS Healing heals probe - %s level %s, %s", show(class), show(level),
@@ -262,7 +262,7 @@ end
 FE.kept = {}
 function FE.Keep(class)
     if not class then
-        local _, c = ask(UnitClass, "player")
+        local _, c = ask(NS.UnitClass, "player")
         class = plain(c)
     end
     local crit = plain(ask(GetSpellCritChance, FE.SCHOOL[class or ""] or 2))
@@ -276,7 +276,7 @@ end
 
 --- Everything the window shows, read now: { mana, regen, crit, bonus, rows = { ... } }.
 function FE.Data()
-    local _, class = ask(UnitClass, "player")
+    local _, class = ask(NS.UnitClass, "player")
     class = plain(class)
     local d = { mana = plain(ask(UnitPowerMax, "player", 0)) or 0, rows = {} }
     -- HIDDEN IN A FIGHT, SO REMEMBERED (15 Dec 2026, Arn's screenshot: "+0 healing 0.0% crit ... 0.0 mana a second back
@@ -697,7 +697,7 @@ function FE.Paint()
     local top, second = best[1], best[2]
     f.pick.id = top and top.id or nil
     if top then
-        local tex = C_Spell and ask(C_Spell.GetSpellTexture, top.id)
+        local tex = C_Spell and ask(NS.SpellPic, top.id)
         f.pick.icon:SetTexture(plain(tex) or "Interface\\Icons\\INV_Misc_QuestionMark")
         f.pick:Show()
     else

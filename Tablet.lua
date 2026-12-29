@@ -190,6 +190,13 @@ TB.MORE = {
             NS.TP.SetGround(nextOf(keys, NS.TP.GroundOf().key))
         end }
     end,
+    hotrow = function()
+        return { kind = "choice", name = "How they show", says = NS.DH.Picked().word, tip = "Next to end: one picture with its seconds. Every one: a picture each. Lines: under the health.", act = function()
+            local keys = {}
+            for i, l in ipairs(NS.DH.LOOKS) do keys[i] = l.key end
+            NS.DH.SetLook(nextOf(keys, NS.DH.Picked().key))
+        end }
+    end,
     timers = function()
         local words = {}
         for i, slot in ipairs(RU.TotemOrder()) do words[i] = { slot = slot, word = RU.TOTEM_WORD[slot] } end
@@ -548,7 +555,7 @@ function TB.Party()
     local half = (P.w - gap) / 2
     local how, num, gold = YO.Get("colour"), YO.Get("num"), YO.Get("ring")
     local kick, cure = RD.Sw("kicks") and FG.KickSpell() ~= nil, RD.Sw("cures") and NS.FA and NS.FA.Cures and #NS.FA.Cures() > 0
-    local me = UnitClass and NS.Plain(select(2, UnitClass("player"))) or "SHAMAN"
+    local me = UnitClass and NS.Plain(select(2, NS.UnitClass("player"))) or "SHAMAN"
     local top = 0
     for i, b in ipairs(P.boxes) do
         local who, wide = b.who, i == 1 and P.w or half

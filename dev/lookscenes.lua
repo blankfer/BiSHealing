@@ -510,6 +510,19 @@ SC[#SC + 1] = { "tabclicks", function() tablet("clicks", binds) NSX.TB.Press("le
 SC[#SC + 1] = { "tabdeck", function() tablet("deck") end, 2 }
 SC[#SC + 1] = { "tabbars", function() tablet("bars") end, 2 }
 SC[#SC + 1] = { "tabcues", function() tablet("cues") end, 2 }
+-- every class as the probe's own stage makes it (29 Dec): cls-druid, cls-druid-lines ... (Studio.lua, ST.Classes)
+for _, z in ipairs(NSX.Studio.Classes()) do
+    if z.id ~= "sorted" then
+        SC[#SC + 1] = { "cls-" .. z.id, function()
+            AuraContainerSortMethod = { ExpirationOnly = 5 }
+            AnchorUtil = { FlowDirection = { Right = 1, Up = 2 } }
+            NSX.FG.anchor = NSX.FG.anchor or CreateFrame("Frame")
+            NSX.DH.rules = {}                                    -- (the game's writer of seconds: ST.Row writes them itself)
+            local f, why = z.Stage()
+            print("  " .. tostring(f and z.Say() or why), z.Wrong() and "WRONG " .. table.concat(z.Wrong(), "; ") or "")
+        end, 2 }
+    end
+end
 local want = {}
 for i = 2, select("#", ...) do want[select(i, ...)] = true end
 for _, s in ipairs(SC) do

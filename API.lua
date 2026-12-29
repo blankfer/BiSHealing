@@ -112,6 +112,9 @@
 --          the stage found, one or two lines. Never pictures for the gallery.
 --   BiSHealingAPI.StudioShots("tablet") (since version 8, 28 Dec 2026)
 --       -> the same shape: every page of the one window (Tablet.lua). It opens them and changes nothing you set.
+--   BiSHealingAPI.StudioShots("classes") (since version 9, 29 Dec 2026)
+--       -> the same shape with Wrong(): the deck as every class has it, its spells pretend. Wrong() answers a list of
+--          faults, or nil.
 --
 -- EVENTS (since version 1). Each callback is pcalled: a listener's error stays its own.
 --   "BiSHealing_BindsChanged"  fn(event) - the player changed a bind (dropped, cleared, stepped a
@@ -122,7 +125,7 @@
 local _, NS = ...
 NS = NS or {}
 
-local API = { major = 1, version = 8 }
+local API = { major = 1, version = 9 }
 BiSHealingAPI = API
 
 local EVENTS = { BiSHealing_BindsChanged = true, BiSHealing_TankChanged = true, BiSHealing_Shown = true }
@@ -322,6 +325,7 @@ function API.StudioShots(kind)
     if not (NS.Studio and NS.Studio.Shots) then return nil, "not ready" end
     if kind == "probe" then return NS.Studio.Probes() end
     if kind == "tablet" then return NS.TB and NS.TB.Shots() end
+    if kind == "classes" then return NS.Studio.Classes() end
     return NS.Studio.Shots()
 end
 

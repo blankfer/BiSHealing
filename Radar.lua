@@ -235,7 +235,7 @@ function RD.Active() return RD.shownFor == true end
 -- ------------------------------------------------------------------ the heal
 
 local function classFile()
-    local ok, _, c = pcall(UnitClass, "player")
+    local ok, _, c = pcall(NS.UnitClass, "player")
     return ok and plain(c) or nil
 end
 
@@ -3345,7 +3345,7 @@ function RD.DeckPaw(sp, on)
         p = plate:CreateTexture(nil, "OVERLAY", nil, 6)
         local tex
         if C_Spell and C_Spell.GetSpellTexture then
-            local ok, t = pcall(C_Spell.GetSpellTexture, RD.PAW_SPELL)
+            local ok, t = pcall(NS.SpellPic, RD.PAW_SPELL)
             if ok then tex = t end
         end
         p:SetTexture(tex or "Interface\\Icons\\Ability_Tracking")
@@ -3808,7 +3808,7 @@ function RD.LearnTimers()
         t:SetAttribute("macrotext1", want and ("/cast " .. want) or nil)
         local tex
         if want and C_Spell and C_Spell.GetSpellTexture then
-            local ok, x = pcall(C_Spell.GetSpellTexture, want)
+            local ok, x = pcall(NS.SpellPic, want)
             if ok then tex = x end
         end
         pcall(t.base.SetTexture, t.base, tex)
@@ -3902,7 +3902,7 @@ function RD.FlyList(slot)
             if type(n) == "string" and n ~= "" and not seen[n] then
                 seen[n] = true
                 local okI, icon = false, nil
-                if C_Spell.GetSpellTexture then okI, icon = pcall(C_Spell.GetSpellTexture, id) end
+                if C_Spell.GetSpellTexture then okI, icon = pcall(NS.SpellPic, id) end
                 out[#out + 1] = { id = id, name = n, icon = okI and icon or nil }
             end
         end
@@ -5981,7 +5981,7 @@ local function armCures(sp, unit)
                         -- by the client only while such a debuff is on them (it was a small diamond in that colour)
                         local tex
                         if C_Spell and C_Spell.GetSpellTexture then
-                            local okT, t = pcall(C_Spell.GetSpellTexture, cure.name)
+                            local okT, t = pcall(NS.SpellPic, cure.name)
                             if okT then tex = t end
                         end
                         local d = button:CreateTexture(nil, "OVERLAY")
@@ -6044,7 +6044,7 @@ function RD.ShieldTarget()
     local own = type(d.selfBuffs) == "table" and d.selfBuffs or nil
     local list = (own and #own > 0) and own or nil
     if not list then
-        local okC, _, class = pcall(UnitClass, "player")
+        local okC, _, class = pcall(NS.UnitClass, "player")
         list = (FS.CLASS and FS.CLASS[(okC and plain(class)) or ""]) or {}
     end
     for _, name in ipairs(list) do
@@ -6207,7 +6207,7 @@ local function armShield()
     end
     b.shieldTex = nil
     if C_Spell and C_Spell.GetSpellTexture then
-        local okT, tx = pcall(C_Spell.GetSpellTexture, name)
+        local okT, tx = pcall(NS.SpellPic, name)
         if okT and tx ~= nil and not (NS.Secret and NS.Secret(tx)) then b.shieldTex = tx end
     end
     b.shieldIcon:SetTexture(b.shieldTex)
@@ -6385,7 +6385,7 @@ end
 function RD.SpellIcon(b, spell)
     local tex
     if spell and C_Spell and C_Spell.GetSpellTexture then
-        local ok, t = pcall(C_Spell.GetSpellTexture, spell)
+        local ok, t = pcall(NS.SpellPic, spell)
         if ok then tex = t end
     end
     return RD.RealIcon(b, tex)
@@ -6750,7 +6750,7 @@ function RD.BuildTideTest()
     b.icon:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 2)
     if b.icon.SetTexCoord then b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
     if C_Spell and C_Spell.GetSpellTexture then
-        local ok, t = pcall(C_Spell.GetSpellTexture, spec.spell)
+        local ok, t = pcall(NS.SpellPic, spec.spell)
         if ok then pcall(b.icon.SetTexture, b.icon, t) end
     end
     b.edges = edge(b, { 1, 0.7, 0.28, 1 }, 1.5)
@@ -7205,7 +7205,7 @@ RD.cueSecs, RD.cueTex = {}, {}
 --- A spell's icon (asked once).
 function RD.SpellTex(name)
     if RD.cueTex[name] == nil and C_Spell and C_Spell.GetSpellTexture then
-        local ok, t = pcall(C_Spell.GetSpellTexture, name)
+        local ok, t = pcall(NS.SpellPic, name)
         RD.cueTex[name] = (ok and plain(t)) or false
     end
     return RD.cueTex[name] or nil
@@ -8040,7 +8040,7 @@ end
 --- Your chaff: RD.CHAFF[class] if trained, and never the same spell as your interrupt (a priest whose only interrupt is
 --- Psychic Scream has no second answer). nil = none.
 function RD.ChaffSpell()
-    local okC, _, class = pcall(UnitClass, "player")
+    local okC, _, class = pcall(NS.UnitClass, "player")
     class = okC and plain(class) or nil
     local name = RD.CHAFF[class or ""]
     local FM, FG = NS.FM, NS.FG

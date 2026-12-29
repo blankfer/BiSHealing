@@ -81,7 +81,7 @@ end
 -- (not the secret alpha: Arn tests with it on, and would never see the class filter work).
 function CU.MyClass()
     if not UnitClass then return nil end
-    local ok, _, token = pcall(UnitClass, "player")
+    local ok, _, token = pcall(NS.UnitClass, "player")
     if not ok or token == nil or (NS.Secret and NS.Secret(token)) then return nil end
     return token
 end

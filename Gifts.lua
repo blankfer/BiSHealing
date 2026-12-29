@@ -171,7 +171,7 @@ function GF.Aim(b, press)
     end
     b.unit = unit
     if not b.picTex then
-        local ok, t = pcall(C_Spell.GetSpellTexture, fam.name)
+        local ok, t = pcall(NS.SpellPic, fam.name)
         b.picTex = ok and NS.Plain(t) or nil
         b.pic:SetTexture(b.picTex)
     end

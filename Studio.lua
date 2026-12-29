@@ -310,7 +310,10 @@ local function pretendGroup(kind, look, extra, own)
         local r = realPaint(sp, ...)
         local p = sp and ST.Who(sp.unit)
         -- (a target box with nobody really in it answers false, but stands: the pretend boss goes in)
-        if p and (r or (sp.pair and sp.en and sp.en.box:IsShown())) then ST.PaintBox(sp, p) end
+        if p and (r or (sp.pair and sp.en and sp.en.box:IsShown())) then
+            ST.PaintBox(sp, p)
+            if NS.asClass and NS.DH then NS.DH.Arm(sp) end                -- (nobody real in it: its row was put out)
+        end
         return r
     end)
     local realHead = realOf(EN, "HeadMana")
@@ -893,8 +896,10 @@ function ST.Clear()
     ST.kicking = nil
     ST.UnlightKicks()
     for _, fr in ipairs(ST.likes or {}) do fr:Hide() end
-    ST.said, ST.more = nil, nil
+    ST.said, ST.more, ST.judge, ST.wrong = nil, nil, nil, nil
     ST.UnShaman()                                  -- the shaman's countdowns cleared, the Calls and the trinkets put away
+    if NS.DH and NS.DH.sample then NS.DH.sample = nil if not fight() then NS.DH.Reset() end end
+    ST.UnClass()                                   -- your own class, book and settings
     if ST.bolt and RD and RD.bounceFx then
         RD.bounceFx:SetScript("OnUpdate", nil)
         RD.bounceFx:Hide()
@@ -1174,6 +1179,307 @@ function ST.Rolled(slow)
     return f
 end
 
+--[[ EVERY CLASS, ONE AFTER ANOTHER (29 Dec 2026; Arn: "The next probe we need to simulate all the class spells cause the Druid one
+  I would have not catches that unless I play it"). The real deck, laid out by the real code, for a class this character is
+  not: NS.UnitClass, the book (Mouse.lua) and the spell pictures answer for the pretend class, and the rows the game would
+  fill with auras are filled by ST.Row with spells that do not exist. Looked over by itself (ST.Look). Whatever the
+  deck writes while it stands (first binds, what it learned) is put back at Clear, and at logout.
+  The ids: read off the game's own SpellName table, 29 Dec 2026 (first and last rank). ]]
+ST.BOOKS = {
+    SHAMAN = {
+        ["Riptide"] = { 408521 }, ["Flame Shock"] = { 8050, 10447, 10448, 29228 }, ["Earth Shock"] = { 8042, 10414 }, ["Grounding Totem"] = { 8177 },
+        ["Cure Poison"] = { 526 }, ["Cure Disease"] = { 2870 }, ["Water Shield"] = { 408510 }, ["Lightning Shield"] = { 324, 10432 }, ["Windfury Weapon"] = { 8232 },
+        ["Chain Heal"] = { 1064, 10622, 10623 }, ["Healing Wave"] = { 331, 25357 }, ["Lesser Healing Wave"] = { 8004, 10468 }, ["Ancestral Spirit"] = { 2008, 20777 },
+        ["Mana Tide Totem"] = { 16190 }, ["Water Walking"] = { 546 }, ["Water Breathing"] = { 131 },
+    },
+    PRIEST = {
+        ["Renew"] = { 139, 10929, 25315 }, ["Power Word: Shield"] = { 17, 10901 }, ["Prayer of Mending"] = { 401859 }, ["Shadow Word: Pain"] = { 589, 10894 },
+        ["Devouring Plague"] = { 2944, 19280 }, ["Holy Fire"] = { 14914, 15261 }, ["Silence"] = { 15487 }, ["Psychic Scream"] = { 8122, 10890 },
+        ["Dispel Magic"] = { 527, 988 }, ["Abolish Disease"] = { 552 }, ["Inner Fire"] = { 588, 10952 }, ["Power Word: Fortitude"] = { 1243, 10938 },
+        ["Divine Spirit"] = { 14752, 27841 }, ["Shadow Protection"] = { 976, 10958 }, ["Flash Heal"] = { 2061, 10917 }, ["Greater Heal"] = { 2060, 25314 },
+        ["Resurrection"] = { 2006, 20770 }, ["Fear Ward"] = { 6346 }, ["Power Infusion"] = { 10060 }, ["Inner Focus"] = { 14751 },
+    },
+    DRUID = {
+        ["Rejuvenation"] = { 774, 9841, 25299 }, ["Regrowth"] = { 8936, 9858 }, ["Wild Growth"] = { 408120 }, ["Moonfire"] = { 8921, 9835 },
+        ["Insect Swarm"] = { 5570, 24977 }, ["Rake"] = { 1822, 9904 }, ["Rip"] = { 1079, 9896 }, ["Feral Charge (Bear)"] = { 16979 }, ["Bash"] = { 5211, 8983 },
+        ["Remove Curse"] = { 2782 }, ["Abolish Poison"] = { 2893 }, ["Mark of the Wild"] = { 1126, 9885 }, ["Thorns"] = { 467, 9910 }, ["Omen of Clarity"] = { 16864 },
+        ["Healing Touch"] = { 5185, 25297 }, ["Rebirth"] = { 20484, 20748 }, ["Innervate"] = { 29166 }, ["Tranquility"] = { 740, 9863 },
+        ["Nature's Swiftness"] = { 17116 }, ["Barkskin"] = { 22812 }, ["Swiftmend"] = { 18562 },
+    },
+    PALADIN = {
+        ["Light's Vigil"] = { 1310911 }, ["Oath of Light"] = { 1328548 }, ["Hammer of Justice"] = { 853, 10308 }, ["Repentance"] = { 20066 }, ["Cleanse"] = { 4987 },
+        ["Purify"] = { 1152 }, ["Seal of Wisdom"] = { 20166, 20357 }, ["Seal of Light"] = { 20165, 20349 }, ["Devotion Aura"] = { 465, 10293 },
+        ["Blessing of Wisdom"] = { 19742, 25290 }, ["Righteous Fury"] = { 25780 }, ["Holy Light"] = { 635, 25292 }, ["Flash of Light"] = { 19750, 19943 },
+        ["Holy Shock"] = { 20473, 20930 }, ["Redemption"] = { 7328, 20773 }, ["Lay on Hands"] = { 633, 10310 }, ["Divine Favor"] = { 20216 },
+        ["Divine Intervention"] = { 19752 },
+    },
+    MAGE = {
+        ["Counterspell"] = { 2139 }, ["Polymorph"] = { 118, 12826 }, ["Remove Lesser Curse"] = { 475 }, ["Arcane Intellect"] = { 1459, 10157 },
+        ["Mage Armor"] = { 6117, 22783 }, ["Frost Armor"] = { 168 },
+    },
+    WARLOCK = {
+        ["Corruption"] = { 172, 25311 }, ["Bane of Agony"] = { 980, 11713 }, ["Immolate"] = { 348, 25309 }, ["Siphon Life"] = { 18265, 18881 },
+        ["Death Coil"] = { 6789, 17926 }, ["Howl of Terror"] = { 5484, 17928 }, ["Devour Magic"] = { 19505, 19736 }, ["Demon Armor"] = { 706, 11735 },
+        ["Unending Breath"] = { 5697 }, ["Spell Lock"] = { 19244, 19647 },
+    },
+    HUNTER = {
+        ["Serpent Sting"] = { 1978, 25295 }, ["Scatter Shot"] = { 19503 }, ["Intimidation"] = { 19577 }, ["Aspect of the Hawk"] = { 13165, 25296 },
+        ["Trueshot Aura"] = { 19506, 20906 },
+    },
+    ROGUE = {
+        ["Rupture"] = { 1943, 11275 }, ["Garrote"] = { 703, 11290 }, ["Kick"] = { 1766, 1769 }, ["Gouge"] = { 1776, 11286 }, ["Kidney Shot"] = { 408, 8643 },
+        ["Blind"] = { 2094 }, ["Poisons"] = { 2842 },
+    },
+    WARRIOR = {
+        ["Rend"] = { 772, 11574 }, ["Pummel"] = { 6552, 6554 }, ["Shield Bash"] = { 72, 1672 }, ["Battle Shout"] = { 6673, 25289 }, ["Intimidating Shout"] = { 5246 },
+    },
+}
+ST.CLASS_ORDER = { "DRUID", "PRIEST", "PALADIN", "SHAMAN", "MAGE", "WARLOCK", "HUNTER", "ROGUE", "WARRIOR" }
+ST.LEFT = { 9, 3.4, 15, 1.6, 21 }                       -- seconds left on the pretend spells: calm, yellow, calm, red
+
+--- That class's book as Mouse.lua keeps one, and its spells' ids by name.
+function ST.Book(class)
+    local names, ids = {}, {}
+    for name, list in pairs(ST.BOOKS[class] or {}) do
+        local e = { ranks = {}, seen = {}, ids = {} }
+        for i, id in ipairs(list) do e.ids[i], e.ranks[i] = id, { rank = #list > 1 and "Rank " .. i or nil, index = i, spell = id } end
+        names[name], ids[name] = e, list[#list]
+    end
+    return names, ids
+end
+--- What the pretend you has put on them: { { id, left, len } }. `heal` = on a friend, else on the enemy.
+function ST.Auras(unit, heal)
+    local DH, who = NS.DH, ST.Who(unit)
+    if not (who and DH) or (heal and who.foe) or (not heal and not who.foe) or who.status == "DEAD" then return {} end
+    local out, n = {}, 0
+    for i, u in ipairs(ST.units or {}) do if u == unit then n = i end end
+    for i, f in ipairs(heal and DH.Families() or DH.Harm()) do
+        if not heal or n <= 2 or (n + i) % 3 ~= 0 then
+            local id
+            for x in pairs(f.ids) do if not id or x > id then id = x end end
+            out[#out + 1] = { id = id, left = ST.LEFT[(n + i) % #ST.LEFT + 1], len = 24 }
+        end
+    end
+    return out
+end
+local function best(auras, o)
+    local fits = {}
+    local want = o.candidateFilters and o.candidateFilters.includeSpellIDs
+    for _, a in ipairs(auras) do if not want or want[a.id] then fits[#fits + 1] = a end end
+    if o.sortMethod then table.sort(fits, function(a, b) return a.left < b.left end) end
+    return fits
+end
+--- One pretend button: what the game's own would be told, done with one made-up aura.
+local function button(row, a)
+    local b = CreateFrame("Frame", nil, row)
+    function b.SetIcon(_, t) pcall(function() t:SetTexture(C_Spell.GetSpellTexture(a.id)) end) end
+    function b.SetDurationText(_, fs)
+        fs:SetText(("%d"):format(math.ceil(a.left)))
+        local DH = NS.DH
+        local c = a.left <= DH.NOW and DH.RED or a.left <= DH.SOON and NS.EN.LINE_NOW or NS.RU.INK
+        fs:SetTextColor(c[1], c[2], c[3], 1)
+        row.texts[#row.texts + 1] = fs
+    end
+    function b.SetDurationBar(_, bar) bar:SetMinMaxValues(0, a.len) bar:SetValue(a.left) row.bars[#row.bars + 1] = bar end
+    function b.SetDurationCooldown(_, cd) if cd.SetCooldown then cd:SetCooldown(clock() - (a.len - a.left), a.len) end end
+    function b.SetApplicationCount(_, fs) pcall(fs.SetText, fs, "3") end
+    row.shown[#row.shown + 1] = b
+    return b
+end
+--- Stands where the game's row would (FA.NewRow), and answers what it is asked.
+function ST.Row(parent)
+    local row = CreateFrame("Frame", nil, parent)
+    row.shown, row.texts, row.bars = {}, {}, {}
+    local nothing = function() end
+    for _, k in ipairs({ "UpdateAllAuras", "SetFlowLayoutAxis", "SetFlowLayoutAnchorPoint", "SetFlowLayoutGrowthDirection", "SetFlowLayoutPadding" }) do row[k] = nothing end
+    function row:SetUnit(u) self.of = u end
+    function row:SetEnabled(on) self:SetShown(on and true or false) end
+    local function auras(self, filter) return ST.Auras(self.of, not tostring(filter):find("HARMFUL")) end
+    function row:AddAuraSlot(_, filter, o)
+        local a = best(auras(self, filter), o)[1]
+        if not a then return true end
+        local b = button(self, a)
+        if o.initializeFrame then o.initializeFrame(b) end
+        return b
+    end
+    function row:AddAuraGroup(_, filter, o)
+        local l = o.layout or {}
+        for i, a in ipairs(best(auras(self, filter), o)) do
+            if i > (o.maxFrameCount or 99) then break end
+            local b = button(self, a)
+            if o.initializeFrame then o.initializeFrame(b) end
+            b:ClearAllPoints()
+            b:SetSize(l.elementWidth or 10, l.elementHeight or 10)
+            b:SetPoint("BOTTOMLEFT", self, "BOTTOMLEFT", (i - 1) * ((l.elementWidth or 10) + (l.elementSpacing or 0)), 0)
+        end
+        return true
+    end
+    ST.rows[#ST.rows + 1] = row
+    return row
+end
+
+-- the saved settings as they were, put back into the same tables
+local function copy(t)
+    if type(t) ~= "table" then return t end
+    local out = {}
+    for k, v in pairs(t) do out[k] = copy(v) end
+    return out
+end
+local function back(t, was)
+    for k in pairs(t) do if was[k] == nil then t[k] = nil end end
+    for k, v in pairs(was) do
+        if type(v) == "table" and type(t[k]) == "table" then back(t[k], v) else t[k] = v end
+    end
+end
+local function forget()                                 -- what the modules keep about your class
+    NS.FM.BookChanged()
+    NS.RD.cueTex, NS.FG.kickSpell, NS.FG.backupSpell = {}, nil, nil
+    NS.DH.Reset()
+end
+function ST.UnClass()
+    if not NS.asClass then return false end
+    NS.asClass, NS.asBook, NS.asIds, NS.FA.Pretend = nil, nil, nil, nil
+    if ST.saved then back(NS.DB(), ST.saved) ST.saved = nil end
+    if NS.TP then NS.TP.Swap(ST.top) ST.top = nil end
+    ST.people = nil
+    if not fight() then forget() end
+    for _, r in ipairs(ST.rows or {}) do r:Hide() end
+    ST.rows = nil
+    return true
+end
+do
+    local f = CreateFrame("Frame")
+    f:RegisterEvent("PLAYER_LOGOUT")
+    f:SetScript("OnEvent", function() ST.UnClass() end)
+    ST.classEv = f
+end
+
+--- The deck of a class: `look` = how its spells show (DeckHots.lua), nil = the player's pick.
+function ST.Class(class, look, kind)
+    if fight() then return nil, "in a fight" end
+    if not (NS.RU and NS.RU.On and NS.DH and ST.BOOKS[class]) then return nil, "not ready" end
+    ST.UnClass()
+    ST.saved = copy(NS.DB())
+    ST.top = NS.TP and NS.TP.Swap() or nil
+    ST.rows = {}
+    NS.asClass, NS.FA.Pretend = class, ST.Row
+    NS.asBook, NS.asIds = ST.Book(class)
+    forget()
+    local DH = NS.DH
+    if look then swap(DH, "Picked", function() for _, l in ipairs(DH.LOOKS) do if l.key == look then return l end end end) end
+    ST.people = {}
+    for i, p in ipairs(ST.PEOPLE) do ST.people[i] = copy(p) end
+    ST.people[1].class = class
+    ST.people[4].word = nil
+    ST.PretendKicks(true)
+    local f, why = ST.Deck(kind or "party", { hotrow = true, dotrow = true, cast = true, resbar = true, timeline = true })
+    if not f then ST.UnClass() return nil, why end
+    ST.LightKicks()
+    ST.said, ST.more, ST.wrong = { "" }, nil, nil
+    ST.judge = function()                          -- (asked again when the picture is taken: the game has laid it all out by then)
+        local good, bad = ST.Look()
+        ST.said[1] = ("%s, %s: %s"):format(class, look or "your look", good)
+        ST.wrong = #bad > 0 and bad or nil
+        ST.more = function() return #bad > 0 and "WRONG: " .. table.concat(bad, "; ") or nil end
+    end
+    ST.judge()
+    return f
+end
+--- Looks the staged deck over: what stands there in one line, and every fault found.
+function ST.Look()
+    local RD, RU, DH = NS.RD, NS.RU, NS.DH
+    local M, bad, heals, harms = RU.sizes, {}, 0, 0
+    local function edge(fr, k) local ok, v = pcall(fr[k], fr) v = ok and NS.Plain(v) return type(v) == "number" and v or nil end
+    local function say(sp, what) bad[#bad + 1] = (tostring((ST.Who(sp.unit) or {}).name or sp.unit)) .. " " .. what end
+    for _, sp in ipairs(RD.spokes or {}) do
+        local on = (sp.en and sp.en.bar) or sp.heal
+        for key, h in pairs({ dh = sp.dh, dd = sp.dd }) do
+            local low, left, wide, scale = edge(on, "GetBottom"), edge(on, "GetLeft"), edge(on, "GetWidth"), edge(on, "GetEffectiveScale")
+            for _, row in ipairs({ h.row, h.more }) do
+                for i, b in ipairs(row.shown or {}) do
+                    if row == h.row then if key == "dh" then heals = heals + 1 else harms = harms + 1 end end
+                    local bl, br, bt = edge(b, "GetBottom"), edge(b, "GetRight"), edge(b, "GetTop")
+                    if low and bl and scale then
+                        local px = M.u
+                        if h.look == "lines" then
+                            if bt > low + px then say(sp, "a line lies on the health") end
+                            if bl < low - M.brk * px - px / 2 then say(sp, "a line lies on the bar under it") end
+                        else
+                            if bl < low - px / 2 then say(sp, "a picture hangs over the bar under the health") end
+                            if br > left + wide * RU.CLEAR + px then say(sp, "a picture stands too far right") end
+                        end
+                    end
+                    if b.dh and b.dh.secs then
+                        local w = edge(b.dh.secs, "GetStringWidth")
+                        if w and w > h.plan.num * M.u then say(sp, "the seconds are wider than their ground") end
+                    end
+                end
+            end
+        end
+    end
+    -- the bars under it: no button on another
+    local seen = {}
+    if RU.Buttons then
+        for _, g in ipairs(RU.Buttons() or {}) do
+            for _, it in ipairs(g.items) do
+                local b = it.b
+                if b and b:IsShown() and not seen[b] then
+                    local q = { edge(b, "GetLeft"), edge(b, "GetRight"), edge(b, "GetBottom"), edge(b, "GetTop") }
+                    if q[1] and q[2] and q[3] and q[4] then
+                        for _, o in pairs(seen) do
+                            if q[1] < o[2] - 1 and o[1] < q[2] - 1 and q[3] < o[4] - 1 and o[3] < q[4] - 1 then bad[#bad + 1] = "two buttons on each other in the bars" end
+                        end
+                        seen[b] = q
+                    end
+                end
+            end
+        end
+    end
+    local n = 0
+    for _ in pairs(seen) do n = n + 1 end
+    if heals == 0 and #DH.Mine({ ru = true, unit = "player" }) > 0 then bad[#bad + 1] = "its heals over time are not there" end
+    if harms == 0 and #DH.Harm() > 0 then bad[#bad + 1] = "its damage over time is not there" end
+    local cures = {}
+    for i, c in ipairs(NS.FA.Cures()) do cures[i] = c.name end
+    return ("%d heal pictures, %d on the enemy, interrupt %s, cures %s, on top %s, %d buttons"):format(heals, harms, tostring(NS.FG.KickSpell() or "none"),
+        #cures > 0 and table.concat(cures, " + ") or "none", NS.TP and NS.TP.stands and NS.TP.b.spell or "none", n), bad
+end
+--- Does the game put the soonest first? Your own buffs with a time, on your own box, against what they say out of a fight.
+function ST.Sorted()
+    if fight() then return nil, "in a fight" end
+    local mine, get = {}, C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
+    for i = 1, 40 do
+        local ok, a = pcall(get or error, "player", i, "HELPFUL")
+        if not ok or not a then break end
+        local id, ends, icon = NS.Plain(a.spellId), NS.Plain(a.expirationTime), NS.Plain(a.icon)
+        if id and ends and ends > 0 then mine[#mine + 1] = { id = id, ends = ends, icon = icon, name = NS.Plain(a.name) } end
+    end
+    if #mine < 2 then return nil, "it needs two buffs with a time on you: drink, eat or buff yourself, then play it again" end
+    table.sort(mine, function(a, b) return a.ends < b.ends end)
+    while #mine > NS.DH.KEEP do table.remove(mine) end
+    local DH, list = NS.DH, {}
+    for i, a in ipairs(mine) do list[#mine + 1 - i] = { key = "Mine" .. i, ids = { [a.id] = true } } end        -- (handed over the wrong way round)
+    DH.Reset()
+    DH.sample = list
+    swap(DH, "Picked", function() return DH.LOOKS[1] end)
+    local f, why = ST.Deck("party", { hotrow = true })
+    if not f then DH.sample = nil return nil, why end
+    ST.said, ST.wrong = { "" }, nil
+    ST.judge = function()
+        local sp = ST.BoxOf("player")
+        local h = sp and sp.dh
+        local b = h and h.slots and h.slots.Next
+        local ok, got = pcall(function() return b.dcIcon:GetTexture() end)
+        got = ok and NS.Plain(got) or nil
+        local okT, secs = pcall(function() return b.dh.secs:GetText() end)
+        ST.wrong = got and got ~= mine[1].icon and { "the game does not put the soonest first" } or nil
+        ST.said[1] = ("look %s, soonest is %s (%s): the game shows %s, %s, says %s%s"):format(h and h.look or "none", tostring(mine[1].name), tostring(mine[1].icon), tostring(got),
+            got == nil and "not readable" or got == mine[1].icon and "RIGHT" or "WRONG", tostring(okT and NS.Plain(secs) or "hidden"),
+            DH.refused and ", refused: " .. DH.refused or "")
+    end
+    return f
+end
+
 ST.PROBES = {
     { id = "lit-kick", title = "Interrupt alone: the whole bar", Stage = function() return ST.Lit("party", "none", true) end },
     { id = "lit-cure", title = "One cure alone: the whole bar", Stage = function() return ST.Lit("party", "one", false) end },
@@ -1183,6 +1489,22 @@ ST.PROBES = {
     { id = "roll-half", title = "A new order, halfway through the roll", wait = 1.5, Stage = function() return ST.Rolled(8) end },
     { id = "roll-said", title = "A new order, the numbers after it", wait = 1.5, Stage = function() return ST.Rolled() end },
 }
+--- Every class: `next` for all, the two other looks for the ones with several, a raid for the druid. { id, title, wait, Stage, Clear, Say }
+function ST.Classes()
+    local out = {}
+    local function put(id, title, stage)
+        out[#out + 1] = { id = id, title = title, wait = 1, Stage = stage, Clear = ST.Clear, Wrong = function() return ST.wrong end,
+                          Say = function() if ST.judge then ST.judge() end return ST.said and ST.said[1], ST.more and ST.more() end }
+    end
+    for _, c in ipairs(ST.CLASS_ORDER) do put(c:lower(), c .. ": its spells on the deck", function() return ST.Class(c, "next") end) end
+    for _, c in ipairs({ "DRUID", "PRIEST" }) do
+        put(c:lower() .. "-pics", c .. ": every spell a picture", function() return ST.Class(c, "pics") end)
+        put(c:lower() .. "-lines", c .. ": every spell a line", function() return ST.Class(c, "lines") end)
+    end
+    put("druid-raid", "DRUID in a raid", function() return ST.Class("DRUID", "next", "raid") end)
+    put("sorted", "The soonest first, by the game", ST.Sorted)
+    return out
+end
 --- The probe deck's list: like ST.Shots, with Say() = the lines to note down.
 function ST.Probes()
     local out = {}

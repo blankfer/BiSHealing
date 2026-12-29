@@ -102,7 +102,7 @@ local function spellIcon(cast)
     local name = FM.Split(cast)
     if not name then return nil end
     if C_Spell and C_Spell.GetSpellTexture then
-        local ok, tex = pcall(C_Spell.GetSpellTexture, name)
+        local ok, tex = pcall(NS.SpellPic, name)
         if ok and tex then return tex end
     end
     if GetSpellTexture then

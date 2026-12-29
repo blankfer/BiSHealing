@@ -25620,6 +25620,7 @@ end)()
         ok(at(25, "Cure Poison", "PSN") == "PSN 13" and at(22, "Cure Poison", "PSN") == "PSN 11", "tight: three letters, then smaller ones", at(22, "Cure Poison", "PSN"))
         ok(at(18, "Cure Poison", "PSN") == "P 13", "never under eleven, never empty: one letter", at(18, "Cure Poison", "PSN"))
         ok(at(18, "Earth Shock") == "nil nil", "(an interrupt has its picture then)")
+        ok(at(200, "Feral Charge (Bear)") == "Feral Charge 13" and at(60, "Feral Charge (Bear)") == "Charge 13", "what stands in brackets is not its word", at(60, "Feral Charge (Bear)"))
         local face = RU2.FaceDress(CreateFrame("Frame"), M, 22, "Cure Poison", "Poison")
         ok(face.text.__text == "PSN" and face.text.__size == 11, "the light wears the size that fits", face.text.__size)
         -- a totem's name: a little smaller before it is cut, and never dots
@@ -25890,6 +25891,212 @@ end)()
     d.bindsSeeded = kSeed
     YO.Dye()
     FM.Apply()
+end)()
+
+-- HOTLOOKS: many heals over time on one box, three ways, and every class pretended (Arn, 29 Dec 2026)
+;(function()
+    local DH, ST, RU, RD, FA, FM, FG = NS.DH, NS.Studio, NS.RU, NS.RD, NS.FA, NS.FM, NS.FG
+    local d = NS.DB()
+    d.radar = d.radar or {}
+    local k = { d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, d.radar.boxH, FG.anchor, _G.AuraContainerSortMethod, d.radar.hotlook, d.binds, d.bindsSeeded }
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, d.radar.boxH, d.radar.hotlook = "radar", false, nil, false, nil, nil, nil
+    d.binds = { ["type1"] = "Healing Wave" }
+    FG.anchor = FG.anchor or CreateFrame("Frame")
+    _G.AuraContainerSortMethod = { ExpirationOnly = 5 }
+    local kUtil, kNew = _G.AnchorUtil, FA.NewRow
+    _G.AnchorUtil = { FlowDirection = { Right = 1, Up = 2, Down = 3 }, FlowLayoutAxis = { Horizontal = 1 } }
+    function FA.NewRow(parent)                                           -- (the test world's row has no group of its own)
+        local row = kNew(parent)
+        if not FA.Pretend then
+            row.SetFlowLayoutAnchorPoint, row.SetFlowLayoutGrowthDirection = function() end, function() end
+            function row:AddAuraGroup(key, filter, o) self.group = { key = key, filter = filter, o = o } o.initializeFrame(self:AddAuraSlot(key .. "x", filter, {})) end
+        end
+        return row
+    end
+    ok(#DH.LOOKS == 3 and DH.Picked().key == "next", "the next to run out, until you pick another", DH.Picked().key)
+
+    -- every class, on the real layout
+    local list = _G.BiSHealingAPI.StudioShots("classes")
+    ok(#list == 15, "nine classes, two of them in every look, a raid and the game's order", #list)
+    local before = d.radar.hotlook
+    d.marker = { keep = { 1, 2 } }
+    local inner = d.marker.keep
+    local seen = {}
+    for _, z in ipairs(list) do
+        if z.id ~= "sorted" then
+            local okS, f, why = pcall(z.Stage)
+            ok(okS and f and f:IsShown(), "stands: " .. z.id, tostring(f) .. " " .. tostring(why))
+            local class = z.id:match("^%a+"):upper()
+            ok(NS.UnitClass and select(2, NS.UnitClass("player")) == class and select(2, UnitClass("player")) ~= nil, "the addon takes you for a " .. class)
+            local said = z.Say() or ""
+            seen[z.id] = said
+            ok(z.Wrong() == nil, z.id .. ": nothing wrong", z.Wrong() and table.concat(z.Wrong(), " | "))
+            ok(said:find("^" .. class .. ","), z.id .. ": says what stands", said)
+            d.marker.keep[1], d.marker.extra = 9, 1
+            z.Clear()
+            ok(NS.asClass == nil and NS.asBook == nil and NS.asIds == nil and FA.Pretend == nil and ST.people == nil, z.id .. ": you are yourself again")
+            ok(d.marker.keep == inner and inner[1] == 1 and d.marker.extra == nil, z.id .. ": the settings as they were, in the same tables")
+        end
+    end
+    d.marker = nil
+    ok(seen.druid:find("interrupt Feral Charge %(Bear%), cures Remove Curse %+ Abolish Poison"), "a druid's interrupt and cures", seen.druid)
+    ok(seen.priest:find("interrupt Silence, cures Dispel Magic %+ Abolish Disease") and seen.priest:find("on top Inner Fire"), "a priest's, with Inner Fire on top", seen.priest)
+    ok(seen.shaman:find("interrupt Earth Shock") and seen.shaman:find("on top Water Shield"), "a shaman's", seen.shaman)
+    ok(seen.mage:find("interrupt Counterspell, cures Remove Lesser Curse"), "a mage's", seen.mage)
+    ok(seen.warlock:find("cures Devour Magic"), "a warlock's pet cures", seen.warlock)
+    ok(seen.warrior:find("^WARRIOR, next: 0 heal pictures, [12] on the enemy, interrupt Pummel, cures none"), "a warrior heals nobody and has Rend", seen.warrior)
+    ok(tonumber(seen.druid:match("(%d+) heal pictures")) >= 4 and tonumber(seen["druid-raid"]:match("(%d+) heal pictures")) > 12, "a druid's spells are on their boxes", seen["druid-raid"])
+    ok(tonumber(seen["druid-pics"]:match("(%d+) heal")) > tonumber(seen.druid:match("(%d+) heal")), "every one: more pictures than the next one alone", seen["druid-pics"])
+    STATE.inCombat = true
+    for _, z in ipairs(list) do ok(z.Stage() == nil, "in a fight: refused, " .. z.id) end
+    STATE.inCombat = false
+    ok(NS.asClass == nil, "and nobody is pretended")
+    ST.Class("PRIEST", "next")
+    ok(NS.UnitClass("player") == "PRIEST" and NS.UnitClass("party1") ~= "PRIEST", "you alone are pretended, nobody else")
+    ST.Clear()
+    do      -- the pretend class's charge row must not be found again as yours (the same spell, the same size: the same mark)
+        local TP = NS.TP
+        ok(TP.b, "(the top button was built)")
+        local mine = { { sig = "mine", covers = {} } }
+        TP.b.kept, TP.b.sig = mine, "mine"
+        ST.Class("SHAMAN", "next")
+        local made = TP.b.covers
+        ok(TP.b.kept ~= mine and made and made[1] and made[1].shown, "the pretend Water Shield has rows of its own")
+        ST.Clear()
+        ok(TP.b.kept == mine and TP.b.covers ~= made, "yours are handed back")
+        local left = false
+        for _, k2 in ipairs(TP.b.kept) do for _, c in ipairs(k2.covers or {}) do left = left or c.shown ~= nil end end
+        ok(not left, "none of the pretend ones among them")
+    end
+
+    -- out while a class stands: put back at the logout, before the game writes the settings
+    d.marker = 1
+    ST.Class("DRUID", "next")
+    d.marker = 2
+    fire(ST.classEv, "PLAYER_LOGOUT")
+    ok(d.marker == 1 and NS.asClass == nil, "logged out in the middle: your own settings are saved")
+    d.marker = nil
+    ST.Clear()
+
+    -- a look that is wrong is said
+    local kPlan = DH.Plan
+    ST.Class("DRUID", "next")
+    local sp for _, x in ipairs(RD.spokes) do if x.unit == "player" then sp = x end end
+    ok(sp and sp.dh and sp.dh.look == "next" and sp.dh.plan.dots >= 1, "you: the next one and the others small", sp and sp.dh and sp.dh.look)
+    local n = 0
+    for _, b in ipairs(sp.dh.row.shown) do n = n + 1 end
+    ok(n == 1 and #sp.dh.more.shown >= 1, "one big one", n)
+    local kH = DH.Harm
+    DH.Harm = function() return { { key = "Moonfire", ids = { [8921] = true } } } end
+    for _, x in ipairs(RD.spokes) do if x.dd then x.dd = nil end end
+    local _, bad = ST.Look()
+    ok(table.concat(bad, "|"):find("damage over time is not there"), "a missing row is a fault it names", table.concat(bad, "|"))
+    DH.Harm = kH
+    ST.Clear()
+
+    -- the real containers: what the game is asked for
+    local people = {}
+    local function real(look, class)
+        ST.Class(class or "DRUID", look)
+        FA.Pretend = nil                                                 -- (the game's own rows from here)
+        DH.Reset()
+        for _, x in ipairs(RD.spokes) do x.dh, x.dd = nil, nil end
+        for _, x in ipairs(RD.spokes) do if x.ru and x.unit then DH.Rule(x) people[x.unit] = x end end
+        return people
+    end
+    local p = real("next")
+    local h = p.player and p.player.dh
+    local slot = h and h.slots.Next
+    ok(slot and slot.filter == "HELPFUL|PLAYER" and slot.opts.sortMethod == 5, "one slot for all of them, the soonest first", slot and tostring(slot.opts.sortMethod))
+    ok(h.more and h.more.group.filter == "HELPFUL|PLAYER" and h.more.group.o.sortMethod == 5 and h.more.group.o.maxFrameCount == h.plan.dots + 1, "the others: a group in the same order, one more for the one under the big one")
+    local count = 0
+    for _ in pairs(slot.opts.candidateFilters.includeSpellIDs) do count = count + 1 end
+    ok(count >= 6 and slot.opts.candidateFilters.includeSpellIDs[25299] and slot.opts.candidateFilters.includeSpellIDs[9858], "every rank of every one", count)
+    local t = p.target and p.target.dd
+    ok(t and t.slots.Next.filter == "HARMFUL|PLAYER" and t.slots.Next.opts.candidateFilters.includeSpellIDs[9835], "your target: what you put on it")
+    ok(not (p.party1 and p.party1.dd), "only there")
+    local made = DH.made
+    DH.Rule(p.player) DH.Rule(p.target)
+    ok(DH.made == made, "looked at again: nothing new is built")
+    STATE.inCombat = true
+    local was = p.player.unit
+    p.player.unit = "party3" DH.Rule(p.player)
+    ok(p.player.dh == h and h.row.unit == "party3" and DH.made == made, "in a fight somebody else in the box: the same row, turned to them")
+    p.player.unit = was DH.Rule(p.player)
+    local kPick = DH.Picked
+    DH.Picked = function() return DH.LOOKS[2] end
+    DH.Rule(p.player)
+    ok(p.player.dh == h and DH.made == made and h.row.enabled, "in a fight another look waits: the row that stands stays")
+    DH.Picked = kPick
+    STATE.inCombat = false
+    ST.Clear()
+
+    p = real("pics")
+    h = p.player.dh
+    ok(h.look == "pics" and h.slots.Rejuvenation and h.slots.Regrowth and h.slots.WildGrowth and h.slots.Rejuvenation.opts.sortMethod == nil, "every one: a picture each at its own place")
+    do
+        local kR = DH.rules
+        DH.rules = {}
+        local small = DH.Plan({ ru = { w = 90, under = 20 } }, 3)
+        ok(small.num == 0 and small.pic < DH.SEEN and small.n == 3, "a small picture keeps its face: no number over it", small.num .. " " .. small.pic)
+        local big = DH.Plan({ ru = { w = 200, under = 40 } }, 3)
+        ok(big.pic >= DH.SEEN and big.num > 0 and big.num <= big.pic, "a big one has its seconds", big.num .. " " .. big.pic)
+        DH.rules = kR
+    end
+    ok(DH.Wide(p.player) > 0 and RU.At(p.player).x > RU.At(p.player, true).x, "DEAD stands at the left: a dead one has no heals to step aside for")
+    ST.Clear()
+    local plainBrk = RU.sizes and RU.sizes.brk
+    p = real("lines")
+    h = p.player.dh
+    ok(h.look == "lines" and h.slots.Rejuvenation.timeBar and h.slots.Rejuvenation.timeBar.__w > 60, "lines: a bar each, as wide as the box")
+    ok(RU.sizes.lanes >= 3 and RU.sizes.brk > plainBrk - 0.01, "and the gap under the health grew for them", RU.sizes.lanes)
+    ok(DH.Wide(p.player) == 0, "lines take nothing of the health's row")
+    ST.Clear()
+
+    -- a game that cannot sort, a deck with no bar row
+    _G.AuraContainerSortMethod = nil
+    ok(DH.Look() == "pics", "cannot sort: every one", DH.Look())
+    _G.AuraContainerSortMethod = { ExpirationOnly = 5 }
+    d.radar.hotlook = "lines"
+    local kFoot = RU.sizes and RU.sizes.foot
+    if kFoot then RU.sizes.foot = 0 ok(DH.Look() == "next", "no bar under the health: no lines", DH.Look()) RU.sizes.foot = kFoot end
+    d.radar.hotlook = nil
+    ok(DH.SetLook("pics") == "pics" and d.radar.hotlook == "pics" and DH.SetLook("next") == "next" and d.radar.hotlook == nil, "your pick is kept, the first one leaves nothing behind")
+    d.radar.hotlook = "nonsense" ok(DH.Picked().key == "next", "a saved word it does not know: the first") d.radar.hotlook = nil
+
+    -- the game's own order, asked with your own buffs
+    do
+        local kUA = _G.C_UnitAuras
+        local mine = { { spellId = 900001, expirationTime = GetTime() + 600, icon = 11, name = "Long" }, { spellId = 900002, expirationTime = GetTime() + 60, icon = 22, name = "Short" }, { spellId = 900003, expirationTime = 0, icon = 33, name = "Ever" } }
+        _G.C_UnitAuras = setmetatable({ GetAuraDataByIndex = function(_, i) return mine[i] end }, { __index = kUA })
+        local z = list[#list]
+        local f, why = z.Stage()
+        ok(f and f:IsShown(), "your own buffs stand for the spells", why)
+        local box = ST.BoxOf("player")
+        local s = box and box.dh and box.dh.slots.Next
+        ok(s and s.filter == "HELPFUL" and s.opts.candidateFilters.includeSpellIDs[900001] and not s.opts.candidateFilters.includeSpellIDs[900003], "those with a time, whoever cast them")
+        local function shows(icon) s.dcIcon = { GetTexture = function() return icon end } return z.Say() end
+        ok(shows(22):find("soonest is Short.*RIGHT") and z.Wrong() == nil, "the short one in front: right", z.Say())
+        ok(shows(11):find("WRONG") and #z.Wrong() == 1, "the long one: a fault")
+        ok(shows(nil):find("not readable") and z.Wrong() == nil, "hidden: it says so, and blames nobody")
+        z.Clear()
+        ok(DH.sample == nil, "and your heals are yours again")
+        mine[2] = nil
+        local none, no = z.Stage()
+        ok(none == nil and no:find("two buffs"), "one buff proves nothing: it says what it needs", no)
+        _G.C_UnitAuras = kUA
+    end
+
+    -- the interrupt with brackets in its name is not read as a rank
+    ST.Class("DRUID", "next")
+    local kc = ST.RealOf(FG, "KickCast")
+    ok(kc() == "Feral Charge (Bear)()", "its name ends in brackets: an empty rank behind it", kc())
+    ST.Clear()
+
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, d.radar.boxH, FG.anchor, _G.AuraContainerSortMethod, d.radar.hotlook, d.binds, d.bindsSeeded = unpack(k, 1, 11)
+    _G.AnchorUtil, FA.NewRow = kUtil, kNew
+    DH.Reset()
+    RD.Apply()
 end)()
 
 do

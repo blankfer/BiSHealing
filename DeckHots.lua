@@ -67,14 +67,7 @@ function DH.Own(sp, fams)
     for _, f in ipairs(fams) do if not DH.LINED[f.key] then out[#out + 1] = f end end
     return out
 end
-function DH.Places(sp)
-    local s = NS.RU and NS.RU.Small(sp) or 0
-    if s == 0 or not (NS.FA and NS.FA.AddSlot) then return 0 end
-    local _, fams = DH.Sig()
-    return math.min(#DH.Own(sp, fams or {}), math.floor(sp.ru.w * 0.45 / (s + 1)))
-end
 function DH.Px(sp)
-    if sp.ru then return NS.RU.Small(sp) * NS.RU.sizes.u, false end
     local DC = NS.DC
     if DC and DC.Px then return DC.Px(sp) end
     return 12, false
@@ -89,13 +82,11 @@ function DH.Spot(sp, inHead)
         local pct = (EN and EN.PctReserve and EN.PctReserve(sp, sp.deckW, corner)) or 0
         return "TOPRIGHT", t, -(3 + pct), -DH.TOP
     end
-    if sp.ru then return "BOTTOMLEFT", (sp.en and sp.en.bar) or sp.heal, 0, 0 end
     return "BOTTOMLEFT", sp.heal, 2, 2
 end
 
 --- How many families fit: never more than half the box's width.
 function DH.Fit(sp, n, px)
-    if sp.ru then return DH.Places(sp) end
     local w = sp.deckW
     if type(w) ~= "number" or w <= 0 then return n end
     return math.max(0, math.min(n, math.floor((w / 2) / (px + DH.GAP))))
@@ -103,6 +94,7 @@ end
 
 local function off(h)
     if h and h.row and h.row.SetEnabled then pcall(h.row.SetEnabled, h.row, false) end
+    if h and h.more and h.more.SetEnabled then pcall(h.more.SetEnabled, h.more, false) end
 end
 
 --- The icon: a dark edge, a texture handed to the client (DebuffCues' lesson: a bare button draws only into one), and the
@@ -121,8 +113,8 @@ function DH.Arm(sp)
         off(h)
         return false
     end
+    if sp.ru then return DH.Rule(sp) end                                        -- the ruler's boxes: the look you picked, below
     local sig, fams = DH.Sig()
-    if sp.ru then fams = DH.Own(sp, fams) end
     if #fams == 0 then off(h) return false end
     local px, inHead = DH.Px(sp)
     local n = DH.Fit(sp, #fams, px)
@@ -158,8 +150,7 @@ function DH.Arm(sp)
         -- client shrinks the row to nothing whatever SetSize said (28 Dec, a druid: hung from its top they stood over the mana)
         h.slots[f.key] = FA.AddSlot(row, "BiSDH" .. f.key .. DH.made, "HELPFUL|PLAYER", {
             candidateFilters = { includeSpellIDs = f.ids },
-            initializeFrame = sp.ru and FA.Placed(dress, px, "BOTTOMLEFT", row, (i - 1) * (px + NS.RU.sizes.u), 0)
-                or FA.Placed(dress, px, p, row, (p:find("LEFT") and 1 or -1) * (i - 1) * (px + DH.GAP), 0),
+            initializeFrame = FA.Placed(dress, px, p, row, (p:find("LEFT") and 1 or -1) * (i - 1) * (px + DH.GAP), 0),
         })
     end
     if row.SetEnabled then pcall(row.SetEnabled, row, true) end
@@ -169,19 +160,391 @@ end
 
 function DH.Paint(sp, shown)
     if not sp then return end
-    if not (shown and sp.unit) then off(sp.dh) return end
+    if not (shown and sp.unit) then off(sp.dh) off(sp.dd) return end
     DH.Arm(sp)
 end
 
 --- Every box builds its row again at its next repaint (/bish hots, a new rank) - out of a fight.
 function DH.Reset()
     if InCombatLockdown and InCombatLockdown() then return false end
-    DH.sig = nil
+    DH.sig, DH.harmOf = nil, nil
     for _, sp in ipairs((NS.RD and NS.RD.spokes) or {}) do
-        off(sp.dh)
-        sp.dh = nil
+        for _, k in ipairs({ "dh", "dd" }) do
+            off(sp[k])
+            if sp[k] and sp[k].host then sp[k].host:Hide() end
+            sp[k] = nil
+        end
     end
     return true
+end
+
+--[[ SEVERAL SPELLS ON ONE PERSON (28 Dec 2026, Arn: "these druids track a bunch of dots how would we track mutiple"; a sketch
+  of three, picked: `next`). On the ruler's boxes, your own spells only, and the game paints every second of it:
+    next   one picture, the spell that ends first, its seconds beside it; the others small after it, in the order they end.
+           The game sorts (AuraContainerSortMethod.ExpirationOnly: the soonest first, a lasting one last), nothing is read
+    pics   a picture for each at its own fixed place, its seconds on it where the picture is big enough, else the sweep
+    lines  a line for each under the health, in its own colour; the gap there grows by a line
+  The same on your target's box for what you put on an enemy ("HARMFUL|PLAYER": Moonfire, Rip, Corruption, Flame Shock ...).
+  The seconds: white, yellow under four, red under two. A game that cannot sort shows `pics`, a bare bar row makes `lines`
+  into `next`. Two switches, one look for both, saved `radar.hotlook`. Built out of a fight. ]]
+DH.LOOKS = { { key = "next", word = "Next to end" }, { key = "pics", word = "Every one" }, { key = "lines", word = "Lines" } }
+DH.SOON, DH.NOW = 4, 2                                                       -- seconds: yellow, red
+DH.SHARE = 0.5                                                               -- of a box's width, all of them together
+DH.RED = { 1, 0.42, 0.37 }                                                   -- art
+DH.INKS = { Rejuvenation = { 0.78, 0.49, 1 }, Regrowth = { 0.35, 0.85, 0.42 }, WildGrowth = { 1, 0.72, 0.30 }, Renew = { 0.55, 0.92, 0.62 },     -- art
+            Shield = { 0.92, 0.94, 1 }, Mending = { 1, 0.86, 0.45 }, Riptide = { 0.24, 1, 0.75 }, Vigil = { 0.62, 0.80, 1 } }                    -- art
+DH.MORE = { { 0.49, 0.71, 1 }, { 0.71, 0.85, 0.30 }, { 1, 0.60, 0.30 }, { 1, 0.45, 0.62 } }                                                      -- art (your damage, in its order)
+--- What you put on an enemy that runs, by name: one that is not in your book is not there.
+DH.HARM = {
+    DRUID = { "Moonfire", "Insect Swarm", "Rake", "Rip", "Lacerate" }, PRIEST = { "Shadow Word: Pain", "Devouring Plague", "Holy Fire", "Vampiric Touch" },
+    SHAMAN = { "Flame Shock" }, WARLOCK = { "Corruption", "Bane of Agony", "Immolate", "Siphon Life", "Unstable Affliction" },
+    HUNTER = { "Serpent Sting" }, ROGUE = { "Rupture", "Garrote" }, WARRIOR = { "Rend" },
+}
+DH.SEEN = 20                                                                 -- a picture this big still shows under its seconds
+DH.KEEP = 4                                                                  -- at most so many on one box
+local NONE = {}
+local function fight() return InCombatLockdown and InCombatLockdown() and true or false end
+local function sorter() local S = _G.AuraContainerSortMethod return type(S) == "table" and S.ExpirationOnly or nil end
+function DH.Picked()
+    local d = NS.DB and NS.DB()
+    local mine = type(d) == "table" and type(d.radar) == "table" and d.radar.hotlook
+    for _, l in ipairs(DH.LOOKS) do if l.key == mine then return l end end
+    return DH.LOOKS[1]
+end
+--- The look as this game and this deck can show it.
+function DH.Look()
+    local look, M = DH.Picked().key, NS.RU and NS.RU.sizes
+    if look == "lines" and not (M and M.foot > 0) then look = "next" end
+    if look == "next" and not sorter() then look = "pics" end
+    return look
+end
+function DH.SetLook(key)
+    local d = NS.DB()
+    d.radar = type(d.radar) == "table" and d.radar or {}
+    d.radar.hotlook = key ~= DH.LOOKS[1].key and key or nil
+    NS.RD.SwApply()
+    return DH.Picked().key
+end
+--- Your spells that run on an enemy, those in your book.
+function DH.Harm()
+    local class = UnitClass and NS.Plain(select(2, NS.UnitClass("player"))) or ""
+    local out = {}
+    for _, name in ipairs(DH.HARM[class] or NONE) do
+        local ids = {}
+        for _, id in ipairs(NS.FM and NS.FM.BookIds and NS.FM.BookIds(name) or NONE) do ids[id] = true end
+        if next(ids) ~= nil and #out < DH.KEEP then out[#out + 1] = { key = (name:gsub("[^%a]", "")), ids = ids, ink = DH.MORE[#out + 1] } end
+    end
+    return out
+end
+--- What stands on this box: your heals, or (`harm`) what you put on an enemy, and what it was read from.
+function DH.Mine(sp, harm)
+    local sw = NS.RD.Sw
+    if DH.sample then return not harm and sp.unit == "player" and DH.sample or NONE, "sample" .. #DH.sample end     -- (the probe's pretend row)
+    local sig, fams = DH.Sig()
+    if not harm then return sw("hotrow") and DH.Own(sp, fams or NONE) or NONE, sig end
+    if not (sw("dotrow") and NS.FA.PairOf(sp)) then return NONE, sig end
+    if DH.harmOf ~= DH.sigAt then DH.harmOf, DH.harms = DH.sigAt, DH.Harm() end         -- (read when the heals are: once a second, never in a fight)
+    local names = {}
+    for i, f in ipairs(DH.harms) do names[i] = f.key for id in pairs(f.ids) do names[i] = names[i] .. id end end
+    return DH.harms, table.concat(names, ",")
+end
+--- How many lines the gap under a health must hold (Ruler.lua, RU.Sizes): 1 = the deck as it always was.
+function DH.Lanes()
+    if DH.Picked().key ~= "lines" then return 1 end
+    local RD, _, fams = NS.RD, DH.Sig()
+    local n = RD.Sw("hotrow") and #DH.Own({ ru = true }, fams or NONE) or 0
+    return math.max(1, math.min(DH.KEEP, math.max(n, RD.Sw("dotrow") and #DH.Harm() or 0)))
+end
+--- Two digits in letters this big, with their dark edge, in screen pixels.
+function DH.NumWide(size)
+    local M = NS.RU.sizes
+    DH.wides = DH.wides or {}
+    local key = size .. "/" .. M.u
+    if not DH.wides[key] then
+        local fs = DH.scratch
+        if not fs then fs = NS.RD.frame:CreateFontString(nil, "OVERLAY") fs:Hide() DH.scratch = fs end
+        fs:SetFont(NS.RU.FONT, size * M.u, "")
+        fs:SetText("88")
+        local ok, w = pcall(fs.GetStringWidth, fs)
+        if not ok or type(w) ~= "number" or (NS.Secret and NS.Secret(w)) or w <= 0 then return size + 6 end
+        DH.wides[key] = math.ceil(w / M.u) + 6
+    end
+    return DH.wides[key]
+end
+--- How `n` of them fit this box, in screen pixels: { look, n, pic, num, size, dot, dots, wide }.
+function DH.Plan(sp, n)
+    local RU = NS.RU
+    local c, M = sp.ru, RU and RU.sizes
+    if not (c and M) or n == 0 then return { n = 0, wide = 0 } end
+    n = math.min(n, DH.KEEP)
+    local look = DH.Look()
+    if look == "lines" then return { look = look, n = math.min(n, M.lanes or 1), wide = 0 } end
+    if RU.Small(sp) == 0 then return { n = 0, wide = 0 } end
+    local room, big, secs = math.floor(c.w * DH.SHARE), c.under - 2, DH.Rules() ~= nil
+    if look == "next" then
+        local pic = math.min(M.icon + math.floor(M.icon / 4), big)
+        local size = math.max(RU.LEAST, math.min(M.name, pic - 3))
+        local num = secs and DH.NumWide(size) or 0
+        if pic + num > room then num = 0 end
+        local dot = math.max(5, math.floor(pic * 0.4))
+        local dots = math.max(0, math.min(n - 1, math.floor((room - pic - num) / (dot + 1))))
+        return { look = look, n = 1, pic = pic, num = num, size = size, dot = dot, dots = dots, wide = pic + num + dots * (dot + 1) }
+    end
+    n = math.min(n, math.floor(room / 13))
+    if n == 0 then return { n = 0, wide = 0 } end
+    local pic = math.min(M.icon + math.floor(M.icon / 2), big, math.floor(room / n) - 1)
+    local size = RU.LEAST
+    -- (a number over a small picture hides which spell it is: under twenty pixels the game's sweep tells the time)
+    local num = secs and pic >= DH.SEEN and DH.NumWide(size) - 3 or 0
+    if num > pic then num = 0 end
+    return { look = look, n = n, pic = pic, num = num, size = size, wide = n * (pic + 1) }
+end
+--- What your heals take of the row at the health's bottom left (screen pixels): a word there starts after it.
+function DH.Wide(sp)
+    if not (NS.FA and NS.FA.AddSlot) then return 0 end
+    return DH.Plan(sp, #DH.Mine(sp)).wide
+end
+
+--- The seconds as the game writes them, and their colour; made once.
+function DH.Rules()
+    if DH.rules == nil then
+        local up = Enum and Enum.NumericRuleFormatRounding and Enum.NumericRuleFormatRounding.Up or nil
+        DH.rules = NS.TP and NS.TP.Format({ { threshold = 0, step = 1, rounding = up, format = "%.0f" },
+                                            { threshold = 60, format = "%.0fm", components = { { div = 60, step = 1, rounding = up } } } }) or false
+    end
+    return DH.rules or nil
+end
+function DH.Colours()
+    if not (C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor and Enum and Enum.DurationTextBindingProperty) then return nil end
+    local ok, c = pcall(C_CurveUtil.CreateColorCurve)
+    if not (ok and c) then return nil end
+    if c.SetType and Enum.LuaCurveType then pcall(c.SetType, c, Enum.LuaCurveType.Step) end
+    local R, A, I = DH.RED, NS.EN.LINE_NOW, NS.RU.INK
+    pcall(c.AddPoint, c, 0, CreateColor(R[1], R[2], R[3], 1))
+    pcall(c.AddPoint, c, DH.NOW, CreateColor(A[1], A[2], A[3], 1))
+    pcall(c.AddPoint, c, DH.SOON, CreateColor(I[1], I[2], I[3], 1))
+    return { curve = c, property = Enum.DurationTextBindingProperty.RemainingDuration }
+end
+--- A button's inside, made in its creation: the picture, and its seconds on their own dark ground (`beside` it or on it).
+function DH.Dress(button, P, beside, M)
+    local out, RU = {}, NS.RU
+    button.dh = out
+    if NS.DC and NS.DC.Dress then NS.DC.Dress(button) end
+    if P.num == 0 then return NS.FA.HotIcon(button) end                       -- no room for a number: the game's sweep
+    for _, m in ipairs({ "SetMouseClickEnabled", "SetMouseMotionEnabled", "EnableMouse" }) do if button[m] then pcall(button[m], button, false) end end
+    out.ground = button:CreateTexture(nil, "OVERLAY")
+    RU.Fill(out.ground, RU.GROUND)
+    out.secs = button:CreateFontString(nil, "OVERLAY", nil, 2)
+    out.secs:SetFont(RU.FONT, P.size * M.u, "")
+    out.secs:SetTextColor(RU.INK[1], RU.INK[2], RU.INK[3], 1)
+    out.secs:SetPoint("CENTER", out.ground, "CENTER", 0, 0)
+    if beside then
+        out.ground:SetPoint("BOTTOMLEFT", button, "BOTTOMRIGHT", 0, 0)
+        out.ground:SetSize(P.num * M.u, P.pic * M.u)
+    else
+        out.ground:SetPoint("BOTTOM", button, "BOTTOM", 0, M.u)
+        out.ground:SetSize(P.num * M.u, (P.size + 1) * M.u)
+    end
+    local ok, why = pcall(button.SetDurationText, button, out.secs, { textFormatter = DH.Rules(), textColor = DH.Colours() })
+    if not ok then
+        DH.refused = tostring(why):sub(1, 90)
+        out.ground:Hide() out.secs:Hide()
+        NS.FA.HotIcon(button)
+    end
+end
+--- One of the others: a small piece of its picture on a dark ground.
+function DH.DressDot(button, P, M)
+    for _, m in ipairs({ "SetMouseClickEnabled", "SetMouseMotionEnabled", "EnableMouse" }) do if button[m] then pcall(button[m], button, false) end end
+    pcall(button.SetSize, button, (P.dot + 1) * M.u, (P.dot + 1) * M.u)
+    local g = button:CreateTexture(nil, "BACKGROUND")
+    g:SetAllPoints(button)
+    NS.RU.Fill(g, NS.RU.GROUND)
+    local t = button:CreateTexture(nil, "ARTWORK")
+    t:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", 0, 0)
+    t:SetSize(P.dot * M.u, P.dot * M.u)
+    t:SetTexCoord(0.22, 0.78, 0.22, 0.78)
+    pcall(button.SetIcon, button, t)
+    button.dot = t
+end
+--- One line: its bar runs out with the spell.
+function DH.DressLine(button, f, M, wide)
+    for _, m in ipairs({ "SetMouseClickEnabled", "SetMouseMotionEnabled", "EnableMouse" }) do if button[m] then pcall(button[m], button, false) end end
+    local bar = CreateFrame("StatusBar", nil, button)
+    bar:SetPoint("TOPLEFT", button, "TOPLEFT", 0, 0)
+    bar:SetSize(wide * M.u, M.edge * M.u)
+    bar:SetStatusBarTexture(NS.RD.WHITE)
+    local g = bar:CreateTexture(nil, "BACKGROUND")
+    g:SetAllPoints(bar)
+    NS.RU.Fill(g, NS.RU.GROUND)
+    local c = f.ink or DH.INKS[f.key] or DH.MORE[1]
+    bar:SetStatusBarColor(c[1], c[2], c[3], 1)
+    local way = Enum and Enum.StatusBarTimerDirection and Enum.StatusBarTimerDirection.RemainingTime
+    local ok, why = pcall(button.SetDurationBar, button, bar, way and { direction = way } or nil)
+    if not ok then DH.refused = tostring(why):sub(1, 90) bar:Hide() end
+    button.bar = bar
+end
+
+local function container(host, unit, lvl, point, on, x, y)
+    local ok, row = pcall(NS.FA.NewRow, host)
+    if not (ok and row) then return nil end
+    row:SetSize(1, 1)
+    row:SetPoint(point, on, point == "TOPLEFT" and "BOTTOMLEFT" or point, x, y)
+    if row.SetFrameLevel then row:SetFrameLevel(lvl) end
+    row:SetUnit(unit)
+    return row
+end
+--- The row of one box: `key` = "dh" your heals, "dd" what you put on an enemy. Kept while what it shows holds; a fight keeps it.
+function DH.Row(sp, key, fams, sig, filter)
+    local FA, RU, h = NS.FA, NS.RU, sp[key]
+    local P = sp.unit and #fams > 0 and FA.Available and FA.Available() and FA.AddSlot and DH.Plan(sp, #fams)
+    if not P or P.n == 0 then off(h) return false end
+    local M, on = RU.sizes, (sp.en and sp.en.bar) or sp.heal
+    local full = ("%s|%s|%d|%d|%d|%d|%d|%d|%.4f|%d"):format(sig, P.look, #fams, P.n, P.pic or 0, P.num or 0, P.dots or 0, P.size or 0, M.u, P.look == "lines" and sp.ru.w or 0)
+    if h and (h.sig == full or fight()) then
+        for _, row in ipairs({ h.row, h.more }) do
+            if h.unit ~= sp.unit then pcall(row.SetUnit, row, sp.unit) end
+            if row.SetEnabled then pcall(row.SetEnabled, row, true) end
+        end
+        h.unit = sp.unit
+        return true
+    end
+    if h then off(h) if h.host then h.host:Hide() end sp[key] = nil end
+    if fight() then return false end
+    local host = CreateFrame("Frame", nil, sp.deckPlate or sp.heal)
+    host:SetAllPoints(sp.heal)
+    local lvl = sp.heal:GetFrameLevel()
+    lvl = (type(lvl) == "number" and lvl or 1) + 6
+    host:SetFrameLevel(lvl)
+    DH.made = (DH.made or 0) + 1
+    h = { sig = full, unit = sp.unit, host = host, slots = {}, look = P.look, plan = P }
+    local u = M.u
+    local function slot(row, name, ids, dress, w, tall, point, x, y, sort)
+        h.slots[name] = FA.AddSlot(row, "BiSDH" .. name .. DH.made, filter, {
+            candidateFilters = { includeSpellIDs = ids }, sortMethod = sort,
+            initializeFrame = FA.Placed(dress, { w, tall }, point, row, x, y),
+        })
+    end
+    if P.look == "lines" then
+        local from = math.floor((M.brk - (P.n * (M.edge + 1) - 1)) / 2)
+        h.row = container(host, sp.unit, lvl, "TOPLEFT", on, 0, -from * u)
+        if not h.row then return false end
+        for i = 1, P.n do
+            local f = fams[i]
+            slot(h.row, f.key, f.ids, function(b) DH.DressLine(b, f, M, sp.ru.w) end, sp.ru.w * u, M.edge * u, "TOPLEFT", 0, -(i - 1) * (M.edge + 1) * u)
+        end
+    elseif P.look == "pics" then
+        h.row = container(host, sp.unit, lvl, "BOTTOMLEFT", on, 0, 0)
+        if not h.row then return false end
+        for i = 1, P.n do
+            local f = fams[i]
+            slot(h.row, f.key, f.ids, function(b) DH.Dress(b, P, false, M) end, P.pic * u, P.pic * u, "BOTTOMLEFT", (i - 1) * (P.pic + 1) * u, 0)
+        end
+    else
+        local all = {}
+        for _, f in ipairs(fams) do for id in pairs(f.ids) do all[id] = true end end
+        h.row = container(host, sp.unit, lvl + 3, "BOTTOMLEFT", on, 0, 0)
+        if not h.row then return false end
+        slot(h.row, "Next", all, function(b) DH.Dress(b, P, true, M) end, P.pic * u, P.pic * u, "BOTTOMLEFT", 0, 0, sorter())
+        -- THE OTHERS: every one of them small, in the same order; the first is the big one's own, so it stands under that and is not seen
+        if P.dots > 0 then
+            local more = container(host, sp.unit, lvl, "BOTTOMLEFT", on, (P.pic + P.num - P.dot - 1) * u, 0)
+            local ok = more and more.AddAuraGroup and pcall(function()
+                local A = AnchorUtil
+                more:SetFlowLayoutAnchorPoint("BOTTOMLEFT")
+                more:SetFlowLayoutGrowthDirection(A.FlowDirection.Right, A.FlowDirection.Up)
+                more:AddAuraGroup("BiSDHmore" .. DH.made, filter, {
+                    maxFrameCount = P.dots + 1, candidateFilters = { includeSpellIDs = all }, sortMethod = sorter(),
+                    layout = { elementWidth = (P.dot + 1) * u, elementHeight = (P.dot + 1) * u },
+                    initializeFrame = function(b) DH.DressDot(b, P, M) end,
+                })
+            end)
+            if ok then h.more = more elseif more then DH.refused = "the game would not line up the others" pcall(more.SetEnabled, more, false) end
+        end
+    end
+    for _, row in ipairs({ h.row, h.more }) do
+        if row.SetEnabled then pcall(row.SetEnabled, row, true) end
+        if row.UpdateAllAuras then pcall(row.UpdateAllAuras, row) end
+    end
+    sp[key] = h
+    return true
+end
+function DH.Rule(sp)
+    local a = DH.Row(sp, "dh", select(1, DH.Mine(sp)), select(2, DH.Mine(sp)), "HELPFUL" .. (DH.sample and "" or "|PLAYER"))
+    if NS.FA.PairOf(sp) then DH.Row(sp, "dd", select(1, DH.Mine(sp, true)), select(2, DH.Mine(sp, true)), "HARMFUL|PLAYER") end
+    return a
+end
+
+-- the two switches and the look (Radar.lua's list; the tablet's line = TB.MORE)
+do
+    local RD = NS.RD
+    if RD and RD.SW then
+        local at = #RD.SW + 1
+        for i, s in ipairs(RD.SW) do if s.key == "timeline" then at = i + 1 end end
+        table.insert(RD.SW, at, { key = "hotrow", group = "LOOK", name = "Your heals over time", layout = true,
+            tip = "Each box shows your own heals over time on them. Next to end: one picture with its seconds, the others small beside it. Every one: a picture each. Lines: a line each under the health." })
+        table.insert(RD.SW, at + 1, { key = "dotrow", group = "LOOK", name = "Your damage over time", layout = true,
+            tip = "The same on your target: what you put on it that runs, like Moonfire, Rip, Corruption or Flame Shock. Only yours, in the same look." })
+        RD.SW_AFTER = RD.SW_AFTER or {}
+        RD.SW_AFTER.hotrow = function(p, y, font)
+            return RD.ChoiceRow(p, y, font, DH.LOOKS, DH.Picked, DH.SetLook)
+        end
+        local listed = RD.SwInList
+        function RD.SwInList(s)                                                  -- (the old deck has its one way; a class without any: no switch)
+            if s.key == "hotrow" and (NS.RU.old or #(NS.FA.Hots and NS.FA.Hots() or NONE) == 0) then return false end
+            if s.key == "dotrow" and (NS.RU.old or not DH.HARM[UnitClass and NS.Plain(select(2, NS.UnitClass("player"))) or ""]) then return false end
+            return listed(s)
+        end
+        -- in the lines look a druid's own line is one of the lines: not a second time
+        local lineFor = RD.LineFor
+        if lineFor then
+            function RD.LineFor(...)
+                local at2, len, lead, kind = lineFor(...)
+                if kind == "swift" and RD.Sw("hotrow") and DH.Look() == "lines" then return nil end
+                return at2, len, lead, kind
+            end
+        end
+    end
+end
+--- A row of words under a switch, one of them lit: `list` = { { key, word } }, `now()` = the one that is on, `set(key)`.
+function NS.RD.ChoiceRow(p, y, font, list, now, set)
+    local RD = NS.RD
+    local h, w = RD.SW_ROW_H or 18, (RD.SW_W or 200) - 8
+    local row = CreateFrame("Frame", nil, p)
+    row:SetPoint("TOPLEFT", p, "TOPLEFT", 4, y)
+    row:SetSize(w, h)
+    row.b = {}
+    function row:Paint()
+        local is = now()
+        for i, b in ipairs(self.b) do
+            local on = list[i] == is
+            b.text:SetTextColor(on and 1 or 0.55, on and 1 or 0.6, on and 1 or 0.62, 1)
+            b.under:SetShown(on)
+        end
+    end
+    local x = 24
+    for i, g in ipairs(list) do
+        local b = CreateFrame("Button", nil, row)
+        b.text = b:CreateFontString(nil, "OVERLAY")
+        b.text:SetFont(font, 10, "")
+        b.text:SetPoint("LEFT", b, "LEFT", 0, 0)
+        b.text:SetText(g.word)
+        local ok, tw = pcall(b.text.GetStringWidth, b.text)
+        tw = math.min(ok and type(tw) == "number" and tw > 0 and tw or 60, (w - 24) / 3 + 8)
+        b:SetPoint("LEFT", row, "LEFT", x, 0)
+        b:SetSize(tw + 4, h)
+        x = x + tw + 10
+        b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+        b.hl:SetAllPoints(b)
+        b.hl:SetColorTexture(1, 1, 1, 0.14)
+        b.under = b:CreateTexture(nil, "ARTWORK")
+        b.under:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 1)
+        b.under:SetSize(tw, 1)
+        b.under:SetColorTexture(1, 1, 1, 0.8)
+        b:SetScript("OnClick", function() set(g.key) row:Paint() end)
+        row.b[i] = b
+    end
+    row:Paint()
+    return y - h, row
 end
 
 --[[ THE HEAL CUE THE GAME PAINTS (28 Dec 2026, Arn in a fight: "in combat it hides the target of target cause i dont see the

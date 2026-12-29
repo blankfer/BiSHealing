@@ -1334,7 +1334,7 @@ function EN.RipBuild(q)
     B.icon = top:CreateTexture(nil, "OVERLAY", nil, 2)
     if B.icon.SetTexCoord then B.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
     if C_Spell and C_Spell.GetSpellTexture then
-        local ok, t = pcall(C_Spell.GetSpellTexture, (RD and RD.RIPTIDE) or "Riptide")
+        local ok, t = pcall(NS.SpellPic, (RD and RD.RIPTIDE) or "Riptide")
         if ok then pcall(B.icon.SetTexture, B.icon, t) end
     end
     B.count = top:CreateFontString(nil, "OVERLAY")              -- how many payoffs still land (the synergy bar)
@@ -1437,7 +1437,7 @@ function EN.RipPaint()
     ripShape(q, B, EN.Squares(st and st.len or 15, step))
     if st and st.icon and B.iconName ~= st.icon and C_Spell and C_Spell.GetSpellTexture then   -- the payoff's own icon
         B.iconName = st.icon
-        local ok, t = pcall(C_Spell.GetSpellTexture, st.icon)
+        local ok, t = pcall(NS.SpellPic, st.icon)
         if ok then pcall(B.icon.SetTexture, B.icon, t) end
     end
     local left = st and st.left or 0
@@ -1836,7 +1836,7 @@ EN.RES_ATLAS, EN.RES_TEX = "RaidFrame-Icon-Rez", "Interface\\RaidFrame\\Raid-Ico
 function EN.PaintRes(sp, on, bw, bh)
     local e = sp.en
     local r, fs = e.res, e.status
-    local at = sp.ru and NS.RU.At(sp) or nil
+    local at = sp.ru and NS.RU.At(sp, on or (fs and fs.word == "DEAD")) or nil
     if not on then
         if r and r:IsShown() then
             r:Hide()
@@ -1915,7 +1915,7 @@ function EN.PaintStatus(sp)
     if sp.ru then
         if fs.word ~= word or fs.ruSet ~= sp.ru then
             local RU = NS.RU
-            local at = RU.At(sp)
+            local at = RU.At(sp, word == "DEAD")
             fs.word, fs.ruSet, fs.forW = word, sp.ru, nil
             -- the health of the dead is grey all over: seen from the corner of an eye
             local gone = word == "DEAD" or word == "OFFLINE"

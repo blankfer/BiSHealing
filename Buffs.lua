@@ -443,7 +443,7 @@ function FU.Arm(b, key)
     if not (b and fam) then return end
     b.buffKey = key
     if b.art and b.art.SetTexture and C_Spell and C_Spell.GetSpellTexture then
-        local ok, tex = pcall(C_Spell.GetSpellTexture, fam.name)
+        local ok, tex = pcall(NS.SpellPic, fam.name)
         if ok and tex then pcall(b.art.SetTexture, b.art, tex) end
     end
     if not b.word and b.CreateFontString then

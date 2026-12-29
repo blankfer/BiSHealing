@@ -318,7 +318,7 @@ end
 function FN.ArmRes(b)
     local res = NS.FM and NS.FM.ResSpell and NS.FM.ResSpell()
     if b.art and b.art.SetTexture and res and C_Spell and C_Spell.GetSpellTexture then
-        local ok, tex = pcall(C_Spell.GetSpellTexture, res)
+        local ok, tex = pcall(NS.SpellPic, res)
         if ok and tex then pcall(b.art.SetTexture, b.art, tex) end
     end
     if not b.word and b.CreateFontString then

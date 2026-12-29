@@ -42,7 +42,7 @@ local function ask(fn, ...)
 end
 local function combat() return InCombatLockdown and InCombatLockdown() and true or false end
 local function knows(spell) local FM = NS.FM return FM and FM.Ranks and #FM.Ranks(spell) > 0 or false end
-local function icon(spell) return spell and C_Spell and ask(C_Spell.GetSpellTexture, spell) or nil end
+local function icon(spell) return spell and C_Spell and ask(NS.SpellPic, spell) or nil end
 local function colour(name)
     local T = _G.BiSTheme
     if T and T.rgb then return T.rgb(name) end
