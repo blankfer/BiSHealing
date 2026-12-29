@@ -507,10 +507,19 @@ function RU.TotemWord(t)
     t.wordOf = key
     local room = (t.more - 6) * M.u
     t.word:SetWidth(0)
-    for _, s in ipairs({ name, (name:gsub(" of .*$", "")), name:match("^%S+") }) do
+    local function fits(s, px)
+        RU.Letters(t.word, M, px)
         t.word:SetText(s)
         local ok, wide = pcall(t.word.GetStringWidth, t.word)
-        if ok and type(wide) == "number" and wide <= room then break end
+        return ok and type(wide) == "number" and wide <= room
+    end
+    local first, done = name:match("^%S+"), false
+    for _, s in ipairs({ name, (name:gsub(" of .*$", "")), first }) do
+        if fits(s, M.name) then done = true break end
+    end
+    if not done then                                     -- (a little smaller, then whole letters: no "Stones...")
+        for px = M.name - 1, RU.LEAST, -1 do if fits(first, px) then done = true break end end
+        if not done then RU.Cut(t.word, first, room) end
     end
     t.word:SetWidth(room)
 end

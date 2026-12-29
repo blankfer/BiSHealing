@@ -19271,6 +19271,7 @@ do
             fire(PU.events, "PLAYER_REGEN_ENABLED")
         end
         NS.DB().radar.pump, PU.laid, PU.seen, PU.boss = nil, nil, 0, nil
+        RD.SetSw("tanktgt", true)
         RD.SetDeckSort("pump")
         RD.Arm()
         ok(row() == "7 2 3 4 5 6 10 1 8 9", "nothing read yet: the pyramid - tank, melee, ranged, healers (a shaman with no role is taken for one)", row())
@@ -19279,6 +19280,7 @@ do
         wait()
         ok(row() == "7 9 3 4 2 6 5 10 1 8", "melee by damage (the shaman who swings a weapon among them), then ranged by damage: the mage's thousand stays under the melee", row())
         ok(spOf("raid7").deckPlate.__h > spOf("raid9").deckPlate.__h and spOf("raid7target"), "the tank stays the big box with their target beside it")
+        RD.SetSw("tanktgt", nil)
         ok(PU.Does("raid9") == "melee" and PU.Does("raid8") == nil and PU.Does("raid2") == nil, "what they really do: read for a shaman, never against a role that is set")
         STATE.roles.raid8 = nil
         ok(PU.Does("raid8") == "heal", "a priest who heals more than they hit is a healer")
@@ -19919,18 +19921,20 @@ do
             -- THE INTERRUPT ROLLS IN: the drawing moves, the button never does
             local sp = spOf("party1")
             local k, strip = sp.bogey, sp.castStrip
-            ok(sp.rowAt and sp.kickPx and strip:GetParent() == sp.rowClip and sp.rowClip.__clips and k.__clips, "the row cuts what rolls in it")
+            ok(sp.rowAt and sp.kickPx and strip:GetParent() == sp.heal and k.__clips, "the cast bar hangs on the box itself, the button cuts the word that rolls in it")
             local kickAt, home = k.points[1][5], strip.points[1][5]
             ok(home == -sp.rowAt[2], "(the cast bar lies on its row)")
             STATE.inCombat = true
             ok(RO.Row(sp), "a cast starts")
-            ok(strip.points[1][5] > home and k.beat.points[1][5] > 0 and k.points[1][5] == kickAt, "cast bar and picture come from above, the button stands", strip.points[1][5] - home)
+            local low = strip.points[2][5]
+            ok(strip.points[1][5] == home and low < home and low - home >= -1.01 * NS.RU.sizes.u and k.beat.points[1][5] > 0 and k.points[1][5] == kickAt,
+               "the cast bar comes down from its top, never empty; the word from above; the button stands", low - home)
             RO.SmallTick(RO.SMALL + 0.01)
-            ok(strip.points[1][5] == home and k.beat.points[1][5] == 0 and not RO.small:IsShown(), "a blink later both are home, nothing runs")
+            ok(strip.points[2][5] == -sp.rowAt[4] and k.beat.points[1][5] == 0 and not RO.small:IsShown(), "a blink later both are home, nothing runs")
             STATE.inCombat = false
             RO.Row(sp)
             RD.Arm()
-            ok(next(RO.live) == nil and sp.castStrip.points[1][5] == -sp.rowAt[2], "laid out again half way: it ends at home")
+            ok(next(RO.live) == nil and sp.castStrip.points[2][5] == -sp.rowAt[4], "laid out again half way: it ends at home")
 
             -- THE PALE TRAIL: the health tells the truth at once, a second bar glides after it
             local kEnum = _G.Enum
@@ -20984,7 +20988,11 @@ do
         ok(#rows == 3, "three wide boxes, room for three people a row: a row each, never squeezed", #rows)
         ok(one.__w >= low.__w, "nobody lower down has a wider box")
         ok(RD.spokes[7].raidGroup == 2 and RD.spokes[13].raidGroup == 3, "everybody still knows their own group")
-        -- THE MAIN TANK'S TARGET beside them, not yours
+        -- YOUR target beside the main tank (Arn, 28 Dec: "its my target and then target of target"); theirs only by the switch
+        ok(spOf("target") and spOf("targettarget") and not spOf("raid7target") and not RD.pairMain, "beside the main tank: your own target and who it is on")
+        ok(RD.Sw("tanktgt") == false and RD.SW_OFF.tanktgt == true, "the tank's target is off until asked for")
+        RD.SetSw("tanktgt", true)
+        RD.Arm()
         local tb, on = spOf("raid7target"), spOf("raid7targettarget")
         ok(tb and on and not spOf("target") and not spOf("targettarget"), "beside the main tank: their target and who it is on")
         ok(tb.deckPlate.points[#tb.deckPlate.points] and select(2, rect(tb.deckPlate)) == select(2, rect(main)), "on the main tank's own row")
@@ -21125,7 +21133,8 @@ do
         _G.UnitHealthMax, _G.GetUnitName, NS.BE.hits, _G.GetPartyAssignment, _G.IsInGroup = kMax, kName, kHits, kMT, kGrp
     end
     RD.SetDeckSort("tanks")
-    ok(spOf("target") and spOf("targettarget") and not RD.pairMain, "every other sort: your own target, as before")
+    ok(spOf("target") and spOf("targettarget") and not RD.pairMain, "every other sort: your own target, whatever the switch says")
+    RD.SetSw("tanktgt", nil)
     do
         STATE.units.target, STATE.units.targettarget = true, true
         local kH, hp = _G.UnitHealth, 900
@@ -25186,7 +25195,7 @@ end)()
             RD.SetSw("ground", false) RD.Arm() ok(not g.__shown, "off by its switch")
             RD.SetSw("ground", true) RD.Arm() ok(g.__shown, "and on")
         end
-        do      -- a buff's picture behind a name: never on its letters ("Foodpa(icon)y")
+        do      -- a buff's picture behind a name: never on its letters ("Longna(icon)me")
             local sp
             for _, q in ipairs(RD.spokes) do if not sp and q.ru and q.deckTag and q.deckTag.ru then sp = q end end
             local g, row = sp.deckTag, CreateFrame("Frame")
@@ -25493,6 +25502,10 @@ end)()
             local okS, f, why = pcall(z.Stage)
             ok(okS and f and f:IsShown(), "stands: " .. z.id, tostring(f) .. " " .. tostring(why))
             local said, more = z.Say()
+            for _, fr in ipairs(z.id:find("^lit") and ST.likes or {}) do
+                if fr:IsShown() and (fr.ruFace.word or "") == "" then ok(false, z.id .. ": an empty light") break end
+            end
+            if z.id == "lit-half" then ok((more or ""):find("^cast bar: seen .+ level %d.+ value 0%.%d"), "and says what the game made of the cast bar", more) end
             local w = want[z.id]
             if w then
                 local cures, kicks = (said or ""):match("^(%d+) cure lights, (%d+) interrupts lit$")
@@ -25523,6 +25536,33 @@ end)()
         for _, z in ipairs(list) do ok(z.Stage() == nil, "in a fight: refused, " .. z.id) z.Clear() end
         STATE.inCombat = false
         FG2.anchor = kAnchor
+    end
+    do      -- a lit cure always says what it takes off, however narrow (28 Dec, live: empty green boxes)
+        local RU2, M = NS.RU, { u = 1, name = 13, foot = 17 }
+        local kR = _G.__RULER
+        _G.__RULER = function(l) return #(l.__text or "") * (l.__size or 10) * 0.55 end
+        local fs = CreateFrame("Frame"):CreateFontString()
+        RU2.Letters(fs, M, 13)
+        fs:SetText("PSN")
+        local ruler = fs:GetStringWidth()
+        local function at(w, name, short) local a, b = RU2.FaceWord(M, w, name, short) return tostring(a) .. " " .. tostring(b) end
+        ok(math.abs(ruler - 21.45) < 0.01, "(letters as wide as they are tall x 0.55)", ruler)
+        ok(at(90, "Cure Poison", "PSN") == "Cure Poison 13" and at(60, "Cure Poison", "PSN") == "Poison 13", "room: the name, then its last word", at(60, "Cure Poison", "PSN"))
+        ok(at(25, "Cure Poison", "PSN") == "PSN 13" and at(22, "Cure Poison", "PSN") == "PSN 11", "tight: three letters, then smaller ones", at(22, "Cure Poison", "PSN"))
+        ok(at(18, "Cure Poison", "PSN") == "P 13", "never under eleven, never empty: one letter", at(18, "Cure Poison", "PSN"))
+        ok(at(18, "Earth Shock") == "nil nil", "(an interrupt has its picture then)")
+        local face = RU2.FaceDress(CreateFrame("Frame"), M, 22, "Cure Poison", "Poison")
+        ok(face.text.__text == "PSN" and face.text.__size == 11, "the light wears the size that fits", face.text.__size)
+        -- a totem's name: a little smaller before it is cut, and never dots
+        local kSizes, kLet = RU2.sizes, _G.__RULER
+        RU2.sizes = { u = 1, name = 14, foot = 17 }
+        local function totem(name, more) local t = { totem = name, more = more, slot = 2, word = fs } RU2.TotemWord(t) return fs.__text .. " " .. fs.__size end
+        ok(totem("Stoneskin Totem", 80) == "Stoneskin 14", "a totem's name with room", totem("Stoneskin Totem", 80))
+        ok(totem("Stoneskin Totem", 66) == "Stoneskin 12", "too narrow: smaller letters", totem("Stoneskin Totem", 66))
+        ok(totem("Stoneskin Totem", 40) == "Stone 11", "narrower still: whole letters, no dots", totem("Stoneskin Totem", 40))
+        ok(totem("Strength of Earth Totem", 72) == "Strength 14", "of two words the first", totem("Strength of Earth Totem", 72))
+        RU2.sizes = kSizes
+        _G.__RULER = kR
     end
     do      -- a name the game hides, hides its place as well (28 Dec, a raid: SetPoint's Usage error, six times)
         local t = CreateFrame("Frame")

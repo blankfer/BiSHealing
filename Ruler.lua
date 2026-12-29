@@ -312,7 +312,6 @@ function RU.Row(sp, M, c, kick, lvl)
         -- the enemy's cast runs inside the interrupt's piece: what is red is what you click
         sp.rowAt = { L * M.u, row[2] * M.u, kr * M.u, row[4] * M.u }
         RD.PlaceCastStrip(sp, sp.rowAt)
-        if sp.rowClip then RU.Put(sp.rowClip, M, L, row[2], kr, row[4]) end
     end
     local edge, from = R, math.max(cut, cl)
     for n, q in ipairs(shown) do
@@ -336,19 +335,28 @@ local RD = NS.RD
 RU.FACE = 0.50                                          -- how dark the cure's colour is under white letters
 RU.FACE_SHORT = { Poison = "PSN", Disease = "DIS", Magic = "MAG", Curse = "CUR" }
 function RU.FaceSize(M) return math.min(M.name, M.foot - 2) end
---- The spell's name, its last word ("Shock") or `short`, whichever fits `w` screen pixels; nil = none.
+--- The spell's name, its last word ("Shock") or `short`, whichever fits `w` screen pixels, and its size; nil = none. `short` gets
+--- smaller first, then its first letter alone: a lit cure always says what it takes off (28 Dec, live: an empty green box).
 function RU.FaceWord(M, w, name, short)
     if type(name) ~= "string" then return nil end
     local fs = RU.faceRuler
     if not fs then fs = CreateFrame("Frame"):CreateFontString(nil, "OVERLAY") RU.faceRuler = fs end
-    RU.Letters(fs, M, RU.FaceSize(M))
-    for i, word in ipairs({ name, name:match("(%S+)$") or name, short }) do
+    local size = RU.FaceSize(M)
+    local function fits(word, px, pad)
+        RU.Letters(fs, M, px)
         fs:SetText(word)
         local ok, sw = pcall(fs.GetStringWidth, fs)
         sw = ok and num(sw)
-        if sw and sw > 0 and sw <= (w - (i == 3 and 3 or 8)) * M.u then return word end
+        return sw and sw > 0 and sw <= (w - pad) * M.u
     end
-    return nil
+    for _, word in ipairs({ name, name:match("(%S+)$") or name }) do
+        if fits(word, size, 8) then return word, size end
+    end
+    if not short then return nil end
+    for px = size, math.min(size, RU.LEAST), -1 do
+        if fits(short, px, 3) then return short, px end
+    end
+    return short:sub(1, 1), size
 end
 --- A square picture over a wide piece: its middle band, never squeezed.
 function RU.FacePic(tex, w, h)
@@ -372,8 +380,9 @@ function RU.FaceDress(host, M, w, name, kind)
     out.ground:SetPoint("TOPLEFT", host, "TOPLEFT", M.u, -M.u)
     out.ground:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -M.u, M.u)
     RU.Fill(out.ground, { col[1] * RU.FACE, col[2] * RU.FACE, col[3] * RU.FACE })
-    RU.Letters(out.text, M, RU.FaceSize(M))
-    out.word = RU.FaceWord(M, w, name, RU.FACE_SHORT[kind or ""])
+    local size
+    out.word, size = RU.FaceWord(M, w, name, RU.FACE_SHORT[kind or ""])
+    RU.Letters(out.text, M, size or RU.FaceSize(M))
     out.text:SetText(out.word or "")
     return out
 end
@@ -513,16 +522,6 @@ function RU.Lay(sp, M, r, ox, oy, kick, group, pet)
     local row = c.row and { c.row[1] * u, c.row[2] * u, c.row[3] * u, c.row[4] * u } or nil
     if EN and EN.PlaceFoot then EN.PlaceFoot(sp, RD.Sw("resbar") and row or nil, 0, M) end
     RD.PlaceCastStrip(sp, row)
-    if row and sp.castStrip then                          -- (a window as big as the row: what rolls in is cut at its edges)
-        local w = sp.rowClip
-        if not w then
-            w = CreateFrame("Frame", nil, sp.heal)
-            w:SetClipsChildren(true)
-            sp.rowClip = w
-        end
-        RU.Put(w, M, c.row[1], c.row[2], c.row[3], c.row[4])
-        if sp.castStrip:GetParent() ~= w then sp.castStrip:SetParent(w) end
-    end
     sp.rowAt, sp.kickPx = row, nil
     if EN and EN.PlaceLine then EN.PlaceLine(sp, nil, M, c) end
     RU.Row(sp, M, c, kick, lvl)
@@ -540,7 +539,7 @@ function RU.Drop(sp)
     if not sp.ru then return false end
     sp.ru = nil
     if sp.bogey and sp.bogey.SetClipsChildren then sp.bogey:SetClipsChildren(false) end
-    if sp.rowClip and sp.castStrip then sp.castStrip:SetParent(sp.heal) sp.rowAt = nil end
+    sp.rowAt = nil
     if sp.heal.SetHitRectInsets then sp.heal:SetHitRectInsets(0, 0, 0, 0) end
     if sp.en then
         local b = sp.en.box

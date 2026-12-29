@@ -501,9 +501,9 @@ function RO.Row(sp)
 end
 function RO.RowDraw(sp, p)
     local M, row, b = NS.RU.sizes, sp.rowAt, sp.castStrip
-    local up = math.floor(M.foot * (1 - p) + 0.5) * M.u
-    b:ClearAllPoints()
-    b:SetPoint("TOPLEFT", RD.frame, "TOPLEFT", row[1], up - row[2])
+    local up = math.floor(math.min(M.foot - 1, M.foot * (1 - p)) + 0.5) * M.u
+    b:ClearAllPoints()                                            -- (the bar comes down like a blind: it has no letters to move)
+    b:SetPoint("TOPLEFT", RD.frame, "TOPLEFT", row[1], -row[2])
     b:SetPoint("BOTTOMRIGHT", RD.frame, "TOPLEFT", row[3], up - row[4])
     if sp.kickPx then RD.KickFace(sp.bogey, sp.kickPx, up, sp.bogey.wide) end
 end

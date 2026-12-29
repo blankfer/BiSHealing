@@ -158,7 +158,7 @@ function DC.PlaceRow(sp, row)
             wide = math.min(okS and type(sw) == "number" and not secret(sw) and sw or 0, t.ru.room) + 4 * M.u
         end
         local most = math.floor(sp.ru.w * NS.RU.CLEAR) * M.u - (M.tag - 2) * M.u
-        -- a long name keeps its letters (28 Dec, a raid: "Foodpa(icon)y"): the picture stands on the group's number then, for as
+        -- a long name keeps its letters (28 Dec, a raid: "Longna(icon)me"): the picture stands on the group's number then, for as
         -- long as the buff lasts; no number there = the place kept for it at the tag's end (RU.Tag). A target's and a pet's box
         -- always there: who it is changes in a fight, and its name with it
         local x, y = (t.nameX or 0) + wide + 2 * M.u, -M.u

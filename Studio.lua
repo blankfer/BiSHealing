@@ -1124,7 +1124,22 @@ function ST.Lit(kind, cures, kick)
         end
     end
     ST.said = { ("%d cure lights, %d interrupts lit"):format(n, ST.CountLit()) }
+    ST.more = ST.StripSays
     return f
+end
+--- What the game makes of the first lit cast bar (28 Dec, live: it was nowhere to be seen).
+function ST.StripSays()
+    for _, sp in ipairs(NS.RD.spokes or {}) do
+        local b = ST.litKicks and ST.litKicks[sp] and not (ST.KickOf(sp.tok) or {}).shield and sp.castStrip
+        if b then
+            local function ask(fr, key) local ok, v = pcall(function() return fr[key](fr) end) return ok and NS.Plain(v) or nil end
+            local function num(v) return type(v) == "number" and ("%.2f"):format(v) or tostring(v) end
+            return ("cast bar: seen %s, alpha %s of %s, level %s over %s, %s x %s, value %s"):format(tostring(ask(b, "IsVisible")), num(ask(b, "GetAlpha")),
+                num(ask(b, "GetEffectiveAlpha")), num(ask(b, "GetFrameLevel")), num(sp.foot and ask(sp.foot, "GetFrameLevel")), num(ask(b, "GetWidth")),
+                num(ask(b, "GetHeight")), num(ask(b, "GetValue")))
+        end
+    end
+    return "cast bar: none lit"
 end
 function ST.CountLit()
     local n = 0

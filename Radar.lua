@@ -1834,6 +1834,9 @@ RD.SW = {
     { key = "cols",   group = "LAYOUT",    name = "Groups as columns",        off = true, layout = true,
       tip = "In a raid: each group stands top to bottom, the groups side by side. Off: each group is a row. The window's width decides how many groups fit side by side." },
     { key = "target", group = "THE FIGHT", name = "Target + its target",      tip = "Your target and who it is hitting, in the top row." },
+    -- 28 Dec 2026 (Arn: "the top target is not the target its my target and then target of target"): yours, unless asked
+    { key = "tanktgt", group = "THE FIGHT", name = "The tank's target instead", off = true, layout = true,
+      tip = "In the smart orders: the two boxes in the top row show who your main tank fights and who that one hits. Off: your own target." },
     { key = "kicks",  group = "THE FIGHT", name = "Kick buttons",             tip = "Your interrupt on a box when their target casts." },
     { key = "cures",  group = "THE FIGHT", name = "Cure chips",               tip = "A chip when they carry something you can remove." },
     { key = "cast",   group = "THE FIGHT", name = "Mini cast bars",           tip = "A red line under whoever a caster targets; grey when you cannot kick it." },
@@ -3360,8 +3363,8 @@ function RD.DeckPaw(sp, on)
 end
 
 --[[ WHOSE TARGET STANDS BESIDE THE MAIN TANK (27 Dec 2026, Arn's pyramid: "tanks always go up top" with THEIR target beside
-  them). In the smart sort the two boxes are the main tank's target and who that one is on, so what you are healing against
-  stays up while you target anyone; every other sort keeps your own target. Set out of a fight with the layout: the client
+  them; 28 Dec, after a raid with it: "its my target and then target of target"). Yours, always; with the switch `tanktgt` the
+  smart sorts show the main tank's target and who that one is on, up while you target anyone. Set out of a fight with the layout: the client
   re-points "raid3target" by itself. ]]
 function RD.PairUnits(main)
     if type(main) ~= "string" or main == "player" then return "target", "targettarget" end
@@ -8755,7 +8758,7 @@ function RD.Arm()
             local pets = RD.Sw("pets") and RD.DeckPets(units, T.n) or {}
             RD.deckPets = #pets
             slots = RD.DeckSlots(T, #pets)
-            local main = RD.Pyramid(RD.deckSorted) and (RD.deckTanks or 0) > 0 and units[order[1]] or nil
+            local main = RD.Sw("tanktgt") and RD.Pyramid(RD.deckSorted) and (RD.deckTanks or 0) > 0 and units[order[1]] or nil
             RD.pairMain = main
             units = RD.DeckUnits(units, T.n, pets, main)
         end
@@ -9022,7 +9025,7 @@ function RD.MakeCastStrip(sp)
         if type(lvl) == "number" then b:SetFrameLevel(lvl + 4) end
         b.bg = b:CreateTexture(nil, "BACKGROUND")
         b.bg:SetAllPoints(b)
-        b.bg:SetColorTexture(0, 0, 0, 0.92)               -- the resource bar under it goes dark while they cast
+        b.bg:SetColorTexture(0, 0, 0, 1)               -- the resource bar under it goes dark while they cast
         b:SetAlpha(0)
         sp.castStrip = b
     end
