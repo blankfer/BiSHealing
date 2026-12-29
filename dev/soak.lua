@@ -147,6 +147,12 @@ for step = 1, STEPS do
             all("PLAYER_REGEN_DISABLED") world(true) fight = true fights = fights + 1
         else world(false) fight = false all("PLAYER_REGEN_ENABLED") end
     end
+    -- (a random command may put the classic look on or hide the deck: played for a while, then the deck again)
+    if step %% 40 == 0 and not fight and (not NSX.RU.On() or not RD.frame:IsShown()) then
+        CLASSIC = (CLASSIC or 0) + 1
+        d.look, NSX.RU.old, RD.shownFor, RD.FORCE_DISC, d.radar.sw, d.radar.hidden = "radar", false, true, false, type(d.radar.sw) == "table" and d.radar.sw or {}, nil
+        trap("deck again", RD.Apply) trap("Arm", RD.Arm) RD.frame:Show()
+    end
     -- people die, go away, change places; you get another target; a cast begins
     local u = UNITS[R(#UNITS)]
     if R(8) == 1 then STATE.dead[u] = R(3) == 1 or nil end
@@ -202,7 +208,7 @@ for step = 1, STEPS do
 end
 if fight then world(false) all("PLAYER_REGEN_ENABLED") end
 do local a, b, ev, t = 0, 0, 0, {} for _, f in ipairs(FRAMES) do if f.__scripts and f.__scripts.OnUpdate then a = a + 1 if f.__shown then b = b + 1 end end if f.__events and next(f.__events) then ev = ev + 1 end end
-print("WORLD deck", tostring(NSX.RU.On()), "look", tostring(NSX.FG.Look()), "OnUpdate frames", a, "shown", b, "listeners", ev, "eats", #NSX.EA.list, "spokes", #RD.spokes, "driver", tostring(NSX.FG.anchor), "active", tostring(RD.Active()), "frame", tostring(RD.frame:IsShown()), "ticker", tostring(RD.ticker), "timers", TIMERS, "waiting", #QUEUE, "protected", PROTN, "commands", SAID, "clicks", CLICKED) end
+print("WORLD deck", tostring(NSX.RU.On()), "look", tostring(NSX.FG.Look()), "OnUpdate frames", a, "shown", b, "listeners", ev, "eats", #NSX.EA.list, "spokes", #RD.spokes, "driver", tostring(NSX.FG.anchor), "active", tostring(RD.Active()), "frame", tostring(RD.frame:IsShown()), "ticker", tostring(RD.ticker), "timers", TIMERS, "waiting", #QUEUE, "protected", PROTN, "commands", SAID, "clicks", CLICKED, "back to the deck", CLASSIC) end
 print(("SOAK %%s %%d seed %%d: %%d events, %%d fights, %%d updates, %%d frames, %%d kinds of error"):format(CLASS, N, SEED, fired, fights, updates, #FRAMES, #order))
 for k, n in pairs(BLOCKED) do print("BLOCK x" .. n .. " " .. k) end
 for _, h in ipairs(order) do local b = bad[h] print("ERR x" .. b.n .. " [" .. b.what .. "] " .. h) for l in b.err:gmatch("[^\n]+") do if l:find("%%.lua:") and not l:find("tests") then print("      " .. l:sub(1, 150)) end end end
