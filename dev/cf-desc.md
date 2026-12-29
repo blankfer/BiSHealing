@@ -211,7 +211,7 @@ The deck window's **CUES** tab is one card for every cue - Hellfire, Life Tap, R
 - **Its look:** a word, the spell's icon, or a turning 3D model.
 - **Its sound and its voice:** a game sound, the spell or the person's name spoken, or nothing.
 - **The order** the cues stand in, and which are on. Only your class's cues are listed.
-- **Share it:** EXPORT gives a string, IMPORT takes one. An offline page in the addon's Explorer folder makes one too.
+- **Share it:** EXPORT gives a string, IMPORT takes one.
 - **Class effects**, each its own switch: a paladin's **Light's Vigil burst**, a priest's **Prayer of Mending hops** and **Prayer of Healing pulse**, a druid's **Wild Growth bloom** - drawn across the boxes your heal reached.
 
 Every cue starts off for a new player.

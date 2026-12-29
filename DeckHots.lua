@@ -474,7 +474,7 @@ function DH.Rule(sp)
     return a
 end
 
--- the two switches and the look (Radar.lua's list; the tablet's line = TB.MORE)
+-- the two switches and the look (Radar.lua's list; the settings window's line = Pages.lua's "hotlook")
 do
     local RD = NS.RD
     if RD and RD.SW then

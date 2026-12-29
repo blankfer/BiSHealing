@@ -1,11 +1,9 @@
 --[[ THE TABLET (28 Dec 2026): ONE WINDOW FOR EVERYTHING IN HEALING. Arn: "people are sticklers about their frames so we make a whole thing where they can customize
   colors and all that stuff when we make a new options window and a new binds window"; his picks of https://claude.ai/artifact/Fyq7SKp9QZZEg8z7NG6PGu: words at the
   side, a click is set by pressing it on a box. Mine where he left it open: the pretend party stands in the window, a few good looks come first.
-    Your frames     colours, the number, the gold name, the letters, the height (Yours.lua keeps them)
-    Your clicks     press the box the way you want to click, then pick what it does (Mouse.lua's binds: the same ones the old window sets)
-    What is on it / Mini action bars    the deck's own switches (RD.SW), in plain words, each on ONE page
-    Cues / Debuffs / Your own buffs / Trinkets / Everything else    what the older windows held (Pages.lua)
-    Set up again    First.lua's questions
+    Nine pages (29 Dec 2026, sorted the way the game sorts its own options), a search on top, what is rare under "More". WHAT stands on them is one list: Pages.lua.
+    Your clicks     a page behind Controls: press the box the way you want to click, then pick what it does (Mouse.lua's binds)
+    Share           a page behind General: the line that carries how yours is set
   It keeps nothing of its own but its place: every press goes through the setters the old windows use. They stay until this one was seen working.
   Look, keys and letters are the family's (Libs\BiSKit\Glass.lua). NOTHING SECURE IN HERE. Never in a fight: it goes when one starts and does not open in one.
   `/bish tablet`. TB.Lines(page) = what a list holds; TB.Act(line) = what a press on one does: the suite presses the same. ]]
@@ -14,20 +12,25 @@ local TB, RD, RU, FG = {}, NS.RD, NS.RU, NS.FG
 NS.TB = TB
 
 TB.W, TB.H, TB.NAV, TB.SIDE = 800, 560, 146, 252                 -- 1.43 to 1
+TB.FIND = 150                                                     -- the search box
 TB.ROW, TB.ROWS = 28, 15                                          -- a line of a list; how many stand on a page
-TB.PAGES = { { key = "frames", word = "Your frames" }, { key = "clicks", word = "Your clicks" }, { key = "deck", word = "What is on it" },
-             { key = "bars", word = "Mini action bars" }, { key = "cues", word = "Cues and sounds" }, { key = "debuffs", word = "Debuffs, bosses" },
-             { key = "buffs", word = "Your own buffs" }, { key = "trinkets", word = "Trinkets" }, { key = "more", word = "Everything else" }, { key = "again", word = "Set up again" } }
-TB.TOP, TB.FOOT, TB.NOTE = {}, {}, {}                             -- lines over and under a page's switches, its words at the foot (Pages.lua)
+TB.PAGES = { { key = "frames", word = "Frames" }, { key = "layout", word = "Layout" }, { key = "controls", word = "Controls" }, { key = "bars", word = "Action bars" },
+             { key = "buffs", word = "Buffs and debuffs" }, { key = "combat", word = "Combat" }, { key = "sound", word = "Sound" }, { key = "connected", word = "Connected" },
+             { key = "general", word = "General" } }
+--- Pages behind one of them: the word on top, and whose key at the side stays lit.
+TB.BEHINDS = { clicks = { "Your clicks", "controls" }, share = { "Share", "general" }, find = { "Search" } }
+--- What the older words open: the page, and what stands open on it.
+TB.DOORS = { trinkets = { "bars", "trinket13" }, cues = { "buffs" }, buffs = { "buffs", "watch" } }
+TB.more = {}                                                      -- the pages whose rare settings are shown
+TB.query = ""
+function TB.PageWord(key)
+    for _, page in ipairs(TB.PAGES) do if page.key == key then return page.word end end
+    return TB.BEHINDS[key] and TB.BEHINDS[key][1] or ""
+end
 TB.LOOKS = { { key = "class", word = "Class colours", bars = { { 0.78, 0.61, 0.43 }, { 0.00, 0.44, 0.87 }, { 0.67, 0.83, 0.45 }, { 1, 1, 1 } } },                          -- art
              { key = "health", word = "By health", bars = { { 0.18, 0.75, 0.44 }, { 0.85, 0.70, 0.23 }, { 0.82, 0.28, 0.24 }, { 0.18, 0.75, 0.44 } } },                     -- art
              { key = "calm", word = "Calm", own = { 0.302, 0.498, 0.471 } }, { key = "strong", word = "Strong", own = { 0.224, 1, 0.620 } } }                               -- art
-TB.COLOURS = { { "own", "Every bar" }, { "lost", "Lost health" }, { "mana", "Mana" }, { "rage", "Rage" }, { "energy", "Energy" } }
---- Which page a switch stands on: these two lists, the rest is "What is on it".
-TB.ON_BARS = { tools = 1, totems = 1, timers = 1, callpeek = 1, cbtns = 1, ctimers = 1, handout = 1, eats = 1, barwords = 1, saywhy = 1, smartlit = 1, rollbars = 1, reslist = 1 }
-TB.ON_PAGE = { REMINDERS = "buffs", BOSS = "debuffs" }            -- (whole groups)
-TB.GROUPS = { LOOK = "How it looks", LAYOUT = "How they stand", ["THE FIGHT"] = "In the fight", MANA = "Mana", SHAMAN = "Shaman", PALADIN = "Paladin", DRUID = "Druid", PRIEST = "Priest",
-              ["CLASS ROW"] = "Your class", ["CLASS EFFECTS"] = "Effects", ["YOUR GROUP"] = "Your group", EXTRAS = "Extras", REMINDERS = "When one is missing", BOSS = "Bosses", DEAD = "The dead", PVP = "PvP" }
+TB.COLOURS = { { "lost", "Lost health" }, { "mana", "Mana" }, { "rage", "Rage" }, { "energy", "Energy" } }
 
 local function fight() return InCombatLockdown and InCombatLockdown() and true or false end
 local function glass() local T = _G.BiSTheme return T and T.Glass and T.Glass.Window and T.Glass or nil end
@@ -88,7 +91,6 @@ function TB.Wheel(key)
         end })
     return true
 end
-function TB.Normal() NS.YO.Reset() TB.Say("Your frames are back to normal.") TB.Paint() end
 
 -- ------------------------------------------------------------------ your clicks
 TB.SAYS = { left = "left click", right = "right click", middle = "wheel click", wheelup = "wheel up", wheeldown = "wheel down", button4 = "thumb 1", button5 = "thumb 2" }
@@ -182,54 +184,6 @@ function TB.Icon(cast)
 end
 
 -- ------------------------------------------------------------------ the lists
-local function switch(s) return { kind = "switch", key = s.key, name = s.name, tip = s.tip } end
-local function nextOf(list, now) for i, v in ipairs(list) do if v == now then return list[i % #list + 1] end end return list[1] end
---- A line under a switch that has a choice of its own.
-TB.MORE = {
-    ground = function()
-        return { kind = "choice", name = "How much of it", says = NS.TP.GroundOf().word, tip = "All of it, see-through, or only behind the boxes.", act = function()
-            local keys = {}
-            for i, g in ipairs(NS.TP.GROUNDS) do keys[i] = g.key end
-            NS.TP.SetGround(nextOf(keys, NS.TP.GroundOf().key))
-        end }
-    end,
-    hotrow = function()
-        return { kind = "choice", name = "How they show", says = NS.DH.Picked().word, tip = "Next to end: one picture with its seconds. Every one: a picture each. Lines: under the health.", act = function()
-            local keys = {}
-            for i, l in ipairs(NS.DH.LOOKS) do keys[i] = l.key end
-            NS.DH.SetLook(nextOf(keys, NS.DH.Picked().key))
-        end }
-    end,
-    timers = function()
-        local words = {}
-        for i, slot in ipairs(RU.TotemOrder()) do words[i] = { slot = slot, word = RU.TOTEM_WORD[slot] } end
-        return { kind = "order", name = "Their order", words = words, tip = "Press one: it moves one place to the left. The first one goes to the end." }
-    end,
-}
-function TB.Where(s) return TB.ON_BARS[s.key] and "bars" or TB.ON_PAGE[s.group] or "deck" end
---- The lines of a page, in order.
-function TB.Lines(page)
-    local out, group = {}, nil
-    if page == "clicks" then return TB.Binds() end
-    for _, l in ipairs(TB.TOP[page] and TB.TOP[page]() or {}) do out[#out + 1] = l end
-    -- by group, a group's lines together (a file adds its switch wherever its group ends)
-    local groups, by = {}, {}
-    for _, s in ipairs(RD.SW) do
-        if TB.Where(s) == page and RD.SwInList(s) and (page ~= "deck" or RD.Picked()) then
-            if not by[s.group] then by[s.group] = {} groups[#groups + 1] = s.group end
-            table.insert(by[s.group], s)
-        end
-    end
-    for _, g in ipairs(groups) do
-        out[#out + 1] = { kind = "head", name = TB.GROUPS[g] or first(g:lower()) }
-        for _, s in ipairs(by[g]) do
-            out[#out + 1] = switch(s)
-            if TB.MORE[s.key] and RD.Sw(s.key) then out[#out + 1] = TB.MORE[s.key]() end
-        end
-    end
-    for _, l in ipairs(TB.FOOT[page] and TB.FOOT[page]() or {}) do out[#out + 1] = l end
-    return out
-end
 --- Is a switch line on?
 function TB.IsOn(l) if l.get then return l.get() end return RD.Sw(l.key) end
 --- Do it, and keep what it would have written in the chat: the window says it at its foot. Answers what the setter answered, else those words.
@@ -253,6 +207,8 @@ end
 --- A press on a line. `i` = which of its keys (an order's word, 3 and 4 = a number's - and +), `row` = the line on the screen.
 function TB.Act(l, i, row)
     local why
+    local was = TB.open
+    TB.lit = nil
     if l.kind == "bind" then
         if not TB.Drop(l.mod, l.slot) then TB.got = { l.mod, l.slot } end
     elseif fight() then TB.Say("After the fight.") return false
@@ -263,6 +219,7 @@ function TB.Act(l, i, row)
         why = quiet(l.by, i == 3 and -1 or 1)
     elseif l.act then why = quiet(l.act, row)
     else return false end
+    if TB.open ~= was then TB.Reveal() end
     TB.Paint()
     if type(why) == "string" then TB.Say(why) end
     return true
@@ -272,7 +229,7 @@ end
 local G
 function TB.Say(text)
     local f = TB.f
-    if f then f.note:SetText(text and text ~= "" and text or TB.NOTE[TB.page] or "") end
+    if f then f.note:SetText(text and text ~= "" and text or "") end
 end
 local function text(p, size, name, x, y, w, o)
     local s = G.Text(p, size, name, o or { how = "LEFT" })
@@ -298,72 +255,8 @@ local function seg(p, y, title, list, get, set)
     function s:Paint() for i, v in ipairs(list) do self.keys[i]:Kind(get() == v[1] and "fill" or "card") end end
     return s
 end
---- A number with - and +.
-local function step(p, x, y, title, get, set, by, unit)
-    local s = {}
-    s.title = text(p, 13, "dim", x, y, nil, { how = "LEFT", text = title })
-    s.less = G.Key(p, { word = "-", w = 30, h = 26, fn = function() set(get() - by) TB.Paint() end })
-    s.less:SetPoint("TOPLEFT", p, "TOPLEFT", x, y - 18)
-    s.now = G.Text(p, 14, "ink", { how = "CENTER" })
-    s.now:SetWidth(52) s.now:SetPoint("LEFT", s.less, "RIGHT", 2, 0)
-    s.more = G.Key(p, { word = "+", w = 30, h = 26, fn = function() set(get() + by) TB.Paint() end })
-    s.more:SetPoint("LEFT", s.less, "RIGHT", 56, 0)
-    function s:Paint() self.now:SetText(get() .. unit) end
-    return s
-end
-
 TB.BUILD = {}
-function TB.BUILD.frames(p, w)
-    p.looks = {}
-    for i, l in ipairs(TB.LOOKS) do
-        local b = G.Key(p, { word = l.word, w = (w - 8) / 2, h = 46, fn = function() TB.SetLook(l.key) end })
-        b:SetPoint("TOPLEFT", p, "TOPLEFT", (i - 1) % 2 * ((w - 8) / 2 + 8), -math.floor((i - 1) / 2) * 52)
-        b.word:ClearAllPoints() b.word:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 10, 6) b.word:SetJustifyH("LEFT")
-        local dark = b:CreateTexture(nil, "ARTWORK", nil, 3)                    -- (a blue bar on the blue key of the look that is on)
-        dark:SetColorTexture(TB.BEHIND[1], TB.BEHIND[2], TB.BEHIND[3], 1) dark:SetPoint("TOPLEFT", b, "TOPLEFT", 8, -7) dark:SetSize((w - 8) / 2 - 18, 14)
-        local each = ((w - 8) / 2 - 20) / 4
-        for k = 1, 4 do
-            local c = (l.bars or { l.own, l.own, l.own, l.own })[k]
-            local t = b:CreateTexture(nil, "OVERLAY")
-            t:SetColorTexture(c[1], c[2], c[3], 1) t:SetSize(each - 2, 10) t:SetPoint("TOPLEFT", b, "TOPLEFT", 10 + (k - 1) * each, -9)
-        end
-        p.looks[i] = b
-    end
-    p.num = seg(p, -112, "Health number", { { "off", "None" }, { "lost", "What is missing" }, { "pct", "Percent" } }, function() return NS.YO.Get("num") or "off" end,
-        function(v) NS.YO.Set("num", v) end)
-    p.gold = seg(p, -166, "Whose name is gold", { { "off", "Nobody" }, { "me", "Mine" }, { "target", "My target" } }, function() return NS.YO.Get("ring") or "off" end,
-        function(v) NS.YO.Set("ring", v) end)
-    p.hover = seg(p, -220, "The box under your mouse", { { false, "Stays as it is" }, { true, "Lights up" } }, function() return NS.YO.Get("hover") == true end,
-        function(v) NS.YO.Set("hover", v or nil) end)
-    p.letters = step(p, 0, -274, "Letters", NS.YO.Letters, NS.YO.SetLetters, NS.YO.LETTERS.step, "%")
-    p.high = step(p, 190, -274, "Height of the boxes", RD.BoxHeight, function(v) RD.SetBoxHeight(v) NS.YO.Relay() end, 10, "%")
-    p.all = G.Key(p, { word = "Every colour", w = 112, h = 28, fn = function() TB.every = not TB.every TB.Paint() end })
-    p.all:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -334)
-    p.normal = G.Key(p, { word = "Back to normal", w = 124, h = 28, kind = "quiet", fn = TB.Normal })
-    p.normal:SetPoint("LEFT", p.all, "RIGHT", 8, 0)
-    tells(p.normal, "Colours, letters, number and height as they were on the first day.")
-    p.tints = {}
-    for i, c in ipairs(TB.COLOURS) do
-        local b = G.Key(p, { word = c[2], w = (w - 16) / 3, h = 30, fn = function() TB.Wheel(c[1]) end })
-        b:SetPoint("TOPLEFT", p, "TOPLEFT", (i - 1) % 3 * ((w - 16) / 3 + 8), -372 - math.floor((i - 1) / 3) * 36)
-        b.word:ClearAllPoints() b.word:SetPoint("LEFT", b, "LEFT", 34, 0) b.word:SetJustifyH("LEFT")
-        b.dot = b:CreateTexture(nil, "OVERLAY")
-        b.dot:SetSize(16, 16) b.dot:SetPoint("LEFT", b, "LEFT", 10, 0)
-        p.tints[i] = b
-    end
-end
 TB.PAINT = {}
-function TB.PAINT.frames(p)
-    local now = TB.Look()
-    for i, l in ipairs(TB.LOOKS) do p.looks[i]:Kind(l.key == now and "fill" or "card") end
-    p.num:Paint() p.gold:Paint() p.hover:Paint() p.letters:Paint() p.high:Paint()
-    p.all:Say(TB.every and "Fewer" or "Every colour")
-    for i, b in ipairs(p.tints) do
-        local c = TB.Colour(TB.COLOURS[i][1])
-        b.dot:SetColorTexture(c[1], c[2], c[3], 1)
-        b:SetShown(TB.every and true or false)
-    end
-end
 
 --- A list that rolls with the wheel: `rows` lines of TB.Lines(page), the rest under them.
 local function list(p, page, y, rows, w)
@@ -386,6 +279,11 @@ local function list(p, page, y, rows, w)
         b.track = G.Rounded(b.hold, "ARTWORK", 8)
         b.knobAt = CreateFrame("Frame", nil, b.hold) b.knobAt:SetSize(12, 12)
         b.knob = G.Rounded(b.knobAt, "OVERLAY", 6)
+        b.chips = {}
+        for k = 1, 4 do
+            b.chips[k] = b:CreateTexture(nil, "OVERLAY")
+            b.chips[k]:SetSize(12, 12) b.chips[k]:SetPoint("RIGHT", b, "RIGHT", -36 - (4 - k) * 14, 0)
+        end
         b.keys = {}
         for k = 1, 4 do
             local q = G.Key(b, { word = "", w = 46, h = 22, size = 13, fn = function() TB.Act(b.line, k) end })
@@ -404,7 +302,7 @@ local function list(p, page, y, rows, w)
         b:SetScript("OnReceiveDrag", function(self) if self.line and self.line.kind == "bind" then TB.Drop(self.line.mod, self.line.slot) end end)
         local function over(on)
             local l = b.line
-            if not on or not l or l.kind == "head" or l.kind == "note" then b.wash:Hide() TB.Say("") if GameTooltip then GameTooltip:Hide() end return end
+            if not on or not l or l.kind == "head" or l.kind == "note" then b.wash:SetShown(l and l.lit or false) TB.Say("") if GameTooltip then GameTooltip:Hide() end return end
             b.wash:Fit() b.wash:Show() TB.Say(l.tip)
             if l.item and GameTooltip and GameTooltip.SetHyperlink then
                 GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
@@ -419,11 +317,12 @@ local function list(p, page, y, rows, w)
         local kind = l.kind
         b.line = l
         local low, sw, at = kind == "head", kind == "switch", 8
+        local chips = l.chips
         local tex = l.icon or kind == "bind" and TB.Icon(l.cast)
-        if tex then at = 34 elseif kind == "option" then at = 44 elseif l.sub then at = 24 end
+        if tex then at = 34 elseif kind == "option" then at = l.sub and 60 or 44 elseif l.sub then at = 24 end
         b.name:ClearAllPoints()
         b.name:SetPoint(low and "BOTTOMLEFT" or "LEFT", b, low and "BOTTOMLEFT" or "LEFT", at, low and 4 or 0)
-        G.Wear(b.name, "ink", (low or kind == "note" or l.item and not TB.IsOn(l)) and "dim" or (l.open or kind == "option" and l.on) and "accent" or "ink")
+        G.Wear(b.name, "ink", (low or kind == "note" or l.item and not TB.IsOn(l)) and "dim" or (l.open or kind == "more" or kind == "option" and l.on) and "accent" or "ink")
         G.Size(b.name, low and 12 or 14)
         b.name:SetText(l.name)
         b.icon:SetShown(tex and true or false)
@@ -432,10 +331,18 @@ local function list(p, page, y, rows, w)
         local wide = self:GetWidth() - 12
         local right = sw and 48 + (l.up and 44 or 0) or kind == "order" and 208 or kind == "step" and 108 or 8
         local says = kind == "option" and (l.on and "on" or "") or l.says or ""
-        local room = says == "" and 0 or kind == "bind" and wide - 178 or kind == "choice" and (l.sub and 170 or 180) or kind == "step" and 80 or 50
         b.says:ClearAllPoints() b.says:SetPoint("RIGHT", b, "RIGHT", -right, 0)
-        b.says:SetWidth(math.max(1, room))
+        b.says:SetWidth(0)
         b.says:SetText(says)
+        local most = kind == "bind" and wide - 178 or 190                                    -- (the word takes what it needs, the name has the rest)
+        local room = says == "" and 0 or math.min(most, math.ceil(b.says:GetStringWidth()) + 2)
+        b.says:SetWidth(math.max(1, room))
+        if chips then right = right + 84 end
+        for k, t in ipairs(b.chips) do
+            local c = chips and chips[k - 4 + #chips]
+            t:SetShown(c and true or false)
+            if c then t:SetColorTexture(c[1], c[2], c[3], 1) end
+        end
         b.name:SetWidth(math.max(40, wide - at - right - room - (room > 0 and 8 or 0)))
         b.hold:SetShown(sw)
         b.up:SetShown(sw and l.up ~= nil)
@@ -450,7 +357,17 @@ local function list(p, page, y, rows, w)
             q:SetShown(kind == "order" or kind == "step" and k > 2)
             if kind == "order" then q:Say(l.words[k].word) elseif kind == "step" and k > 2 then q:Say(k == 3 and "-" or "+") end
         end
-        b.wash:Hide()
+        if l.lit then b.wash:Fit() b.wash:Show() else b.wash:Hide() end
+    end
+    --- That line in sight. `under` = with what is open under it.
+    function L:See(key, under)
+        for i, l in ipairs(TB.Lines(self.page)) do
+            if l.key == key then
+                if i <= self.at + 1 or i > self.at + self.n - (under and 7 or 1) then self.at = math.max(0, i - (under and 3 or 4)) end
+                return true
+            end
+        end
+        return false
     end
     function L:Paint()
         local lines = TB.Lines(self.page)
@@ -546,15 +463,66 @@ function TB.PAINT.clicks(p)
     p.head:SetText(FM.CliqueOn and FM.CliqueOn() and "Clique has your clicks. This waits until it is off." or #p.list.lines == 0 and "Nothing is set yet."
         or "Your clicks now" .. (n > 1 and FM.SpecGroup() and " (talents " .. FM.SpecGroup() .. ")" or "") .. ". Drag a spell or a macro onto one.")
 end
-for _, page in ipairs({ "deck", "bars", "cues", "debuffs", "buffs", "trinkets", "more" }) do
-    TB.BUILD[page] = function(p, w) p.list = list(p, page, 0, TB.ROWS, w) end
-    TB.PAINT[page] = function(p) p.list:Paint() end
+local function lists(key)
+    TB.BUILD[key] = function(p, w) p.list = list(p, key, 0, TB.ROWS, w) end
+    TB.PAINT[key] = function(p) p.list:Paint() end
 end
-function TB.BUILD.again(p, w)
-    p.words = text(p, 14, "ink", 0, 0, w, { how = "LEFT", wrap = true,
-        text = "The questions from the first time, one by one, above your deck. Each part rolls in on a pretend party, and you say yes, no or try it.\n\nYour data stays. Nothing changes before the last press." })
-    p.go = G.Key(p, { word = "Start", w = 110, h = 32, kind = "fill", fn = function() TB.Close() NS.DO.setup() end })
-    p.go:SetPoint("TOPLEFT", p.words, "BOTTOMLEFT", 0, -16)
+for _, page in ipairs(TB.PAGES) do lists(page.key) end
+lists("find")
+--- What was opened comes into sight with what is under it.
+function TB.Reveal()
+    local p = TB.f and TB.f.pages[TB.page or ""]
+    local key = TB.open and TB.open:match("[^/]*$")
+    if p and p.list and key then p.list:See(key, true) end
+end
+
+-- the line that carries how yours is set: "export" shows it, "import" takes one
+function TB.BUILD.share(p, w)
+    p.words = text(p, 14, "ink", 0, 0, w, { how = "LEFT", wrap = true })
+    local box = CreateFrame("Frame", nil, p)
+    p.well = box
+    box:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -64) box:SetSize(w, 220)
+    G.Wear(G.Rounded(box, "BACKGROUND", 10), "ground", "sunken")
+    local roll = CreateFrame("ScrollFrame", nil, box)
+    roll:SetPoint("TOPLEFT", box, "TOPLEFT", 10, -10) roll:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -10, 10)
+    local e = CreateFrame("EditBox", nil, roll)
+    p.edit = e
+    e:SetMultiLine(true) e:SetAutoFocus(false) e:SetSize(w - 20, 200)
+    G.Size(e, 13) G.Wear(e, "ink", "ink")
+    e:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+    roll:SetScrollChild(e)
+    roll:EnableMouseWheel(true)
+    roll:SetScript("OnMouseWheel", function(self, d) self:SetVerticalScroll(math.max(0, math.min(self:GetVerticalScrollRange(), self:GetVerticalScroll() - d * 40))) end)
+    box:EnableMouse(true) box:SetScript("OnMouseDown", function() e:SetFocus() end)
+    p.go = G.Key(p, { word = "Use it", w = 110, h = 32, kind = "fill", fn = function() TB.Paste(e:GetText()) end })
+    p.go:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -14)
+end
+function TB.PAINT.share(p)
+    local out = TB.shareMode ~= "import"
+    p.words:SetText(out and "This line holds how your frames are set. Copy it with Ctrl + C and send it to a friend, or keep it for your other character."
+        or "Click in the box, press Ctrl + V, then Use it. It takes the place of yours.")
+    p.go:SetShown(not out)
+    if p.mode ~= TB.shareMode then
+        p.mode = TB.shareMode
+        p.edit:SetText(out and NS.CU.Export() or "")
+        p.edit:SetFocus()
+        if out then p.edit:HighlightText() end
+    end
+end
+--- That page, for "export" or "import". nil = no window here: the caller has an older one.
+function TB.ShareShow(mode)
+    if not glass() then return nil end
+    if fight() then NS.Print("your settings open after the fight") return false end
+    TB.shareMode = mode
+    if TB.f and TB.f.pages.share then TB.f.pages.share.mode = nil end
+    return TB.Show("share")
+end
+function TB.Paste(line)
+    if fight() then TB.Say("After the fight.") return false end
+    local n, why = NS.CU.Import(line)
+    TB.Paint()
+    TB.Say(n and "Done: yours is set like that now." or "That did not work: " .. tostring(why) .. ".")
+    return n ~= nil
 end
 
 -- ------------------------------------------------------------------ the pretend party
@@ -675,6 +643,25 @@ function TB.Build()
     f.pages, f.pageW = {}, w
     f.title2 = G.Text(f.body, 20, "ink", { how = "LEFT" })
     f.title2:SetPoint("TOPLEFT", f.body, "TOPLEFT", TB.NAV + 14, -12)
+    f.back = G.Key(f.body, { word = "Back", w = 52, h = 26, fit = true, fn = function() TB.Show(TB.BEHINDS[TB.page] and TB.BEHINDS[TB.page][2] or TB.before) end })
+    f.back:SetPoint("LEFT", f.title2, "RIGHT", 12, 0)
+    -- the search: what you type is looked for on every page
+    local well = CreateFrame("Frame", nil, f.body)
+    well:SetPoint("TOPLEFT", f.body, "TOPLEFT", TB.NAV + 14 + w - 12 - TB.FIND, -10) well:SetSize(TB.FIND, 28)
+    G.Wear(G.Rounded(well, "BACKGROUND", 8), "ground", "sunken")
+    local e = CreateFrame("EditBox", nil, well)
+    f.find = e
+    e:SetPoint("TOPLEFT", well, "TOPLEFT", 0, 0) e:SetPoint("BOTTOMRIGHT", well, "BOTTOMRIGHT", 0, 0)
+    e:SetAutoFocus(false) e:SetMaxLetters(40) e:SetTextInsets(10, 10, 0, 0)
+    G.Size(e, 14) G.Wear(e, "ink", "ink")
+    e.hint = G.Text(e, 14, "dim", { how = "LEFT", text = "Find a setting" }) e.hint:SetPoint("LEFT", e, "LEFT", 10, 0)
+    e:SetScript("OnTextChanged", function(self) TB.Look4(self:GetText()) end)
+    e:SetScript("OnEscapePressed", function(self) if TB.query ~= "" then self:SetText("") else self:ClearFocus() end end)
+    e:SetScript("OnEnterPressed", function(self)
+        local best = TB.query ~= "" and TB.Find(TB.query)[1]
+        self:ClearFocus()
+        if best then TB.Go(best.e) end
+    end)
     f.note = G.Text(f.body, 13, "dim", { how = "LEFT", wrap = true })
     f.note:SetPoint("BOTTOMLEFT", f.body, "BOTTOMLEFT", TB.NAV + 14, 12) f.note:SetWidth(w)
     local side = CreateFrame("Frame", nil, f.body)
@@ -690,12 +677,28 @@ function TB.Build()
     f:HookScript("OnHide", TB.Away)
     return f
 end
---- Everything on the open page, and the party beside it.
-function TB.Paint()
+--- What stands in the search box: the page of what fits it, and back to where you were when it is empty.
+function TB.Look4(typed)
+    typed = (typed or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if TB.f then TB.f.find.hint:SetShown(typed == "") end
+    if typed == TB.query then return end
+    TB.query = typed
+    if typed ~= "" then
+        if TB.page ~= "find" then TB.before = TB.page end
+        if TB.f and TB.f.pages.find then TB.f.pages.find.list.at = 0 end
+        TB.Show("find")
+    elseif TB.page == "find" then TB.Show(TB.before) end
+end
+--- Everything on the open page, and the party beside it. `see` = the line that must be in sight.
+function TB.Paint(see)
     local f = TB.f
     if not (f and TB.page and f.pages[TB.page]) then return false end
-    for i, page in ipairs(TB.PAGES) do f.nav[i]:Kind(page.key == TB.page and "card" or "quiet") end
-    if TB.PAINT[TB.page] then TB.PAINT[TB.page](f.pages[TB.page]) end
+    local home = TB.BEHINDS[TB.page] and TB.BEHINDS[TB.page][2] or TB.page
+    for i, page in ipairs(TB.PAGES) do f.nav[i]:Kind(page.key == home and "card" or "quiet") end
+    f.title2:SetText(TB.PageWord(TB.page))
+    f.back:SetShown(TB.BEHINDS[TB.page] ~= nil)
+    if see and f.pages[TB.page].list then f.pages[TB.page].list:See(see) end
+    TB.PAINT[TB.page](f.pages[TB.page])
     TB.Party()
     return true
 end
@@ -704,8 +707,9 @@ function TB.Show(key)
     if not f then return false end
     key = key or TB.page or "frames"
     if not TB.BUILD[key] then return false end
-    if TB.page ~= key then TB.got, TB.open, TB.cue = nil, nil, nil TB.Away() end
+    if TB.page ~= key then TB.got, TB.open, TB.cue, TB.lit = nil, nil, nil, nil TB.Away() end
     TB.page = key
+    if key ~= "find" and TB.query ~= "" then TB.query = "" f.find:SetText("") f.find.hint:Show() f.find:ClearFocus() end
     if key == "buffs" and NS.RI then NS.RI.Look() end                    -- (a buff of yours it does not know yet)
     for k, p in pairs(f.pages) do p:SetShown(k == key) end
     if not f.pages[key] then
@@ -714,7 +718,6 @@ function TB.Show(key)
         f.pages[key] = p
         TB.BUILD[key](p, f.pageW)
     end
-    for _, page in ipairs(TB.PAGES) do if page.key == key then f.title2:SetText(page.word) end end
     TB.Say("")
     if not f:IsShown() then f:Place(radar().tablet) f:Show() end
     TB.Paint()
@@ -723,6 +726,7 @@ end
 function TB.Close() if TB.f and TB.f:IsShown() then TB.f:Hide() return true end return false end
 --- What a page started goes with it: the buffs' try-out, the sound picker.
 function TB.Away()
+    if TB.f and TB.f.find then TB.f.find:ClearFocus() end
     if NS.RI and NS.RI.try then NS.RI.TryStop() end
     if NS.SA and NS.SA.pick then NS.SA.pick:Hide() end
 end
@@ -737,9 +741,14 @@ end
 --- THE ONE DOOR (29 Dec 2026): the minimap button, the button on the deck, a right-click on a trinket and every word come through here. Without a page: where you
 --- were last. nil = the family's kit is not in the game: the caller opens its old window.
 function TB.Door(key, stay)
-    if stay and glass() and TB.f and TB.f:IsShown() and (not key or TB.page == key) then return true end    -- (another addon asks: open, never away)
+    if stay and not key and glass() and TB.f and TB.f:IsShown() then return true end    -- (another addon asks: open, never away)
     if not glass() then return nil end
-    return TB.Toggle(key) and true or false
+    local d = TB.DOORS[key]
+    local page, open = d and d[1] or key, d and d[2]
+    if TB.f and TB.f:IsShown() and TB.page == page and (stay or open and not TB.IsOpen(open)) then TB.open = open TB.Reveal() TB.Paint() return true end
+    if not TB.Toggle(page) then return false end
+    if open then TB.open = open TB.Reveal() TB.Paint() end
+    return true
 end
 -- ------------------------------------------------------------------ for the probe deck: every page, opened and looked at
 --- Words the game cut with dots, anywhere in the window.
@@ -752,26 +761,36 @@ function TB.Cut(f, out)
     for _, c in ipairs({ f:GetChildren() }) do TB.Cut(c, out) end
     return out
 end
-TB.SHOTS = { { "frames" }, { "frames", "every" }, { "clicks" }, { "clicks", "pick" }, { "deck" }, { "bars" }, { "cues" }, { "cues", "pick" }, { "debuffs" }, { "buffs" }, { "trinkets" }, { "more" }, { "again" } }
---- { id, title, wait, Stage, Clear, Say }. It opens pages and picks a click to look at: nothing is set.
+TB.SHOTS = { { "frames" }, { "frames", "more" }, { "frames", "colour" }, { "layout", "more" }, { "controls", "more" }, { "clicks" }, { "clicks", "pick" }, { "bars" }, { "bars", "trinket13" },
+             { "bars", "more" }, { "buffs", "watch" }, { "buffs", "rip" }, { "buffs", "more" }, { "combat" }, { "combat", "more" }, { "sound", "cuesound" }, { "connected" }, { "general", "more" },
+             { "share" }, { "find", "kick" }, { "find", "mana" } }
+--- { id, title, wait, Stage, Clear, Say }. It opens pages and lines and picks a click to look at: nothing is set.
 function TB.Shots()
-    local out, was, every = {}, TB.page, TB.every
+    local out, was, more = {}, TB.page, TB.more
     for i, s in ipairs(TB.SHOTS) do
         out[i] = { id = "tab-" .. s[1] .. (s[2] and "-" .. s[2] or ""), title = s[1], wait = 0.6,
             Stage = function()
                 if fight() then return nil, "in a fight" end
-                TB.every = s[2] == "every"
-                if not TB.Show(s[1]) then return nil, "no glass in the game" end
-                if s[2] == "pick" and s[1] == "cues" then TB.cue = NS.CU.TabShown("cues")[1] TB.Paint() elseif s[2] == "pick" then TB.Press("left", "") end
+                TB.more, TB.shareMode = {}, "export"
+                if not TB.Show(s[1] == "find" and "frames" or s[1]) then return nil, "no glass in the game" end
+                local l = TB.f.pages[TB.page].list
+                if s[1] == "find" then TB.f.find:SetText(s[2])
+                elseif s[2] == "pick" then TB.Press("left", "")
+                elseif s[2] == "more" then TB.more[s[1]] = true TB.Paint() l.at = 999 TB.Paint()      -- (its foot: the rare ones, as far down as it goes)
+                elseif s[2] then
+                    TB.open = s[2]
+                    if TB.BY[s[2]].look then TB.cue = s[2] end
+                    TB.Reveal() TB.Paint()
+                end
                 return TB.f
             end,
             Say = function()
                 local ok, cut = pcall(TB.Cut, TB.f)
-                local l = TB.f.pages[s[1]].list
+                local l = TB.f.pages[TB.page].list
                 return ("%d lines, %d on the page; the game's colour wheel %s"):format(l and #l.lines or 0, l and l.n or 0, _G.ColorPickerFrame and _G.ColorPickerFrame.SetupColorPickerAndShow and "is there" or "is not there"),
                     ok and (#cut > 0 and "cut: " .. table.concat(cut, " | ") or "no word cut") or "could not look: " .. tostring(cut)
             end,
-            Clear = function() TB.got, TB.cue, TB.every = nil, nil, every TB.Close() TB.page = was end }
+            Clear = function() TB.got, TB.cue, TB.more = nil, nil, more TB.Close() TB.page = was end }
     end
     return out
 end

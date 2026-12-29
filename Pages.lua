@@ -1,90 +1,634 @@
---[[ THE TABLET'S OTHER PAGES (29 Dec 2026): cues, debuffs, your own buffs, trinkets and everything else. Arn: "that button has like five or six tabs. They are all
-  like different sizes ... Let's just have it through the same thing ... it's just like a lot of doubling up on the way the windows were drawn". There were FOUR windows
-  (the binds, the options, the deck's tabs, the tablet). Now every button and every word opens the tablet (TB.Door in Tablet.lua); the old ones stay in the code
-  as what opens without the family's kit, and by `/bish oldwindow`, until this was seen working.
-  Nothing is kept here: a line reads and sets through the same functions the old pages use (CU.*, RI.*, TR.*, NS.CFG.Entries). TB.TOP[page] = lines over the page's
-  switches, TB.FOOT[page] = under them. The suite wants every row of the old windows on exactly one page. ]]
+--[[ THE SETTINGS, SORTED (29 Dec 2026). Arn: "right now looks like we just merged everything but kept everything separate ... let's figure out our categories first and
+  then organize everything in there ... we can look at how the game does it ... and we could even add a search bar"; "leave some room for other stuff that we haven't
+  thought of". The sketch he clicked: https://claude.ai/artifact/9biLspmAfpP7nzzuzQPCiF (all sounds on one page; Heal / Damage / Tank follows the spec).
+
+  ONE LIST, TB.CAT: a setting is ONE entry there, with its page, its heading, a name people would look for, a line that says what it does, other words they might type.
+  The nine pages, the search, "Copy my settings" and the suite's "nothing is lost, nothing stands twice" all read it. A new setting = one entry; a new kind of thing =
+  one heading. What is not built yet is not in it: the window never shows a thing that does nothing.
+      keys = { ... }   a switch; the deck's switches (RD.SW) and cues (CU.BY) it turns, all together. Not for your class: not shown
+      get, set         a switch of another kind        pick = list or function, get, set   one of several: { value, word, tip, chips }
+      step = { least, most, by }, get, set, show       a number        act, says     a button        lines(out), says   opens to lines of its own
+      rare             under "More"      sub   belongs to the one over it      both   for classic too (else only on the deck)      own   stays out of the copied line
+      heal             only for who heals (TB.Role)     opt   the row of the options window it is (its words are searched too)
+  Nothing is kept here: every entry reads and sets through the functions that were there (RD.Sw, CU.*, RI.*, TR.*, YO.*, the options window's own rows). ]]
 local _, NS = ...
-local TB, RD, RU, CU, RI, TR = NS.TB, NS.RD, NS.RU, NS.CU, NS.RI, NS.TR
+local TB, RD, RU, CU, RI, TR, YO = NS.TB, NS.RD, NS.RU, NS.CU, NS.RI, NS.TR, NS.YO
 
 local function first(s) return (s:sub(1, 1):upper() .. s:sub(2)) end
 local function head(word) return { kind = "head", name = word } end
-local function saved() return NS.DB() end
+local function fight() return InCombatLockdown and InCombatLockdown() and true or false end
+local function radar() local d = NS.DB() d.radar = type(d.radar) == "table" and d.radar or {} return d.radar end
 --- What a setter answers: a word why not is said at the foot of the page.
 local function told(ok, why) if not ok and type(why) == "string" then return first(why) .. "." end end
---- A line that opens to more lines under it; only one stands open.
+
+-- ------------------------------------------------------------------ one thing open at a time
+-- TB.open = the path of what stands open ("watch", "watch/how"): what is over it is open too.
+function TB.IsOpen(key) return TB.open ~= nil and (TB.open == key or TB.open:sub(1, #key + 1) == key .. "/") end
 local function opens(key, l)
-    l.kind, l.open = "choice", TB.open == key
-    l.act = function() if TB.open == key then TB.open = nil else TB.open = key end end
+    l.kind, l.open = l.kind or "choice", TB.IsOpen(key)
+    l.act = function()
+        TB.cue = nil
+        if TB.IsOpen(key) then TB.open = key:match("^(.*)/[^/]*$") else TB.open = key end
+    end
     return l
 end
-local function add(out, list) for _, l in ipairs(list) do out[#out + 1] = l end return out end
 
--- ------------------------------------------------------------------ cues and debuffs
-TB.VOICE = { off = "Says nothing", spell = "Says the spell", name = "Spell and who" }
-local function nameOf(list, id) for _, o in ipairs(list) do if o.id == id then return o.name end end return id end
---- The lines under a cue you pressed.
-local function dressing(key, out)
-    out[#out + 1] = opens("look", { sub = true, name = "How it looks", says = nameOf(CU.LOOKS, CU.Look(key)), tip = "It stands on the pretend people as you pick it." })
-    if TB.open == "look" then
-        for _, o in ipairs(CU.LOOKS) do
-            out[#out + 1] = { kind = "option", name = o.name, on = CU.Look(key) == o.id, act = function() CU.SetLook(key, o.id) end }
-        end
+-- ------------------------------------------------------------------ the list
+TB.CAT, TB.BY = {}, {}
+local P, H
+local function at(page, heading) P, H = page, heading end
+local function put(e)
+    e.page, e.head, e.key = P, H, e.key or e.keys and e.keys[1] or e.opt
+    TB.CAT[#TB.CAT + 1], TB.BY[e.key] = e, e
+    return e
+end
+--- The options window's own row of that name (asked when it is drawn: that window is built late).
+local function row(key)
+    if not NS.CFG then return nil end
+    for _, sec in ipairs(NS.CFG.Tables()) do for _, o in ipairs(sec.options) do if o.key == key then return o end end end
+    for _, s in ipairs(NS.CFG.Entries()) do for _, o in ipairs(s.options or {}) do if o.key == key then return o end end end
+end
+local function optGet(key) return function() local o = row(key) return o and o.get(NS.DB()) end end
+local function optSet(key) return function(v) local o = row(key) if o then o.set(NS.DB(), v) end end end
+local function optAct(key) return function() local o = row(key) if o then o.action(NS.DB()) end end end
+local function same(keys, get)
+    local v
+    for i, k in ipairs(keys) do if i == 1 then v = get(k) elseif get(k) ~= v then return nil end end
+    return v
+end
+
+-- how much is on it ------------------------------------------------
+--- What "Simple" turns off besides the preset: what the presets leave alone, seen on the boxes or under them (First.lua's own list, and the newer ones).
+TB.SEEN = { "resbar", "shield", "timeline", "hotrow", "dotrow", "toprow", "eats", "handout", "shieldalarm", "rollin" }
+--- "classic", "bare", "lean", "full", or nil = a mix of yours.
+function TB.HowMuch()
+    if not RD.Picked() then return "classic" end
+    local now = RD.SwPresetNow()
+    if now then return now ~= "bare" and now or nil end
+    for _, s in ipairs(RD.SW) do if not s.layout and RD.Sw(s.key) ~= (s.key == "names") then return nil end end
+    for _, k in ipairs(TB.SEEN) do if RD.Sw(k) then return nil end end
+    return "bare"
+end
+--- Simple keeps what it turned off and hands it back when you leave it: a look around costs nobody their settings.
+function TB.SetHowMuch(how)
+    if how == "classic" then NS.DO.look(NS.Dress()) return end
+    local r = radar()
+    if not RD.Picked() then
+        local new = r.sw == nil and r.yours == nil                          -- (never on the deck before: what classic was set to comes along)
+        NS.DO.look("deck")
+        if new then YO.FromClassic(NS.DB()) end
     end
-    out[#out + 1] = opens("sound", { sub = true, name = "Sound", says = nameOf(CU.SOUNDS, CU.Sound(key)), tip = "You hear it when you pick it." })
-    if TB.open == "sound" then
-        for _, o in ipairs(CU.SOUNDS) do
-            out[#out + 1] = { kind = "option", name = o.name, on = CU.Sound(key) == o.id, act = function() CU.SetSound(key, o.id) CU.Play(o.id) end }
-        end
+    if how == TB.HowMuch() then return end
+    if how == "bare" then
+        local kept = {}
+        for _, k in ipairs(TB.SEEN) do if r.sw then kept[k] = r.sw[k] end end
+        r.simple = kept
     end
-    out[#out + 1] = { kind = "choice", sub = true, name = "Voice", says = TB.VOICE[CU.Voice(key)] or CU.Voice(key), tip = "Press for the next one.", act = function()
-        local at = 1
-        for i, o in ipairs(CU.VOICES) do if o.id == CU.Voice(key) then at = i end end
-        local id = CU.VOICES[at % #CU.VOICES + 1].id
-        CU.SetVoice(key, id)
-        CU.Speak(CU.BY[key], id, "Tin")
+    RD.SwPreset(how)
+    for _, k in ipairs(TB.SEEN) do
+        if how == "bare" then r.sw[k] = false
+        elseif r.simple then r.sw[k] = r.simple[k]
+        elseif how == "full" and r.sw[k] == false then r.sw[k] = nil end                    -- (as they come: on, or off for what starts off)
+    end
+    if how == "bare" then r.sw.names = true else r.simple = nil end
+    RD.SwApply()
+end
+
+at("frames", "View")
+put{ key = "howmuch", opt = "look", both = true, own = true, name = "Show on each box", also = "classic deck preset minimal clean look style cockpit", mix = "Your own mix",
+    pick = { { "bare", "Simple", "Names and health, nothing else." }, { "lean", "Normal", "Also your target, interrupts, cures and totems." }, { "full", "Everything" },
+             { "classic", "Classic, the old frames", "The plain grid from before. The rest of this window is for the new frames." } },
+    get = TB.HowMuch, set = TB.SetHowMuch }
+
+at("frames", "Colours")
+put{ key = "colour", opt = "colour", name = "Health colour", tip = "By health goes from green to red as they get hurt.", also = "bar class green red theme health color",
+    pick = function()
+        local out = {}
+        for i, l in ipairs(TB.LOOKS) do out[i] = { l.key, l.word, nil, l.bars or { l.own } } end
+        out[#out + 1] = { "own", "A colour of yours", "The game's colour wheel opens.", { TB.Colour("own") } }
+        return out
+    end,
+    get = TB.Look, set = function(v) if v == "own" then TB.Wheel("own") else TB.SetLook(v) end end }
+put{ key = "colours", rare = true, own = true, name = "Your own colours", tip = "Lost health, mana, rage and energy, each its own colour.", also = "color custom palette",
+    says = function() for _, c in ipairs(TB.COLOURS) do if select(2, YO.Tint(c[1])) then return "Yours" end end return "As it comes" end,
+    lines = function(out)
+        for _, c in ipairs(TB.COLOURS) do
+            out[#out + 1] = { kind = "option", key = "tint:" .. c[1], name = c[2], chips = { TB.Colour(c[1]) }, act = function() TB.Wheel(c[1]) end }
+        end
+        out[#out + 1] = { kind = "option", name = "All as they come", act = function() for _, c in ipairs(TB.COLOURS) do YO.SetTint(c[1], nil) end end }
     end }
-    out[#out + 1] = { kind = "choice", sub = true, name = "Hear it", says = "Try", tip = "Its sound and its voice, now.", act = function() CU.Say(key, "Tin", true) end }
-    out[#out + 1] = { kind = "choice", sub = true, name = "As it was on the first day", says = "Reset", tip = "Its look, sound and voice. It stays on or off as it is.", act = function() CU.Default(key) end }
+put{ key = "groundhow", keys = { "ground" }, name = "Dark background", tip = "The dark ground behind the boxes.", also = "transparent black window opacity",
+    pick = function()
+        local out = {}
+        for i, g in ipairs(NS.TP.GROUNDS) do out[i] = { g.key, g.key == "boxes" and "Behind the boxes" or g.word } end
+        out[#out + 1] = { "off", "Off" }
+        return out
+    end,
+    get = function() return RD.Sw("ground") and NS.TP.GroundOf().key or "off" end,
+    set = function(v) if v ~= "off" then NS.TP.SetGround(v) end RD.SetSw("ground", v ~= "off") end }
+put{ opt = "dim", both = true, name = "Fade when out of range", tip = "How bright somebody still is when you cannot reach them.", also = "distance alpha transparency",
+    step = { 0.2, 0.9, 0.05 }, get = optGet("dim"), set = optSet("dim"), show = function(v) return ("%d%%"):format(v * 100 + 0.5) end }
+
+at("frames", "Text")
+put{ keys = { "names", "head" }, name = "Names", tip = "The name on each box.", also = "header strip" }
+put{ key = "num", opt = "number", name = "Health number", tip = "On the dark tag, beside the name.", also = "percent deficit lost hp text",
+    pick = { { "off", "Off" }, { "lost", "What is missing" }, { "pct", "Percent" } }, get = function() return YO.Get("num") or "off" end, set = function(v) YO.Set("num", v) end }
+put{ key = "letters", name = "Letter size", tip = "The letters on the boxes.", also = "font text bigger readable small", step = { YO.LETTERS.least, YO.LETTERS.most, YO.LETTERS.step },
+    get = YO.Letters, set = YO.SetLetters, show = function(v) return v .. "%" end }
+put{ keys = { "gtag" }, rare = true, name = "Raid group number", tip = "In a raid: a small green number before each name.", also = "party" }
+put{ key = "ring", opt = "ring", rare = true, name = "Name in gold", tip = "So you find that box at once.", also = "self highlight",
+    pick = { { "off", "Nobody" }, { "me", "Mine" }, { "target", "My target" } }, get = function() return YO.Get("ring") or "off" end, set = function(v) YO.Set("ring", v) end }
+
+at("frames", "Bars")
+put{ keys = { "resbar", "headmana" }, name = "Mana, rage and energy", tip = "The bar under the health. News about that person shows there too.", also = "resource power" }
+put{ keys = { "shield" }, heal = true, name = "Shields", tip = "A pale line on the health: how much their shield still takes.", also = "absorb power word" }
+put{ key = "height", name = "Height of the boxes", also = "taller thicker bar size", tip = "Only the health. The bar under it keeps its size.", step = { RD.BOX_H_MIN, RD.BOX_H_MAX, 10 },
+    get = RD.BoxHeight, set = function(v) RD.SetBoxHeight(v) YO.Relay() end, show = function(v) return v .. "%" end }
+
+at("frames", "Attention")
+put{ keys = { "edges" }, name = "Edge turns red when low", tip = "Amber when low, red when very low.", also = "warning border health" }
+put{ key = "hover", opt = "hover", rare = true, name = "Light up under the mouse", tip = "The box of whoever your mouse is on, anywhere on the screen.", also = "crosshair mouseover highlight",
+    get = function() return YO.Get("hover") == true end, set = function(on) YO.Set("hover", on or nil) end }
+put{ keys = { "roll", "rollkick", "trail", "rollbars" }, name = "Animations", tip = "Boxes change places, a hit drains away, buttons roll in.", also = "motion movement effects" }
+
+at("layout", "Order")
+put{ key = "sort", name = "Sort people", tip = "Set before a fight. In a fight nobody moves.", also = "order arrange pyramid tank",
+    pick = function() local out = {} for i, k in ipairs(RD.SORTS) do out[i] = { k, RD.SORT_WORD[k] } end return out end, get = RD.DeckSort, set = RD.SetDeckSort }
+put{ keys = { "learn" }, rare = true, heal = true, name = "Learn who gets hit", tip = "Between pulls the tank taking the most hits goes on top. Nothing is sent to anybody.", also = "smart fights automatic" }
+put{ opt = "vip", heal = true, name = "Make my target a VIP", says = "Do it", tip = "Up with the tanks, until they leave the group. Again on the same person: back.", also = "private tank important treat as", act = optAct("vip") }
+
+at("layout", "Size and place")
+put{ opt = "scale", both = true, name = "Size", tip = "Everything together. The corner of the frames does the same.", also = "scale big small bigger smaller",
+    step = { RD.SCALE_MIN, RD.SCALE_MAX, 0.05 }, get = optGet("scale"), set = optSet("scale"), show = function(v) return ("%d%%"):format(v * 100 + 0.5) end }
+put{ key = "width", name = "Width", tip = "The corner of the frames does the same with Shift held.", also = "wide columns resize", step = { 120, 800, 10 },
+    get = function() return RD.DeckWidth() or tonumber(RD.deckInnerW) or 382 end, set = function(v) RD.SetDeckWidth(v) YO.Relay() end, show = function(v) return math.floor(v + 0.5) .. " px" end }
+put{ key = "groups", keys = { "cols" }, name = "Groups stand", tip = "In a raid.", also = "rows columns down across",
+    pick = { { false, "Under each other", "Each group is a row." }, { true, "Side by side", "Each group is a column." } }, get = function() return RD.Sw("cols") end, set = function(v) RD.SetSw("cols", v) end }
+put{ opt = "center", both = true, name = "Back to the middle", says = "Do it", tip = "If the frames were dragged out of reach.", also = "center centre lost move position reset", act = optAct("center") }
+
+at("layout", "Who is shown")
+put{ keys = { "target" }, name = "Your target and who it hits", tip = "Two boxes in the top row.", also = "of tot" }
+put{ keys = { "tanktgt" }, sub = true, name = "The tank's target instead", tip = "Who your main tank fights, and who that one hits.", also = "assist" }
+put{ keys = { "pets" }, name = "Pets", tip = "A small box with a paw.", also = "hunter warlock" }
+
+at("layout", "Battlegrounds")
+put{ keys = { "pvpmvp" }, name = "Our best players in gold", tip = "Our side's best healer and best killer. BiS>OS reads the scoreboard.", also = "mvp pvp healer killer" }
+
+at("controls", "Mouse")
+put{ opt = "mouse", both = true, name = "Your clicks", says = "Set", tip = "Press the box the way you want to click, then pick the spell.", also = "binds keybinds keybindings button macro mouseover shift", act = function() TB.Show("clicks") end }
+put{ opt = "clique", both = true, own = true, rare = true, name = "Clique has my clicks", tip = "Ours step aside.", also = "addon", get = optGet("clique"), set = optSet("clique") }
+at("controls", "Controller")
+put{ opt = "pad", both = true, own = true, name = "Play with a controller", tip = "The D-pad picks a person; A, B, X and Y cast.", also = "gamepad xbox playstation", get = optGet("pad"), set = optSet("pad") }
+at("controls", "Help me choose")
+put{ opt = "efficiency", both = true, heal = true, name = "Which heal is best", says = "Open", tip = "Every rank of your heals with your gear: how much, per mana, per second.", also = "efficiency hpm downrank", act = optAct("efficiency") }
+
+at("bars", "Buttons")
+put{ keys = { "tools" }, name = "Mana and food", tip = "Mana potion, runes, drink and food.", also = "tools tide grounding" }
+put{ keys = { "totems" }, name = "Totems", tip = "Call, bring and recall.", also = "air water earth fire" }
+put{ keys = { "timers" }, sub = true, name = "How long each totem has", tip = "Click one to drop it again.", also = "timer duration" }
+put{ key = "totemorder", with = "timers", sub = true, name = "Totem order", tip = "Press one: it moves one place to the left. The first one goes to the end.", also = "arrange air water earth fire",
+    order = function() local words = {} for i, slot in ipairs(RU.TotemOrder()) do words[i] = { slot = slot, word = RU.TOTEM_WORD[slot] } end return words end }
+put{ keys = { "callpeek" }, sub = true, rare = true, name = "Your totem sets on Shift", tip = "Hold Shift over CALL to see and change what each one drops.", also = "peek loadout" }
+put{ keys = { "cbtns" }, name = "Buffs to give", tip = "A press finds whoever is missing it.", also = "mark thorns fortitude spirit intellect seal class" }
+put{ keys = { "handout" }, sub = true, name = "Also to people nearby", tip = "Out in the world, never in a fight. Water Walking and Unending Breath too.", also = "strangers random players" }
+put{ keys = { "ctimers" }, name = "Your big cooldowns", tip = "Innervate, Tranquility, Fear Ward and the like, with their time.", also = "class timers" }
+put{ keys = { "eats" }, name = "Consumables in dungeons", tip = "Potions, oil, elixirs and flask, with how many you carry.", also = "consumes raid runes" }
+
+at("bars", "Trinkets")
+for _, t in ipairs({ { 13, "Top slot" }, { 14, "Bottom slot" } }) do
+    local slot = t[1]
+    put{ key = "trinket" .. slot, own = true, name = t[2], also = "trinket swap priority", tip = "Out of a fight the first one that is ready goes on.",
+        says = function()
+            local n = 0
+            for _, r in ipairs(TR.Rows(slot)) do if r.place then n = n + 1 end end
+            return n == 0 and "No list" or n .. " on the list"
+        end,
+        lines = function(out)
+            local worn, rows = TR.Worn(slot), TR.Rows(slot)
+            for _, r in ipairs(rows) do
+                local id = r.id
+                out[#out + 1] = { kind = "switch", key = "tr:" .. slot .. ":" .. id, icon = TR.Icon(id) or 134400, item = id,
+                    name = (r.place and r.place .. ". " or "") .. (TR.Name(id) or "item " .. id), says = id == worn and "on you" or nil,
+                    get = function() return TR.InList(slot, id) and true or false end, set = function(on) TR.SetIn(slot, id, on) end,
+                    up = r.place and r.place > 1 and function() TR.Move(slot, id, -1) end or nil }
+            end
+            if #rows == 0 then out[#out + 1] = { kind = "note", name = "You carry no trinket." } end
+        end }
+end
+
+at("bars", "How they look")
+put{ keys = { "smartlit" }, name = "Dim until useful", tip = "Off: every button always bright.", also = "smart lit dark" }
+put{ keys = { "attn" }, name = "Red edge when it is time", tip = "Amber when it is getting close.", also = "outlines" }
+put{ keys = { "saywhy" }, rare = true, name = "Say why it lights up", tip = "One line, when you point at it.", also = "explain tooltip" }
+put{ keys = { "barwords" }, rare = true, name = "Words under the buttons", tip = "Mana, save, you, give, totems. The buttons leave room between.", also = "labels" }
+
+-- buffs and debuffs ------------------------------------------------
+at("buffs", "Buffs on you")
+put{ key = "watch", opt = "buffwatch", keys = { "buffwatch" }, both = true, name = "Buffs to watch", tip = "Press the name to pick them and put them in order.", also = "inner fire lightning water shield missing self",
+    lines = function(out)
+        local rows = RI.Rows()
+        for _, r in ipairs(rows) do
+            local key = r.e.key
+            out[#out + 1] = { kind = "switch", key = "roll:" .. key, icon = NS.SpellPic(RI.Spell(r.e)) or 136048, name = (r.place and r.place .. ". " or "") .. RI.Word(r.e),
+                tip = "One is missing here? Cast it on yourself and open this page again.",
+                get = function() return RI.InPlan(key) ~= nil end, set = function(on) return told(RI.Pick(key, on)) end,
+                up = r.place and r.place > 1 and function() return told(RI.Move(key, -1)) end or nil }
+        end
+        if #rows == 0 then out[#out + 1] = { kind = "note", name = "No buff of your own in your spellbook yet." } end
+    end }
+put{ key = "missing", keys = { "toprow", "rollin", "shieldalarm" }, both = true, name = "When one is missing", also = "reminder alarm gone",
+    tip = "The button shows time and charges, and casts it. It is for a buff with charges.",
+    pick = { { "top", "Button on top" }, { "big", "Big warning", "In the way on purpose, until you cast it." }, { "both", "Both" }, { "none", "Nothing" } },
+    get = function()
+        local up, big = RD.Sw("toprow"), RD.Sw("rollin") or RD.Sw("shieldalarm")
+        return up and (big and "both" or "top") or big and "big" or "none"
+    end,
+    set = function(v)
+        RD.SetSw("toprow", v == "top" or v == "both")
+        RD.SetSw("rollin", v == "big" or v == "both")
+        RD.SetSw("shieldalarm", false)
+        if v ~= "none" and not RD.Sw("buffwatch") then RD.SetSw("buffwatch", true) end
+        RI.Build() RI.Listen()
+    end }
+put{ keys = { "toptall" }, sub = true, rare = true, name = "Bigger button", tip = "Easier to hit in a fight.", also = "taller" }
+put{ key = "bighow", both = true, own = true, sub = true, rare = true, name = "How the big warning looks", also = "flash bar words picture", tip = "Bar, words or picture. Stand still or keep flashing.",
+    says = function() return RD.Sw("rollin") and "Set" or "It is off" end,
+    lines = function(out)
+        for _, o in ipairs(RI.OPTS) do
+            local n, now = 1, RI.Get(o[1])
+            for i, c in ipairs(o[3]) do if c[1] == now then n = i end end
+            local c = o[3][n]
+            out[#out + 1] = { kind = "choice", sub = true, key = "opt:" .. o[1], name = o[2], says = c[2], tip = c[3] or "Press for the next one.", act = function() return told(RI.Set(o[1], o[3][n % #o[3] + 1][1])) end }
+        end
+        out[#out + 1] = { kind = "choice", sub = true, name = "Show me", says = "Try", tip = "As if they were gone, for a moment.", act = function()
+            if not RD.Sw("rollin") then return "Turn the big warning on first." end
+            if RI.Try() == 0 then return "Pick a buff to watch first." end
+        end }
+    end }
+
+at("buffs", "Your spells on others")
+put{ key = "hotlook", keys = { "hotrow" }, heal = true, name = "Heals over time", tip = "Which one of yours runs out first, on every box.", also = "hot riptide rejuvenation renew regrowth lifebloom",
+    pick = function() local out = {} for i, l in ipairs(NS.DH.LOOKS) do out[i] = { l.key, l.word } end out[#out + 1] = { "off", "Off" } return out end,
+    get = function() return RD.Sw("hotrow") and NS.DH.Picked().key or "off" end,
+    set = function(v) if v ~= "off" then NS.DH.SetLook(v) end RD.SetSw("hotrow", v ~= "off") end }
+put{ keys = { "timeline" }, heal = true, name = "Time left as a line", tip = "Yellow: start the next heal now. Red: too late.", also = "duration bar" }
+put{ keys = { "rip", "oath", "vigil", "swift" }, look = true, heal = true, name = "Mark the best next heal", also = "cue proc synergy chain heal holy shock",
+    tip = "On whoever your next heal lands harder on. Press the name for how it looks." }
+put{ keys = { "dotrow" }, name = "Damage over time on your target", tip = "Only yours.", also = "dot moonfire rip corruption flame shock" }
+
+at("buffs", "Debuffs on others")
+put{ keys = { "cures", "cure" }, name = "Cure button", tip = "Lights up when they carry something you can remove.", also = "dispel cleanse decurse poison magic disease curse" }
+put{ keys = { "nocure" }, look = true, sub = true, name = "Warn: do not cure this", tip = "For the few that do something bad when they are removed.", also = "dispel explode" }
+put{ keys = { "bossdebuff" }, name = "Boss debuffs", tip = "The newest one, with its stacks and time.", also = "mechanic dungeon raid" }
+put{ keys = { "reduce", "noheal" }, look = true, heal = true, name = "Heals land weaker, or not at all", tip = "Mortal Strike and the like.", also = "reduce healing wound" }
+put{ keys = { "past" }, look = true, heal = true, rare = true, name = "Must be healed above a line", tip = "Like Grievous Garrote: gone above 90%.", also = "threshold" }
+put{ keys = { "mc" }, look = true, rare = true, name = "Mind controlled", tip = "A friend the game now lets you attack.", also = "charm" }
+put{ keys = { "armor" }, look = true, rare = true, name = "Tank has the armor buff", tip = "Ancestral Fortitude or Inspiration.", also = "crit" }
+put{ keys = { "hell", "tap" }, look = true, heal = true, rare = true, name = "Warlock burns own health", tip = "Hellfire and Life Tap.", also = "fire self damage" }
+
+at("combat", "Interrupts")
+put{ keys = { "kicks" }, name = "Interrupt button", tip = "On the box of whoever the caster is after.", also = "kick wind shear earth shock counterspell" }
+put{ keys = { "cast" }, name = "Enemy cast bars", tip = "Grey when it cannot be stopped.", also = "castbar" }
+at("combat", "When your heal fails")
+put{ key = "sight", keys = { "alerts" }, heal = true, name = "Out of sight, out of reach", tip = "Where it says so when your heal did not go off.", also = "los line of range flash",
+    pick = { { true, "Over the frames" }, { false, "On their box" } }, get = function() return RD.Sw("alerts") end, set = function(v) RD.SetSw("alerts", v) end }
+put{ opt = "overword", heal = true, name = "Too much healing", tip = "Says OVER when this much of your heal would be wasted.", also = "over waste",
+    pick = { { 2, "Any of it" }, { 3, "More than half" }, { 4, "Three quarters" }, { 1, "Never" } }, get = optGet("overword"), set = optSet("overword") }
+put{ opt = "overbutton", heal = true, sub = true, rare = true, name = "Judge this click while I point", tip = "A click always judges the button you pressed.", also = "mouse",
+    pick = { { 1, "Left" }, { 2, "Right" }, { 3, "Wheel" }, { 4, "Thumb 1" }, { 5, "Thumb 2" } }, get = optGet("overbutton"), set = optSet("overbutton") }
+at("combat", "When you cannot act")
+put{ keys = { "cc" }, name = "You are stunned or silenced", tip = "It counts down.", also = "cc fear lockout loss of control" }
+put{ keys = { "ccsay" }, sub = true, name = "Tell my group", tip = "Once, when you try to cast.", also = "party chat" }
+at("combat", "Bosses")
+put{ keys = { "bosswarn" }, name = "Boss warnings on the box", tip = "Lights up whoever the game's own warning names.", also = "timer alert" }
+put{ keys = { "bosstimes" }, name = "What the boss does next", tip = "A few seconds before. Learned from raid logs.", also = "timer bar dbm" }
+at("combat", "Mana")
+put{ keys = { "fuel" }, heal = true, name = "Your mana against the boss", tip = "Which of you two runs out first.", also = "oom" }
+put{ keys = { "mana" }, heal = true, name = "The group's mana", tip = "Everybody who drops under half.", also = "healers party" }
+at("combat", "Your heals")
+put{ keys = { "bounce", "fxvigil", "fxmend", "fxpoh", "fxwild" }, heal = true, name = "Who your group heal hit", tip = "A line or a glow on every box it healed.", also = "path arc prayer wild growth" }
+put{ keys = { "jmp" }, heal = true, rare = true, name = "Chain Heal average", tip = "How many people it hits this fight, out of 3.", also = "jumps" }
+put{ keys = { "crit" }, look = true, heal = true, rare = true, name = "Your next spell will crit", tip = "The Revelation weapon enchant.", also = "proc" }
+at("combat", "The dead")
+put{ keys = { "rez" }, name = "Click a dead person to revive", tip = "Their box lights up when you can.", also = "resurrect res rebirth" }
+put{ keys = { "reslist" }, with = "rez", sub = true, name = "Who to revive first", tip = "Hold Shift over your revive button.", also = "resurrect res" }
+
+-- all the sounds on one page (his pick) ---------------------------
+--- The cues whose sound is asked together: your class's and your proc, then what stands on somebody else.
+local function cues(want) local out = {} for _, k in ipairs(CU.Shown()) do if want(CU.BY[k]) then out[#out + 1] = k end end return out end
+local function yours() return cues(function(q) return q.kind == "middle" or q.key == "crit" end) end
+local function theirs() return cues(function(q) return q.cat == "DEBUFFS" or q.kind == "square" end) end
+local function spoken() return cues(function(q) return q.key ~= "hell" end) end
+local function words(list) return function() local out = {} for i, o in ipairs(list) do out[i] = { o.id, o.name } end return out end end
+local function sounds(of)
+    return function(id) for _, k in ipairs(of()) do CU.SetSound(k, id) end CU.Play(id) end
+end
+at("sound", "Sounds")
+put{ keys = { "buffsound" }, opt = "buffsound", both = true, name = "A buff of yours is gone", tip = "Works in the middle of a fight.", also = "water shield drops alarm" }
+put{ key = "buffsoundid", opt = "buffsoundid", both = true, sub = true, own = true, name = "Which sound", tip = "One of the game's, or type a sound id.", also = "drops alarm id",
+    says = function() return (NS.SA.Word():gsub("^Sound: ", "")) end, act = function(line) NS.SA.TogglePick(line) end }
+put{ key = "cuesound", heal = true, name = "Your best next heal", tip = "When somebody new is marked. You hear it as you pick.", also = "cue riptide swiftmend", some = yours,
+    pick = words(CU.SOUNDS), get = function() return same(yours(), CU.Sound) end, set = sounds(yours) }
+put{ key = "debuffsound", name = "A debuff on somebody", tip = "You hear it as you pick.", also = "cue cure dispel", some = theirs,
+    pick = words(CU.SOUNDS), get = function() return same(theirs(), CU.Sound) end, set = sounds(theirs) }
+put{ keys = { "bsound" }, heal = true, name = "Chain Heal", tip = "A fanfare when all three crit, a buzzer when it healed only one.", also = "bounce" }
+at("sound", "Voice")
+put{ key = "voice", name = "Say the spell out loud", tip = "Your computer's voice, for whatever is marked on a box.", also = "tts speak speech cue", some = spoken,
+    pick = { { "off", "Off" }, { "spell", "The spell" }, { "name", "The spell and who" } }, get = function() return same(spoken(), CU.Voice) end,
+    set = function(v) for _, k in ipairs(spoken()) do CU.SetVoice(k, v) end CU.Speak(CU.BY[spoken()[1]], v, "Tin") end }
+put{ keys = { "hellvoice" }, heal = true, rare = true, name = "Say Hellfire", tip = "When a warlock's box catches fire.", also = "tts" }
+
+-- our other addons: what passes between us, only what really does ---
+at("connected", "BiS>OS, the phone")
+local function phone() local A = rawget(_G, "BiSToolsAPI") return type(A) == "table" and A.major == 1 end
+local function linked() return phone() and "Linked" or "Not here" end
+put{ key = "osbg", own = true, name = "Battleground scoreboard", says = linked, tip = "Gives us your side's best healer and killer. The switch stands in Layout: press.", also = "phone os link pvp mvp", act = function() TB.Go(TB.BY.pvpmvp) end }
+put{ key = "ostotems", with = "totems", own = true, name = "Totem sets", says = linked, tip = "The phone's totem page sends a set to the buttons here.", also = "phone os link combo" }
+put{ key = "osfood", own = true, name = "Food and the raid list", says = linked, tip = "Which food to eat now, and what your raid wants you to carry.", also = "phone os link consumables" }
+at("connected", "Other people's BiS> addons")
+local function comm() local L = rawget(_G, "LibBiSComm") return type(L) == "table" and L.Enabled and L.SetEnabled and L or nil end
+put{ key = "channel", own = true, both = true, when = comm, name = "Talk to them", tip = "A hidden addon channel, never chat. Off: silent and deaf.", also = "channel comm share sync",
+    get = function() return comm():Enabled() end,
+    set = function(on) local L = comm() L:SetEnabled(on) if on and L.Hi then pcall(L.Hi, L) end if NS.Comm then NS.Comm.Save() end end }
+put{ key = "commshare", own = true, both = true, sub = true, when = function() local L = comm() return L and L.Sharing and L.SetSharing end, name = "Share where I am", tip = "On your guild's BiS> maps.", also = "map location guild",
+    get = function() return comm():Sharing() end, set = function(on) comm():SetSharing(on) if NS.Comm then NS.Comm.Save() end end }
+
+at("general", "This addon")
+put{ opt = "shown", own = true, both = true, name = "Show the frames", tip = "Off: nothing is drawn and nothing is clicked.", also = "hide enable disable turn off", get = optGet("shown"), set = optSet("shown") }
+put{ opt = "minimap", own = true, both = true, name = "Minimap button", tip = "/bish opens this window too.", also = "icon hide", get = optGet("minimap"), set = optSet("minimap") }
+put{ keys = { "bb" }, rare = true, name = "Fight recorder", tip = "The black box under the frames.", also = "blackbox log" }
+at("general", "Start over")
+put{ opt = "setup", own = true, name = "Set it up again", says = "Start", tip = "The questions from the first time, on pretend people. Your data stays.", also = "onboarding wizard first", act = function() TB.Close() NS.DO.setup() end }
+put{ key = "reset", own = true, name = "Everything back to normal", says = "Reset", tip = "Your clicks, your trinkets and your buff list stay.", also = "default factory",
+    lines = function(out) out[#out + 1] = { kind = "option", name = "Yes, put it all back", act = function() TB.open = nil TB.Reset() return "Everything is back to normal." end } end }
+at("general", "Share")
+put{ key = "export", own = true, name = "Copy my settings", says = "Copy", tip = "One line, for a friend or your other character. Your clicks and trinkets are not in it.", also = "export profile import string cues",
+    act = function() TB.ShareShow("export") end }
+put{ key = "import", own = true, name = "Paste a friend's", says = "Paste", tip = "It takes the place of yours. Copy yours first.", also = "import profile string cues", act = function() TB.ShareShow("import") end }
+
+function TB.Reset()
+    RD.SwReset()
+    YO.Reset()
+    radar().simple = nil
+    local c = CU.DB()
+    c.look, c.sound, c.voice = {}, {}, {}
+    NS.TP.SetGround("all") NS.DH.SetLook(NS.DH.LOOKS[1].key)
+    for _, s in ipairs(RD.SW) do if s.layout and radar().sw then radar().sw[s.key] = nil end end
+    for _, o in ipairs(RI.OPTS) do RI.Set(o[1], o[3][1][1]) end
+    CU.Apply()
+    return RD.SwApply()
+end
+
+-- ------------------------------------------------------------------ classic: the old frames' own rows, until they go
+--- What has an entry in the list, or needs none.
+TB.GONE = { tablet = "this window", cells = "its three boxes stand here one by one", flash = "the new frames always say it" }
+TB.HEADS = { frames = "Classic: the frames", look = "Classic: how it looks", layout = "Classic: groups", cells = "Classic: more boxes", now = "Classic: buttons for right now", buffs = "Classic: buff buttons" }
+TB.NAMES = { dress = "Dark colours", flash = "Flash when they are out of sight" }
+local function old(o)
+    local l = { key = "opt:" .. o.key, name = TB.NAMES[o.key] or first(o.label), tip = o.help }
+    if o.kind == "toggle" then
+        l.kind, l.get, l.set = "switch", function() return o.get(NS.DB()) and true or false end, function(on) o.set(NS.DB(), on) end
+    elseif o.kind == "seg" then
+        local now, n = o.get(NS.DB()), 0
+        for i, v in ipairs(o.values) do if v == now then n = i end end
+        l.kind, l.says, l.act = "choice", first(tostring(now)), function() o.set(NS.DB(), o.values[n % #o.values + 1]) end
+    else
+        l.kind, l.says = "step", first(tostring(o.show and o.show(NS.DB()) or o.get(NS.DB())))
+        l.by = function(n) o.set(NS.DB(), math.max(o.min, math.min(o.max, math.floor((o.get(NS.DB()) + n * o.step) / o.step + 0.5) * o.step))) end
+    end
+    return l
+end
+--- Its rows: everything the options window has that no entry shows on classic. The number, the colour, the ring and the mouse light are classic's own there.
+function TB.Classic(out)
+    for _, s in ipairs(NS.CFG.Entries()) do
+        local lines = {}
+        if s.switch and TB.HEADS[s.key] and s.key ~= "frames" then
+            lines[1] = { kind = "switch", key = "sec:" .. s.key, name = "On", tip = s.desc, get = function() return s.switch.get() and true or false end, set = function(on) s.switch.set(on) end }
+        end
+        for _, o in ipairs(s.options or {}) do
+            local e = TB.ByOpt(o.key)
+            if TB.HEADS[s.key] and o.key ~= "tablet" and not (e and (e.both or o.kind == "button")) then lines[#lines + 1] = old(o) end
+        end
+        if #lines > 0 then out[#out + 1] = head(TB.HEADS[s.key]) for _, l in ipairs(lines) do out[#out + 1] = l end end
+    end
     return out
 end
-local function cues(tab)
-    return function()
-        local out = {}
-        local shown = CU.TabShown(tab)
-        if #shown == 0 then return out end
-        out[1] = head(tab == "cues" and "Press a name for its look and its sound" or "What a debuff says on the box")
-        for i, key in ipairs(shown) do
-            local q = CU.BY[key]
-            out[#out + 1] = { kind = "switch", key = "cue:" .. key, name = q.name, tip = q.tip, open = TB.cue == key,
-                get = function() return CU.On(key) end, set = function(on) CU.SetOn(key, on) end,
-                up = i > 1 and function() CU.Move(key, -1) end or nil,
-                act = function() if TB.cue == key then TB.cue = nil else TB.cue = key end TB.open = nil end }
-            if TB.cue == key then dressing(key, out) end
+function TB.ByOpt(key) for _, e in ipairs(TB.CAT) do if e.opt == key then return e end end end
+
+-- ------------------------------------------------------------------ what is shown
+--- What you play: "heal", "damage" or "tank". Only the healing frames are built, so everybody heals here. When the other two stand, this follows your spec by itself
+--- and each keeps its own settings (Arn's pick, 29 Dec); entries for them carry `damage` or `tank` as the healer's carry `heal`.
+function TB.Role() return "heal" end
+local function swOf(k) for _, s in ipairs(RD.SW) do if s.key == k then return s end end end
+--- Is that switch (or cue) one you can use?
+function TB.Mine(k)
+    if CU.BY[k] then return CU.ForMe(k) end
+    if k == "hellvoice" then return CU.ForMe("hell") end
+    local s = swOf(k)
+    return s ~= nil and RD.SwInList(s) and true or false
+end
+local function mine(e) local out = {} for _, k in ipairs(e.keys) do if TB.Mine(k) then out[#out + 1] = k end end return out end
+--- Is that entry for you, now?
+function TB.For(e)
+    if not RD.Picked() and not e.both then return false end
+    if e.heal and TB.Role() ~= "heal" then return false end
+    if e.when and not e.when() then return false end
+    if e.with and not TB.For(TB.BY[e.with]) then return false end
+    if e.some and #e.some() == 0 then return false end
+    return not e.keys or #mine(e) > 0
+end
+--- A switch that stands for several is on while any of them is.
+function TB.On(e)
+    if e.get and not e.pick then return e.get() and true or false end
+    for _, k in ipairs(mine(e)) do if RD.Sw(k) or CU.BY[k] and CU.On(k) then return true end end
+    return false
+end
+function TB.Set(e, on)
+    if e.get and not e.pick then return e.set(on) end
+    for _, k in ipairs(mine(e)) do if CU.BY[k] then CU.SetOn(k, on) else RD.SetSw(k, on) end end
+    if e.keys[1] == "buffsound" and on and not RD.Sw("buffwatch") then RD.SetSw("buffwatch", true) end     -- (nothing is heard of a buff nobody watches)
+end
+local function picks(e) return type(e.pick) == "function" and e.pick() or e.pick end
+--- An entry as lines of the page: itself, and what is open under it.
+local function add(out, e)
+    local l = { key = e.key, name = e.name, tip = e.tip, sub = e.sub, lit = TB.lit == e.key }
+    out[#out + 1] = l
+    local under
+    if e.pick then
+        local now, list, says = e.get(), picks(e), nil
+        for _, c in ipairs(list) do if c[1] == now then says = c[2] end end
+        l.says = says or e.mix or "Mixed"
+        opens(e.key, l)
+        under = function()
+            for _, c in ipairs(list) do
+                out[#out + 1] = { kind = "option", key = e.key .. "=" .. tostring(c[1]), name = c[2], tip = c[3] or e.tip, chips = c[4], on = c[1] == now, act = function() return e.set(c[1]) end }
+            end
         end
-        return out
+    elseif e.step then
+        l.kind, l.says = "step", e.show(e.get())
+        l.by = function(n)
+            local s = e.step
+            e.set(math.max(s[1], math.min(s[2], (math.floor(e.get() / s[3] + 0.5) + n) * s[3])))
+        end
+    elseif e.order then l.kind, l.words = "order", e.order()
+    elseif e.keys or e.get then
+        l.kind, l.get, l.set = "switch", function() return TB.On(e) end, function(on) return TB.Set(e, on) end
+        l.says = e.lines and "List" or e.look and "Look" or nil                  -- (the name opens it, the knob turns it)
+        if e.lines then opens(e.key, l) under = function() e.lines(out) end
+        elseif e.look then
+            opens(e.key, l)
+            local keys = mine(e)
+            local press = l.act
+            l.act = function() press() TB.cue = TB.IsOpen(e.key) and keys[1] or nil end
+            under = function()
+                local now = same(keys, CU.Look)
+                for _, o in ipairs(CU.LOOKS) do
+                    out[#out + 1] = { kind = "option", key = e.key .. "=" .. o.id, name = o.name, on = now == o.id, tip = "The pretend people wear it.", act = function() for _, k in ipairs(keys) do CU.SetLook(k, o.id) end TB.cue = keys[1] end }
+                end
+            end
+        end
+    else
+        l.kind, l.says = "choice", type(e.says) == "function" and e.says() or e.says
+        if e.lines then opens(e.key, l) under = function() e.lines(out) end else l.act = e.act end
     end
+    if under and l.open then under() end
 end
-TB.TOP.cues, TB.TOP.debuffs = cues("cues"), cues("debuffs")
-function TB.FOOT.cues()
-    return { head("Share them"),
-        { kind = "choice", name = "Copy how yours are set", says = "Copy", tip = "One line of letters, for a friend or your other character.", act = function() CU.Tones() CU.ShowString("export") end },
-        { kind = "choice", name = "Put in a friend's", says = "Paste", tip = "The line a friend gave you. It takes the place of how yours are set.", act = function() CU.Tones() CU.ShowString("import") end } }
+--- The lines of a page, in order: by heading, what is rare only under "More".
+function TB.Lines(page)
+    if page == "clicks" then return TB.Binds() end
+    if page == "find" then return TB.Found(TB.query) end
+    local out, was, rare = {}, nil, 0
+    for _, e in ipairs(TB.CAT) do
+        if e.page == page and TB.For(e) then
+            if e.rare then rare = rare + 1 end
+            if not e.rare or TB.more[page] then
+                if e.head ~= was then out[#out + 1] = head(e.head) was = e.head end
+                add(out, e)
+            end
+        end
+    end
+    if page == "frames" and not RD.Picked() then TB.Classic(out) end
+    if rare > 0 then
+        out[#out + 1] = { kind = "more", name = TB.more[page] and "Fewer" or "More (" .. rare .. ")", tip = "Settings few people touch.", act = function() TB.more[page] = not TB.more[page] or nil TB.open = nil end }
+    end
+    if #out == 0 then out[1] = { kind = "note", name = "This page is for the new frames." } out[2] = { kind = "note", name = "Pick Simple, Normal or Everything under Frames." } end
+    return out
 end
---- The cue you pressed, on a box of the pretend people: its picture or its turning model, or its word.
+
+-- ------------------------------------------------------------------ the search
+--- The names a setting had before (people type what they know).
+function TB.Old(e)
+    local out = {}
+    for _, k in ipairs(e.keys or {}) do for _, s in ipairs({ CU.BY[k] or false, swOf(k) or false }) do if s then out[#out + 1] = s.name end end end
+    local o = e.opt and row(e.opt)
+    if o then out[#out + 1] = o.label end
+    return table.concat(out, " ")
+end
+--- How well an entry fits what was typed: every word must be the start of one of its words. Its name counts most, then other words for it, then what it says.
+function TB.Fits(e, typed)
+    local options = {}
+    for _, c in ipairs(e.pick and picks(e) or {}) do options[#options + 1] = c[2] end
+    local places = { { 9, e.name }, { 5, (e.also or "") .. " " .. TB.Old(e) }, { 2, (e.tip or "") .. " " .. e.head .. " " .. TB.PageWord(e.page) .. " " .. table.concat(options, " ") } }
+    local score = 0
+    for w in typed:lower():gmatch("[%w']+") do
+        local best
+        for _, p in ipairs(places) do
+            local words = " " .. p[2]:lower():gsub("[^%w']+", " ") .. " "
+            if not best and words:find(" " .. w, 1, true) then best = p[1] + (words:find(" " .. w .. " ", 1, true) and 0.5 or 0) end      -- (the whole word a little before the start of one)
+        end
+        if not best then return 0 end
+        score = score + best
+    end
+    return score
+end
+function TB.Find(typed)
+    local out = {}
+    for i, e in ipairs(TB.CAT) do
+        local n = TB.For(e) and TB.Fits(e, typed or "") or 0
+        if n > 0 then out[#out + 1] = { e = e, n = n, i = i } end
+    end
+    table.sort(out, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.i < b.i end)
+    return out
+end
+function TB.Found(typed)
+    local out = {}
+    for i, f in ipairs(TB.Find(typed)) do
+        out[i] = { kind = "choice", key = f.e.key, name = f.e.name, says = TB.PageWord(f.e.page), tip = f.e.tip, act = function() TB.Go(f.e) end }
+    end
+    if #out == 0 then out[1] = { kind = "note", name = "Nothing found. Try another word." } end
+    return out
+end
+--- To that setting: its page, lit, in sight.
+function TB.Go(e)
+    if e.rare then TB.more[e.page] = true end
+    TB.Show(e.page)
+    TB.lit = e.key
+    TB.Paint(e.key)
+    TB.Say(e.tip)
+    return true
+end
+
+-- ------------------------------------------------------------------ one line that holds how yours is set (CU.Export carries it, with the cues)
+function TB.Share()
+    local t = { sw = {}, set = {}, tint = {}, order = RU.TotemOrder() }
+    for _, s in ipairs(RD.SW) do if not CU.BY[s.key] and s.key ~= "hellvoice" then t.sw[s.key] = RD.Sw(s.key) end end
+    for _, e in ipairs(TB.CAT) do
+        if not e.own and not e.some and (e.step or e.pick or e.get and not e.keys) then
+            local v = e.get()
+            if type(v) == "number" or type(v) == "string" or type(v) == "boolean" then t.set[e.key] = v end
+        end
+    end
+    if YO.Own() then t.own = YO.Own() end
+    for _, c in ipairs(TB.COLOURS) do local rgb, yes = YO.Tint(c[1]) if yes then t.tint[c[1]] = { rgb[1], rgb[2], rgb[3] } end end
+    return t
+end
+--- Somebody else's line: only what we know, only in its own range. Answers how many settings it set, or nil + why.
+function TB.Take(t)
+    if type(t) ~= "table" then return 0 end
+    if fight() then return nil, "after the fight" end
+    local n, r = 0, radar()
+    r.sw, r.simple = type(r.sw) == "table" and r.sw or {}, nil
+    local sw, set, tint = type(t.sw) == "table" and t.sw or {}, type(t.set) == "table" and t.set or {}, type(t.tint) == "table" and t.tint or {}
+    if type(t.own) == "table" then YO.Set("colour", "own", t.own) end
+    for _, e in ipairs(TB.CAT) do
+        local v = set[e.key]
+        if v ~= nil and not e.own and not e.some then
+            if e.step then
+                if type(v) == "number" and v == v then e.set(math.max(e.step[1], math.min(e.step[2], v))) n = n + 1 end
+            elseif e.pick then
+                for _, c in ipairs(picks(e)) do if c[1] == v and not (e.key == "colour" and v == "own") then e.set(v) n = n + 1 end end
+            elseif e.get and not e.keys and type(v) == "boolean" then e.set(v) n = n + 1 end
+        end
+    end
+    for _, s in ipairs(RD.SW) do
+        local v = sw[s.key]
+        if type(v) == "boolean" and not CU.BY[s.key] and s.key ~= "hellvoice" then
+            if s.key == "buffwatch" or s.key == "buffsound" then RD.SetSw(s.key, v) else r.sw[s.key] = v end
+            n = n + 1
+        end
+    end
+    for _, c in ipairs(TB.COLOURS) do YO.SetTint(c[1], type(tint[c[1]]) == "table" and tint[c[1]] or nil, true) end
+    if type(t.order) == "table" then r.bars = type(r.bars) == "table" and r.bars or {} r.bars.totems = { t.order[1], t.order[2], t.order[3], t.order[4] } end          -- (RU.TotemOrder takes only four true ones)
+    YO.Again()
+    RD.SwApply()
+    return n
+end
+
+-- ------------------------------------------------------------------ the cue you opened, on a box of the pretend people
+--- Its picture or its turning model, or its word.
 function TB.CueShow()
-    local P = TB.f and TB.f.party
-    if not P then return nil end
-    local key = (TB.page == "cues" or TB.page == "debuffs") and TB.cue or nil
-    if not key and not P.cue then return nil end
-    local c, b = P.cue, P.boxes[3]
+    local party = TB.f and TB.f.party
+    if not party then return nil end
+    local key = TB.cue
+    if not key and not party.cue then return nil end
+    local c, b = party.cue, party.boxes[3]
     if not c then
         c = { face = CU.Face(b, key, 20) }
         c.back = b:CreateTexture(nil, "ARTWORK", nil, 2)
         c.word = b:CreateFontString(nil, "OVERLAY")
         c.back:SetColorTexture(RU.GROUND[1], RU.GROUND[2], RU.GROUND[3], 1)
         c.back:SetPoint("TOPLEFT", c.word, "TOPLEFT", -4, 2) c.back:SetPoint("BOTTOMRIGHT", c.word, "BOTTOMRIGHT", 4, -2)
-        P.cue = c
+        party.cue = c
     end
     if key then c.face.key = key end
     local faced = CU.FaceShow(c.face, key ~= nil)
@@ -96,125 +640,4 @@ function TB.CueShow()
     c.word:SetText(word)
     c.back:SetShown(word ~= "")
     return faced and "face" or word
-end
-
--- ------------------------------------------------------------------ your own buffs
-TB.MORE.buffsound = function()
-    return { kind = "choice", name = "Which sound", says = (NS.SA.Word():gsub("^Sound: ", "")), tip = "Pick one of the game's, or type a sound id.", act = function(row) NS.SA.TogglePick(row) end }
-end
-function TB.FOOT.buffs()
-    if not RD.Sw("rollin") then return {} end
-    local rows = RI.Rows()
-    local out = { head(#rows == 0 and "No buff of your own in your spellbook yet" or "Rolls in when it is gone, the first one first") }
-    for _, r in ipairs(rows) do
-        local key = r.e.key
-        out[#out + 1] = { kind = "switch", key = "roll:" .. key, icon = NS.SpellPic(RI.Spell(r.e)) or 136048, name = (r.place and r.place .. ". " or "") .. RI.Word(r.e),
-            tip = "One is missing here? Cast it on yourself and open this page again.",
-            get = function() return RI.InPlan(key) ~= nil end, set = function(on) return told(RI.Pick(key, on)) end,
-            up = r.place and r.place > 1 and function() return told(RI.Move(key, -1)) end or nil }
-    end
-    out[#out + 1] = head("How they roll in")
-    for _, o in ipairs(RI.OPTS) do
-        local at, now = 1, RI.Get(o[1])
-        for i, c in ipairs(o[3]) do if c[1] == now then at = i end end
-        local c = o[3][at]
-        out[#out + 1] = { kind = "choice", key = "opt:" .. o[1], name = o[2], says = c[2], tip = c[3] or "Press for the next one.", act = function() return told(RI.Set(o[1], o[3][at % #o[3] + 1][1])) end }
-    end
-    out[#out + 1] = { kind = "choice", name = "Show me", says = "Try", tip = "As if they were gone, for a moment.", act = function() if RI.Try() == 0 then return "Turn a buff on first." end end }
-    return out
-end
-
--- ------------------------------------------------------------------ trinkets
-function TB.TOP.trinkets()
-    local out = {}
-    for _, slot in ipairs(TR.SLOTS) do
-        out[#out + 1] = head(slot == 13 and "Top slot, the best one first" or "Bottom slot, the best one first")
-        local worn, rows = TR.Worn(slot), TR.Rows(slot)
-        for _, r in ipairs(rows) do
-            local id = r.id
-            out[#out + 1] = { kind = "switch", key = "tr:" .. slot .. ":" .. id, icon = TR.Icon(id) or 134400, item = id,
-                name = (r.place and r.place .. ". " or "") .. (TR.Name(id) or "item " .. id), says = id == worn and "on you" or nil,
-                get = function() return TR.InList(slot, id) and true or false end, set = function(on) TR.SetIn(slot, id, on) end,
-                up = r.place and r.place > 1 and function() TR.Move(slot, id, -1) end or nil }
-        end
-        if #rows == 0 then out[#out + 1] = { kind = "note", name = "You carry no trinket." } end
-    end
-    return out
-end
---- What stands at the foot of a page while the mouse is on nothing.
-TB.NOTE.trinkets = "Out of a fight each slot puts on the first one of its list that is ready. Nothing changes in a fight."
-
--- ------------------------------------------------------------------ what is on it: the deck itself
-local function look(v) if NS.DO.look then NS.DO.look(v == "classic" and NS.Dress() or v) end end
-function TB.TOP.deck()
-    local deck = RD.Picked()
-    local out = { head("The frames"), { kind = "choice", key = "look", name = "Deck or classic", says = deck and "Deck" or "Classic",
-        tip = "The deck: everything a healer looks at in one window. Classic: a plain grid.", act = function() look(deck and "classic" or "deck") end } }
-    if not deck then out[3] = { kind = "note", name = "The rest of this page is for the deck." } return out end
-    out[#out + 1] = { kind = "choice", key = "sort", name = "Order", says = RD.SORT_WORD[RD.DeckSort()], tip = "Press for the next one. It is laid out before a fight and stays put in one.",
-        act = function() RD.NextSort() end }
-    out[#out + 1] = { kind = "step", key = "width", name = "How wide", says = math.floor((RD.DeckWidth() or tonumber(RD.deckInnerW) or 382) + 0.5) .. " px", tip = "The corner of the deck does the same with Shift held.",
-        by = function(n)
-            local now = RD.DeckWidth() or tonumber(RD.deckInnerW) or 382
-            RD.SetDeckWidth(math.min(800, math.floor(now / 10 + 0.5) * 10 + n * 10))
-            NS.YO.Relay()
-        end }
-    local now = RD.SwPresetNow()
-    out[#out + 1] = opens("preset", { key = "preset", name = "How much is on it", says = now and TB.PRESET[now][1] or "Your own mix", tip = "Three ways to start from. It changes the switches below." })
-    if TB.open == "preset" then
-        for _, k in ipairs(RD.SW_ORDER) do
-            out[#out + 1] = { kind = "option", name = TB.PRESET[k][1], tip = TB.PRESET[k][2], on = now == k, act = function() RD.SwPreset(k) end }
-        end
-    end
-    return out
-end
-TB.PRESET = { bare = { "Only the boxes", "Everything else off." }, lean = { "The basics", "Names, your target, interrupts, cures and totems." }, full = { "Everything", "All of it on." } }
-function TB.FOOT.deck()
-    if not RD.Picked() then return {} end
-    return { head("Start over"), opens("reset", { key = "reset", name = "All of it back to the start", says = "Reset", tip = "Everything on, its own width, order and size. Your colours and clicks stay." }),
-        TB.open == "reset" and { kind = "option", name = "Yes, put it back", act = function() TB.open = nil RD.SwReset() end } or nil }
-end
-
--- ------------------------------------------------------------------ everything else: the rows of the options window
---- What has a better place on another page.
-TB.ELSEWHERE = { tablet = "this window", setup = "again", mouse = "clicks", shown = "more", number = "frames", colour = "frames", ring = "frames", hover = "frames", look = "deck", buffwatch = "buffs", buffsound = "buffs", buffsoundid = "buffs" }
-TB.HEADS = { frames = "The frames", clicks = "Clicks", look = "Classic: how it looks", layout = "Groups", cells = "Classic: more boxes", now = "Classic: buttons for right now", buffs = "Classic: buff buttons", channel = "Sharing with other BiS> players" }
-TB.NAMES = { dress = "Dark colours", flash = "Flash when they are out of sight", clique = "Clique has my clicks", overword = "When it says overheal", overbutton = "Which click it judges" }
---- A row of the options window as a line of ours.
-local function row(o)
-    local l = { key = "opt:" .. o.key, name = TB.NAMES[o.key] or first(o.label), tip = o.help }
-    if o.kind == "toggle" then
-        l.kind, l.get, l.set = "switch", function() return o.get(saved()) and true or false end, function(on) o.set(saved(), on) end
-    elseif o.kind == "seg" then
-        local now, at = o.get(saved()), 0
-        for i, v in ipairs(o.values) do if v == now then at = i end end
-        l.kind, l.says, l.act = "choice", first(tostring(now)), function() o.set(saved(), o.values[at % #o.values + 1]) end
-    elseif o.kind == "step" then
-        l.kind, l.says = "step", first(tostring(o.show and o.show(saved()) or o.get(saved())))
-        l.by = function(n)
-            local v = math.floor((o.get(saved()) + n * o.step) / o.step + 0.5) * o.step
-            o.set(saved(), math.max(o.min, math.min(o.max, v)))
-        end
-    else l.kind, l.says, l.act = "choice", first((o.button or "go"):lower()), function() o.action(saved()) end end
-    return l
-end
-function TB.TOP.more()
-    local out, used = {}, {}
-    for _, e in ipairs(NS.CFG.Entries()) do
-        local lines = {}
-        if e.key ~= "reminders" and e.switch then
-            lines[1] = { kind = "switch", key = "sec:" .. e.key, name = "On", tip = e.desc, get = function() return e.switch.get() and true or false end, set = function(on) e.switch.set(on) end }
-        end
-        for _, o in ipairs(e.options or {}) do
-            used[o.key] = true
-            if not TB.ELSEWHERE[o.key] then lines[#lines + 1] = row(o) end
-        end
-        if #lines > 0 then out[#out + 1] = head(TB.HEADS[e.key] or first(e.title)) add(out, lines) end
-    end
-    local rest = {}                                                        -- (a row of the options window no section there takes)
-    for _, sec in ipairs(NS.CFG.Tables()) do
-        for _, o in ipairs(sec.options) do if not used[o.key] and not TB.ELSEWHERE[o.key] and o.kind ~= "cells" then rest[#rest + 1] = row(o) end end
-    end
-    if #rest > 0 then out[#out + 1] = head("The overheal word") add(out, rest) end
-    return out
 end

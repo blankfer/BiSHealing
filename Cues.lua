@@ -2,7 +2,7 @@
 
   Arn, 21 Nov 2026 ("BiS Cues" - his name), picks off the mockups page (https://claude.ai/artifact/SRPu9GtcPkqoErXpt1GtQS):
   1 the cue card yes, 2 previews C, 4 Hellfire A (the 3D fireball), 5 the explorer + its string yes, 7 "can re order in game".
-  The plan and the string's format: dev/CUES.md (the browser explorer, Explorer/BiSCues.html, reads and writes the same).
+  The plan and the string's format: dev/CUES.md. Since 29 Dec 2026 the string carries everything the settings window sets (`deck`, Pages.lua's TB.Share).
 
   - CU.LIST: every cue. A SQUARE cue (Hellfire, Life Tap) sits in the cue row under a box's name, one fixed square each,
     left to right in the cue order (CU.SquareXY) - a square stays put while its cue is quiet, so nothing jumps mid-fight.
@@ -76,8 +76,8 @@ for i, c in ipairs(CU.LIST) do
 end
 
 -- ONLY WHAT YOU CAN ACT ON (Arn, 21 Nov: "smartly when its the real one we wont see ones that arent our class that we
--- cant act on like oath and light vigil"): the card lists a class cue to that class only. The browser explorer shows
--- them all (anyone may set up anyone's); `/bish cues all` shows them all here too until the next reload, for testing
+-- cant act on like oath and light vigil"): the card lists a class cue to that class only. `/bish cues all`
+-- shows them all until the next reload, for testing
 -- (not the secret alpha: Arn tests with it on, and would never see the class filter work).
 function CU.MyClass()
     if not UnitClass then return nil end
@@ -656,6 +656,7 @@ function CU.Table()
     end
     local RD = NS.RD
     if RD and RD.RaidSettings then t.raid = RD.RaidSettings() end   -- (sheet 6's switches, when they are in)
+    if NS.TB and NS.TB.Share then t.deck = NS.TB.Share() end
     return t
 end
 --- The export string: the plain form until a probe proves the client's gzip matches the browser's.
@@ -673,12 +674,12 @@ function CU.Decode(s)
         json = CU.UnB64(plainBody)
     elseif zipBody then
         local E = C_EncodingUtil
-        if not (E and E.DecodeBase64 and E.DecompressString) then return nil, "this game cannot unzip it - export the plain form in the explorer" end
+        if not (E and E.DecodeBase64 and E.DecompressString) then return nil, "this game cannot unzip it" end
         local okD, raw = pcall(E.DecodeBase64, zipBody)
         local method = Enum and Enum.CompressionMethod and Enum.CompressionMethod.Gzip
         local okZ, out = false, nil
         if okD and raw then okZ, out = pcall(E.DecompressString, raw, method) end
-        if not okZ or type(out) ~= "string" then return nil, "could not unzip it - export the plain form in the explorer" end
+        if not okZ or type(out) ~= "string" then return nil, "it could not be unzipped" end
         json = out
     else
         return nil, "not a BiS Cues string (it starts with BiSCues1)"
@@ -712,6 +713,7 @@ function CU.Import(s)
     end
     local RD = NS.RD
     if type(t.raid) == "table" and RD and RD.SetRaidSettings then pcall(RD.SetRaidSettings, t.raid) end
+    if t.deck and NS.TB and NS.TB.Take then NS.TB.Take(t.deck) end
     CU.Apply()
     return n
 end
@@ -1104,7 +1106,7 @@ function CU.Card()
     c.import:SetPoint("LEFT", c.export, "RIGHT", 6, 0)
     c.hint = text(pg, 9, DIM)
     c.hint:SetPoint("LEFT", c.import, "RIGHT", 8, 0)
-    c.hint:SetText("Set it up in the browser: Explorer\\BiSCues.html in the addon's folder.")
+    c.hint:SetText("One line holds how yours is set. Send it to a friend.")
     -- THE FAINT CODE (Arn, 21 Nov: "a faint code on the page so when i ss you can see back end info version number ect
     -- setting turn on"): what a screenshot needs to tell Claude - the build, the chosen cue, the order, what is on
     c.code = text(c, 8, DIM)
@@ -1394,6 +1396,8 @@ end
 
 --- The string's window: EXPORT shows it ready to copy, IMPORT takes a paste.
 function CU.ShowString(mode)
+    local done = NS.TB and NS.TB.ShareShow(mode)                          -- (a page of the one window; this small one without the kit)
+    if done ~= nil then return done end
     local w = CU.strWin
     if not w then
         w = CreateFrame("Frame", "BiSHealingCuesString", UIParent)
@@ -1441,7 +1445,7 @@ function CU.ShowString(mode)
         w.edit:SetFocus()
         if w.edit.HighlightText then w.edit:HighlightText() end
         w.go:Hide()
-        w.status:SetText("Paste it into the explorer page, or a friend's /bish import.")
+        w.status:SetText("A friend takes it with /bish import.")
     else
         w.title:SetText("IMPORT - paste a BiS Cues string (Ctrl+V)")
         w.edit:SetText("")

@@ -495,26 +495,36 @@ SC[#SC + 1] = { "toptall", function() charges("up", true) end, 2 }
 local function tablet(page, first)
     shaman()
     for _, n in ipairs({ "Letters", "DeckLook", "Glass" }) do assert(loadfile("Libs/BiSKit/" .. n .. ".lua"))("BiSHealing", {}) end
-    NSX.DB().radar.yours = nil
+    NSX.DB().radar.yours, NSX.DB().look = nil, "radar"
     if first then first(NSX.TB) end
     NSX.TB.page = nil
     NSX.TB.Show(page)
     ONLY = NSX.TB.f
 end
-SC[#SC + 1] = { "tabframes", function() tablet("frames", function(TB) TB.every = true end) end, 2 }
+local function opened(page, key, more)
+    return function()
+        NSX.TB.more = more and { [page] = true } or {}
+        tablet(page)
+        if key then
+            NSX.TB.open = key
+            if NSX.TB.BY[key].look then NSX.TB.cue = key end
+            NSX.TB.Reveal() NSX.TB.Paint()
+        elseif more then local l = NSX.TB.f.pages[page].list l.at = 999 NSX.TB.Paint() end
+    end
+end
+for _, z in ipairs({ { "frames" }, { "frames", "colour" }, { "frames", "colours", true }, { "layout" }, { "controls" }, { "bars" }, { "buffs" }, { "buffs", "watch" }, { "buffs", "rip" }, { "buffs", nil, true },
+                     { "combat" }, { "combat", nil, true }, { "sound" }, { "sound", "cuesound" }, { "connected" }, { "general" }, { "general", "reset" } }) do
+    SC[#SC + 1] = { "tab-" .. z[1] .. (z[2] and "-" .. z[2] or "") .. (z[3] and "-more" or ""), opened(z[1], z[2], z[3]), 2 }
+end
+SC[#SC + 1] = { "tab-find", function() tablet("frames") NSX.TB.f.find:SetText("mana") NSX.TB.Look4("mana") end, 2 }
+SC[#SC + 1] = { "tab-share", function() tablet("frames") NSX.TB.ShareShow("export") end, 2 }
+SC[#SC + 1] = { "tab-classic", function() tablet("frames", function() NSX.DB().look = "classic" end) end, 2 }
 local function binds()
     local FM = NSX.FM
     for _, b in ipairs({ { "", "left", "Healing Wave" }, { "", "right", "Chain Heal" }, { "shift-", "left", "Lesser Healing Wave" }, { "ctrl-", "wheelup", "Cure Poison" } }) do FM.Set(b[1], b[2], b[3]) end
 end
 SC[#SC + 1] = { "tabclicks0", function() tablet("clicks", binds) end, 2 }
 SC[#SC + 1] = { "tabclicks", function() tablet("clicks", binds) NSX.TB.Press("left", "shift-") end, 2 }
-SC[#SC + 1] = { "tabdeck", function() tablet("deck") end, 2 }
-SC[#SC + 1] = { "tabbars", function() tablet("bars") end, 2 }
-SC[#SC + 1] = { "tabcues", function() tablet("cues") end, 2 }
--- the pages that were windows of their own (29 Dec 2026)
-SC[#SC + 1] = { "tabcue", function() tablet("cues") NSX.TB.cue, NSX.TB.open = NSX.CU.TabShown("cues")[1], "look" NSX.TB.Paint() end, 2 }
-SC[#SC + 1] = { "tabdebuffs", function() tablet("debuffs") end, 2 }
-SC[#SC + 1] = { "tabbuffs", function() tablet("buffs", function() NSX.RD.SetSw("rollin", true) end) end, 2 }
 SC[#SC + 1] = { "tabtrinkets", function()
     local TR = NSX.TR
     local names = { [1] = "Hand of Justice", [2] = "Zandalarian Hero Charm", [3] = "Second Wind", [4] = "Briarwood Reed", [5] = "Talisman of Ephemeral Power" }
@@ -523,9 +533,8 @@ SC[#SC + 1] = { "tabtrinkets", function()
     TR.Icon = function() return 134400 end
     TR.Worn = function(slot) return slot == 13 and 2 or 4 end
     TR.List = function(slot) return slot == 13 and { 2, 3 } or { 4 } end
-    tablet("trinkets")
+    tablet("bars") NSX.TB.open = "trinket13" NSX.TB.Reveal() NSX.TB.Paint()
 end, 2 }
-SC[#SC + 1] = { "tabmore", function() tablet("more") end, 2 }
 -- every class as the probe's own stage makes it (29 Dec): cls-druid, cls-druid-lines ... (Studio.lua, ST.Classes)
 for _, z in ipairs(NSX.Studio.Classes()) do
     if z.id ~= "sorted" then
