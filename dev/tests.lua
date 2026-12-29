@@ -19645,8 +19645,19 @@ do
             local b, p, M = RD.trink1, RD.trink2, RU.sizes
             local function hit(x) return x.__hit and x.__hit[2] or 0 end
             ok(b.more and b.more > 20 and b.word.__text == "Talisman" and b.word:IsShown() and b.word:GetAlpha() == 1, "its first word beside the picture, as it is written", tostring(b.word.__text) .. " " .. tostring(b.more))
-            ok(p.more == nil and p.word:GetAlpha() == 0 and p:IsShown(), "one with nothing to use: a plain square", tostring(p.more))
-            ok(math.abs(hit(b) + b.more * M.u) < 0.01 and hit(p) == 0, "the word is the button too", hit(b))
+            ok(p.more == b.more and p.word.__text == "Rune" and p.word:GetAlpha() == 1 and p.word:IsShown() and p.wordGround:IsShown(), "one with nothing to use: as wide, its word too", tostring(p.more) .. " " .. tostring(p.word.__text))
+            ok(p.word.__color[1] < b.word.__color[1] and p.food.__vertex[1] == 1, "its word softer, its picture lit all the same")
+            do
+                local kCarry = RD.CarryTrinket
+                RD.CarryTrinket = function() return true end
+                STATE.worn = { [13] = 501 }
+                RD.Arm()
+                ok(p.word.__text == "Empty" and p.more == b.more, "an empty place says so, as wide", tostring(p.word.__text) .. " " .. tostring(p.more))
+                RD.CarryTrinket = kCarry
+                STATE.worn = { [13] = 501, [14] = 502 }
+                RD.Arm()
+            end
+            ok(math.abs(hit(b) + b.more * M.u) < 0.01 and hit(p) == hit(b), "the word is the button too", hit(b))
             local bad
             for _, words in ipairs({ false, true }) do
                 RD.SetSw("barwords", words)
@@ -19678,6 +19689,7 @@ do
             local sig = RU.barSig
             STATE.worn = { [13] = 503, [14] = 502 }
             RD.Arm()
+            ok(p.more == b.more, "and the other one grows with it", p.more)
             ok(RU.barSig ~= sig and b.more <= M.name * 6 and b.word.__w < b.more * M.u, "another trinket: the row is measured again, a very long word is cut", b.more)
             RU.BarsOff()
             ok(b.more == nil and b.word:GetAlpha() == 1 and not b.wordGround:IsShown(), "the bars away: the old chip is itself again")

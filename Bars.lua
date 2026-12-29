@@ -157,7 +157,7 @@ end
 --- says which they are (a new one = the deck is laid out again).
 function RU.Buttons()
     local out, sig = {}, {}
-    local function word(b) return b.trinket and b.use and b.wordPlain and ":" .. b.wordPlain or "" end      -- (another trinket on: another width)
+    local function word(b) return b.trinket and ":" .. RU.TrinketSays(b) .. (b.use and "" or "-") or "" end      -- (another trinket on: another width)
     local tools, totems, timers = RD.Sw("tools"), RD.Sw("totems"), RD.Sw("timers")
     local boxes = {}
     if CR and RD.Sw("ctimers") then
@@ -248,12 +248,24 @@ function RU.Seconds(cd, M, dark)
 end
 
 --- A TRINKET YOU CAN CLICK CARRIES ITS FIRST WORD (28 Dec 2026, Arn: "trinkers also need their old longer space with the first word of the trinket so people know what they
---- are clicking when they click it, that name changes to the cool down times"). `b.more` = the screen pixels right of its picture; nil = nothing to click, a plain square.
+--- are clicking when they click it, that name changes to the cool down times"). `b.more` = the screen pixels right of its picture.
+--- BOTH THE SAME WIDTH, one without a Use too (28 Dec 2026, Arn: "even if a trinket does not have a use effect keep them the same longer size to keep them centererd"): its
+--- word is quieter, its picture lit like the other's (Arn, 26 Nov: "always show trinket icon lit"). An empty place says so.
+function RU.TrinketSays(b) return b.wordPlain or "Empty" end
 function RU.TrinketRoom(b, M, w)
-    if not (b.use and b.wordPlain and b.word) then return nil end
+    local most
+    for key in pairs(RD.TRINKET_SLOTS) do
+        local wide = RD[key] and not RD[key].absent and RU.TrinketNeeds(RD[key], M, w)
+        if wide and wide > (most or 0) then most = wide end
+    end
+    return b.word and most or nil
+end
+--- What one's own word asks for.
+function RU.TrinketNeeds(b, M, w)
+    if not b.word then return nil end
     RU.Letters(b.word, M, M.name)
     b.word:SetWidth(0)
-    b.word:SetText(b.wordPlain)
+    b.word:SetText(RU.TrinketSays(b))
     local ok, wide = pcall(b.word.GetStringWidth, b.word)
     wide = ok and type(wide) == "number" and math.ceil(wide * M.k) or 0
     return math.max(math.floor(M.name * 2.4), math.min(wide + 8, M.name * 6, math.floor(w / 3)))      -- (room for "4:59"; a very long word is cut)
@@ -285,9 +297,10 @@ function RU.DressTrinket(b, M)
     for _, x in pairs({ b.word or false, b.num or false }) do if x then x:SetAlpha(on and 1 or 0) end end
     if not on then return end
     RU.Letters(b.word, M, M.name)
-    b.word:SetTextColor(RU.INK[1], RU.INK[2], RU.INK[3], 1)
+    local ink = b.use and RU.INK or RU.SOFT
+    b.word:SetTextColor(ink[1], ink[2], ink[3], 1)
     if b.word.SetWordWrap then b.word:SetWordWrap(false) end
-    b.word:SetText(b.wordPlain)
+    b.word:SetText(RU.TrinketSays(b))
     b.word:SetWidth((more - 6) * M.u)
     b.word:ClearAllPoints()
     b.word:SetPoint("LEFT", b, "RIGHT", 4 * M.u, 0)

@@ -222,6 +222,14 @@ SC[#SC + 1] = { "barstrink", function()
     C_Item.GetItemSpell = function(id) if id == 501 or id == 503 then return "Use it", 24658 end return use(id) end
     RD.Arm()
 end, 3 }
+-- one of the two has no Use: as wide, quieter (28 Dec)
+SC[#SC + 1] = { "barspassive", function()
+    shaman()
+    STATE.worn = { [13] = 501, [14] = 503 }
+    C_Item.GetItemNameByID = function(id) return ({ [501] = "Serenity Stone", [503] = "Dormant Heart of the Mountain" })[id] end
+    C_Item.GetItemSpell = function(id) if id == 501 then return "Use it", 24658 end return nil end
+    RD.Arm()
+end, 3 }
 -- the totems with their names, two of them standing: their time runs out in the name's place (28 Dec)
 SC[#SC + 1] = { "totems", function()
     shaman()
