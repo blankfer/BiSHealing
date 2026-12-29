@@ -259,11 +259,13 @@ local function show(new)
     return ok
 end
 function FI.Next(new)
+    if not (FI.trial and FI.step) then return false end                 -- (a press on a question whose set-up is over)
     FI.try = nil
     repeat FI.step = FI.step + 1 until not FI.STEPS[FI.step] or not FI.STEPS[FI.step].can or FI.STEPS[FI.step].can()
     show(new)
 end
 local function answer(step, v)
+    if not FI.trial then return false end
     FI.asked[step.key] = true
     local was = FI.trial[step.sw[1]]
     set(step, v)

@@ -1,0 +1,214 @@
+-- A RAID NIGHT IN A MINUTE: the suite's pretend client, the real files, and every event they listen to in random order, in and out of fights.
+-- It looks for two things: an error, and a call the game refuses in a fight (written down even where a pcall swallows it).
+-- From BiSHealing: lua dev/soak.lua <class> <people> <seed> <steps>      (1000 steps = about 15 s; a last line per kind of trouble)
+local CLASS, N, SEED, STEPS = arg[1] or "SHAMAN", tonumber(arg[2] or 20), tonumber(arg[3] or 1), tonumber(arg[4] or 3000)
+local src = assert(io.open("dev/tests.lua", "rb")):read("*a"):gsub("\r\n", "\n")
+-- what the lockdown refuses is written down even where a pcall swallows it: the game shows it to the player all the same
+src = src:gsub('error%("(ADDON_ACTION_BLOCKED: [^"]*)"', function(w) return 'BLOCKLOG("' .. w .. '") error("' .. w .. '"' end)
+src = src:gsub('error%("ADDON_ACTION_BLOCKED: " %.%. m', 'BLOCKLOG(m) error("ADDON_ACTION_BLOCKED: " .. m')
+_G.BLOCKED, _G.BLOCKN = {}, 0
+function _G.BLOCKLOG(w) local at = debug.traceback("", 3):gsub("\n%s*%[C%][^\n]*", "") BLOCKN = BLOCKN + 1 local k = w .. " <- " .. (at:match("(%u%a+%.lua:%d+)") or "?") .. " " .. (at:match("%u%a+%.lua:%d+.-(%u%a+%.lua:%d+)") or "") BLOCKED[k] = (BLOCKED[k] or 0) + 1 end
+local cut1 = assert(src:find("local LOADED = {}", 1, true))
+local cut2 = assert(src:find("ok(#LOADED >= 8", 1, true))
+local lk = assert(io.open("dev/look.lua", "rb")):read("*a"):gsub("\r\n", "\n")
+local before = lk:match("local before = %[==%[(.-)%]==%]")
+before = before .. [==[
+QUEUE = {}
+_G.C_Timer = { After = function(s, f) QUEUE[#QUEUE + 1] = { GetTime() + (tonumber(s) or 0), f } end }
+function _G.C_Timer.NewTimer(s, f) local t = { GetTime() + s, f } QUEUE[#QUEUE + 1] = t return { Cancel = function() t[2] = nil end, IsCancelled = function() return t[2] == nil end } end
+function _G.C_Timer.NewTicker(s, f) local on = true local h = { Cancel = function() on = false end, IsCancelled = function() return not on end } local function again() if on then f(h) _G.C_Timer.After(s, again) end end _G.C_Timer.After(s, again) return h end
+]==]
+local sc = assert(io.open("dev/lookscenes.lua", "rb")):read("*a"):gsub("\r\n", "\n")
+local endAt = assert(sc:find("local want = {}", 1, true))
+local body = [==[
+local CLASS, N, SEED, STEPS = %q, %d, %d, %d
+math.randomseed(SEED) for _ = 1, 5 do math.random() end
+local R = math.random
+local bad, order = {}, {}
+local function trap(what, f, ...)
+    local a = { ... }
+    local n = select("#", ...)
+    local ok, err = xpcall(function() return f(unpack(a, 1, n)) end, function(e) return tostring(e) .. "\n" .. debug.traceback("", 2) end)
+    if not ok then
+        local head = err:match("^[^\n]*")
+        if not bad[head] then bad[head] = { n = 0, what = what, err = err } order[#order + 1] = head end
+        bad[head].n = bad[head].n + 1
+    end
+end
+shaman()
+if N > 5 then raid(N) else party() end
+STATE.classes.player = CLASS
+if N > 5 then STATE.classes.raid1 = CLASS end
+local BOOKS = NSX.Studio.BOOKS and NSX.Studio.BOOKS[CLASS]
+if CLASS ~= "SHAMAN" and BOOKS then
+    for i = 1, 500 do BOOK[i] = nil end
+    local i = 0
+    for k, v in pairs(BOOKS) do i = i + 1 BOOK[i] = { name = type(v) == "string" and v or type(k) == "string" and k or type(v) == "table" and (v.name or v[1]) or "Attack", rank = "Rank 1" } end
+    STATE.learnTotems(CLASS == "SHAMAN")
+end
+STATE.instance = N > 5 and "raid" or "party"
+for _, k in ipairs({ "eats", "rollboxes", "rollbars", "hotrow", "dotrow", "rollin", "gtag", "barwords", "tanktgt", "smart" }) do if RD.SwOn or true then pcall(RD.SetSw, k, true) end end
+RD.Active = function() return true end
+AuraContainerSortMethod = { ExpirationOnly = 5 }
+AnchorUtil = { FlowDirection = { Right = 1, Up = 2 } }
+do
+    local HAVE = { [20520] = 6, [20747] = 3, [250341] = 7, [13511] = 1 }
+    local n0 = C_Item.GetItemCount
+    C_Item.GetItemCount = function(id, _, uses) if R(30) == 1 and HAVE[id] and HAVE[id] > 0 then HAVE[id] = HAVE[id] + R(-1, 1) end return HAVE[id] and HAVE[id] * (uses and id == 20747 and 5 or 1) or n0 and n0(id) or 0 end
+    GetInstanceInfo = function() return "Molten Core" end
+    BiSToolsAPI = { Consumes = function() local o = { spec = "x" } for i, id in ipairs({ 20520, 20747, 250341, 13511 }) do o[i] = { group = "x", kind = id == 20747 and "weapon" or "buff", ids = { id }, need = 5 } end return o end }
+    local sp0 = C_Item.GetItemSpell
+    C_Item.GetItemSpell = function(id) if id == 20747 then return "Oil", 25123 end return sp0(id) end
+    UnitCastingInfo = function(u) if R(2) == 1 then return "Oil", "Oil", 1, GetTime() * 1000, (GetTime() + 3) * 1000 end end
+end
+NSX.FM.BookChanged()
+local function boot(e, ...) for _, f in ipairs({ unpack(FRAMES) }) do if f.__events and f.__events[e] then trap(e, fire, f, e, ...) end end end
+boot("ADDON_LOADED", "BiSHealing") boot("PLAYER_LOGIN") boot("PLAYER_ENTERING_WORLD", true, false)
+trap("grid", function() if NSX.FG.Build then NSX.FG.Build() end if NSX.FG.Layout then NSX.FG.Layout() end end)
+BLOCKED = {}
+trap("Arm", RD.Arm)
+RD.frame:Show()
+local UNITS = { "player", "target", "targettarget", "pet", "nameplate1", "nameplate2", "focus" }
+for i = 1, N do UNITS[#UNITS + 1] = (N > 5 and "raid" .. i) or (i < 5 and "party" .. i) or "player" end
+local plain = { h = UnitHealth, p = UnitPower, hp = UnitHealthPercent }
+PROT = {}
+-- protected in a fight: every secure button, whatever holds one, and whatever one hangs on (the anchor chain). The client refuses to move, size, show or re-hang any of them.
+local MOVES = { "SetPoint", "ClearAllPoints", "SetAllPoints", "SetSize", "SetWidth", "SetHeight", "SetParent", "SetScale", "Show", "Hide", "SetShown", "SetFrameLevel", "SetFrameStrata" }
+local wrapped = {}
+local function protect()
+    PROT = {}
+    local function add(f)
+        if type(f) == "string" then f = _G[f] end
+        if type(f) ~= "table" or not f.__kind or f == UIParent or f == _G.WorldFrame or PROT[f] then return end
+        PROT[f] = true
+        add(f.__parent)
+        for _, q in ipairs(f.points or {}) do if type(q[2]) == "table" or type(q[2]) == "string" then add(q[2]) end end
+        if type(f.__allpoints) == "table" then add(f.__allpoints) end
+    end
+    for _, f in ipairs(FRAMES) do if f.__secure then add(f) end end
+    PROTN = 0
+    for f in pairs(PROT) do
+        PROTN = PROTN + 1
+        if not wrapped[f] then
+            wrapped[f] = true
+            for _, m in ipairs(MOVES) do
+                local real = f[m]
+                if type(real) == "function" then
+                    f[m] = function(self, ...)
+                        if STATE.inCombat and PROT[self] and not WATCH then BLOCKLOG(m) return end
+                        return real(self, ...)
+                    end
+                end
+            end
+        end
+    end
+end
+local function world(fight)
+    if fight then protect() end
+    STATE.inCombat, STATE.lazyAuras = fight, nil
+    if fight then
+        UnitHealth = function() return secretNumber(1) end
+        UnitPower = function() return secretNumber(1) end
+        STATE.classSecret = false
+    else UnitHealth, UnitPower = plain.h, plain.p end
+end
+local function all(event, ...)
+    for _, f in ipairs(FRAMES) do
+        if f.__events and f.__events[event] then local a = { ... } trap(event, fire, f, event, unpack(a)) end
+    end
+end
+local SPELLS = { 331, 1064, 8004, 774, 8936, 139, 2006, 25123, 57994, 1000 + 61, 1000 + 1, 1000 + 5 }
+local function args(e, fight)
+    local u = UNITS[R(#UNITS)]
+    if e:find("^UNIT_SPELLCAST") then return u, "guid" .. R(9), (fight and u ~= "player") and secretNumber(5) or SPELLS[R(#SPELLS)] end
+    if e == "UNIT_COMBAT" then return u, ({ "WOUND", "HEAL", "DODGE" })[R(3)], ({ "", "CRITICAL", "CRUSHING" })[R(3)], fight and secretNumber(7) or R(900), 1 end
+    if e == "MODIFIER_STATE_CHANGED" then local k = ({ "LSHIFT", "LCTRL", "LALT" })[R(3)] STATE.shift = R(2) == 1 return k, STATE.shift and 1 or 0 end
+    if e == "UNIT_AURA" then return u, { isFullUpdate = R(3) == 1 } end
+    if e == "ENCOUNTER_START" then return R(9), "Boss" .. R(3), 9, N end
+    if e == "ENCOUNTER_END" then return R(9), "Boss" .. R(3), 9, N, R(0, 1) end
+    if e == "CHAT_MSG_ADDON" then return "BiS", "x:" .. R(99), "RAID", "Orlo" end
+    if e:find("^CHAT_MSG") then return "the text", "Orlo" end
+    if e:find("^NAME_PLATE") then return "nameplate" .. R(2) end
+    if e:find("^ADDON_") then return "Somebody", "Show()" end
+    if e:find("^UNIT_") or e == "INCOMING_RESURRECT_CHANGED" or e == "PLAYER_ROLES_ASSIGNED" then return u, "MANA" end
+    if e == "PLAYER_TOTEM_UPDATE" then return R(4) end
+    if e == "UI_ERROR_MESSAGE" then return 50, ({ "Out of range.", "Target not in line of sight", "Interrupted" })[R(3)] end
+    if e == "COMBAT_TEXT_UPDATE" then return ({ "HEAL", "SPELL_AURA_END", "DAMAGE" })[R(3)] end
+    return nil
+end
+local SKIP = { PLAYER_LOGIN = 1, PLAYER_LOGOUT = 1, PLAYER_REGEN_DISABLED = 1, PLAYER_REGEN_ENABLED = 1, ADDON_LOADED = 1, GLOBAL_MOUSE_DOWN = 1 }
+local fight, since, fired, updates, fights = false, 0, 0, 0, 0
+local realUnits = STATE.units
+for step = 1, STEPS do
+    since = since + 1
+    if R(60) == 1 or since > 150 then
+        since = 0
+        if not fight then
+            all("PLAYER_REGEN_DISABLED") world(true) fight = true fights = fights + 1
+        else world(false) fight = false all("PLAYER_REGEN_ENABLED") end
+    end
+    -- people die, go away, change places; you get another target; a cast begins
+    local u = UNITS[R(#UNITS)]
+    if R(8) == 1 then STATE.dead[u] = R(3) == 1 or nil end
+    if R(10) == 1 then HP[u] = R(100) end
+    if R(12) == 1 then STATE.units.target = R(4) > 1 or nil STATE.units.targettarget = STATE.units.target and R(3) > 1 or nil all("PLAYER_TARGET_CHANGED") end
+    if R(40) == 1 and N > 5 then local v = "raid" .. R(2, N) STATE.units[v] = (not STATE.units[v]) or nil all("GROUP_ROSTER_UPDATE") end
+    if STATE.casting then STATE.casting[u] = ({ "cast", "channel" })[R(5)] end
+    -- three events, each to every frame that asks for it
+    for _ = 1, 3 do
+        local f = FRAMES[R(#FRAMES)]
+        for _ = 1, 40 do if f.__events and next(f.__events) and f.__scripts.OnEvent then break end f = FRAMES[R(#FRAMES)] end
+        if f.__events and next(f.__events) and f.__scripts.OnEvent then
+            local l = {} for e, on in pairs(f.__events) do if on and not SKIP[e] then l[#l + 1] = e end end
+            table.sort(l)
+            if #l > 0 then local e = l[R(#l)] fired = fired + 1 all(e, args(e, fight)) end
+        end
+    end
+    -- the mouse walks over the deck; a click
+    if R(3) == 1 then
+        local f = FRAMES[R(#FRAMES)]
+        if f.__shown and (f.__kind == "Button" or f.__kind == "Frame") then
+            for _, k in ipairs({ "OnEnter", "OnLeave" }) do local h = f.__scripts[k] if h then trap(k .. " " .. tostring(f.__name), h, f) end end
+        end
+    end
+    -- a command typed, a button of ours clicked (never a secure one), in a fight or out of one
+    if R(12) == 1 then
+        COMMANDS = COMMANDS or (function() local l = {} for k, f in pairs(NSX.DO) do if type(f) == "function" then l[#l + 1] = k end end table.sort(l) return l end)()
+        local c = COMMANDS[R(#COMMANDS)]
+        SAID = (SAID or 0) + 1
+        local pr = print print = function() end
+        trap("/bish " .. c .. (fight and " (fight)" or ""), SlashCmdList.BISHEALING, c .. ({ "", " on", " off", " 3", " party1" })[R(5)])
+        print = pr
+    end
+    if R(4) == 1 then
+        for _ = 1, 60 do
+            local f = FRAMES[R(#FRAMES)]
+            local h = f.__scripts and f.__scripts.OnClick
+            local up = f while up and up.__shown ~= false do up = up.__parent end
+            if h and not f.__secure and not up and f.__kind ~= "Slider" then
+                CLICKED = (CLICKED or 0) + 1
+                trap("click " .. tostring(f.__name) .. (fight and " (fight)" or ""), h, f, ({ "LeftButton", "RightButton" })[R(2)], false) break
+            end
+        end
+    end
+    -- time goes on
+    TICKER(0.1)
+    local due = {}
+    for i = #QUEUE, 1, -1 do if QUEUE[i][1] <= GetTime() then due[#due + 1] = table.remove(QUEUE, i) end end
+    for _, q in ipairs(due) do if q[2] then TIMERS = (TIMERS or 0) + 1 trap("timer", q[2]) end end
+    if step %% 3 == 0 then
+        for _, f in ipairs(FRAMES) do local h = f.__scripts and f.__scripts.OnUpdate if h and f.__shown then updates = updates + 1 trap("OnUpdate " .. tostring(f.__name), h, f, 0.3) end end
+    end
+end
+if fight then world(false) all("PLAYER_REGEN_ENABLED") end
+do local a, b, ev, t = 0, 0, 0, {} for _, f in ipairs(FRAMES) do if f.__scripts and f.__scripts.OnUpdate then a = a + 1 if f.__shown then b = b + 1 end end if f.__events and next(f.__events) then ev = ev + 1 end end
+print("WORLD deck", tostring(NSX.RU.On()), "look", tostring(NSX.FG.Look()), "OnUpdate frames", a, "shown", b, "listeners", ev, "eats", #NSX.EA.list, "spokes", #RD.spokes, "driver", tostring(NSX.FG.anchor), "active", tostring(RD.Active()), "frame", tostring(RD.frame:IsShown()), "ticker", tostring(RD.ticker), "timers", TIMERS, "waiting", #QUEUE, "protected", PROTN, "commands", SAID, "clicks", CLICKED) end
+print(("SOAK %%s %%d seed %%d: %%d events, %%d fights, %%d updates, %%d frames, %%d kinds of error"):format(CLASS, N, SEED, fired, fights, updates, #FRAMES, #order))
+for k, n in pairs(BLOCKED) do print("BLOCK x" .. n .. " " .. k) end
+for _, h in ipairs(order) do local b = bad[h] print("ERR x" .. b.n .. " [" .. b.what .. "] " .. h) for l in b.err:gmatch("[^\n]+") do if l:find("%%.lua:") and not l:find("tests") then print("      " .. l:sub(1, 150)) end end end
+]==]
+body = body:format(CLASS, N, SEED, STEPS)
+local world = "STATE, FRAMES, TICKER, SECRET, FIRE_, NSX = STATE, frames, TICK, secretMeta, nil, NS\n"
+arg = { [0] = "dev/tests.lua", "." }
+local whole = src:sub(1, cut1 - 1) .. before .. src:sub(cut1, cut2 - 1) .. world .. ";(function(...)\n" .. sc:sub(1, endAt - 1) .. body .. "\nend)(unpack(arg))\n"
+assert(loadstring(whole, "=soak"))()

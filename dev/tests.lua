@@ -20956,7 +20956,10 @@ do
             ok(not FI.on and FI.waits, "you left the group: it starts over from there")
             AS.Look()
             ok(FI.on and ST.by ~= nil and RD.Sw("resbar"), "with the pretend party")
+            local stale = {} for i, x in ipairs(FI.Question().buttons) do stale[i] = x[2] end
             FI.Stop()
+            ok(not FI.trial and pcall(FI.Next) and pcall(stale[1]) and not FI.on, "a press on a question whose set-up is over: nothing, no error (dev/soak.lua, 29 Dec)")
+            FI.waits = nil
             ok(real(), "all real again")
 
             _G.IsInGroup, FG2.KickSpell, FG2.KickCast, RD.Active, _G.C_Timer = keep.ig, keep.kick, keep.cast, keep.act, keep.tm
