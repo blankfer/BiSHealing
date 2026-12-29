@@ -305,6 +305,10 @@ function RU.Row(sp, M, c, kick, lvl)
     -- too: a boss's debuff and the mana keep the left half)
     local knows = kick or RD.Sw("kicks") and NS.FG.KickSpell()
     local cut = #shown == 0 and R or knows and math.floor((L + R) / 2 + 0.5) or L
+    -- two cures side by side: each gets the room its three letters need (29 Dec, live: poison said "P"), so their half may grow
+    -- a little to the left, never over the mana's number or the kick's word
+    local need, all = RU.CureNeeds(M, shown)
+    if #shown > 1 and cut > L then cut = math.min(cut, math.max(R - all, L + math.max(RU.PctEnds(M), RU.WordNeeds(M, RU.KICK_WORD)))) end
     if sp.foot then
         sp.foot.pct:ClearAllPoints()
         sp.foot.pct:SetPoint("LEFT", sp.foot, "LEFT", 5 * M.u, 0)
@@ -314,7 +318,7 @@ function RU.Row(sp, M, c, kick, lvl)
     if cut > L and cut < R then sp.rowCut = (cut - L) * M.u end           -- (the signs end there: Signs.lua)
     local kr, cl = cut, kick and cut or L                                  -- the clicks: no kick here = the cures take the click to the row's left end
     if rb then
-        local mid = math.max(L + (kick and s or 0), math.min(R - #shown * s - s, (kick or #shown == 0) and cut - math.floor(s / 2) or L))
+        local mid = math.max(L + (kick and s or 0), math.min(R - math.max(#shown * s, #shown > 1 and all or 0) - s, (kick or #shown == 0) and cut - math.floor(s / 2) or L))
         RU.Put(rb, M, mid, row[2], mid + s, row[4])
         rb.icon:ClearAllPoints()
         rb.icon:SetPoint("CENTER", rb, "CENTER", 0, 0)
@@ -333,8 +337,11 @@ function RU.Row(sp, M, c, kick, lvl)
         RD.PlaceCastStrip(sp, sp.rowAt)
     end
     local edge, from = R, math.max(cut, cl)
+    local rest = all <= R - from and all or 0                              -- (no room for every word: even shares)
     for n, q in ipairs(shown) do
-        local fl = R - math.floor(n * (R - from) / #shown + 0.5)
+        local mine = rest > 0 and need[n] or 0
+        rest = rest - mine
+        local fl = edge - math.max(mine, math.min(math.floor((edge - from) / (#shown - n + 1) + 0.5), edge - from - rest))
         local l = n == #shown and cl or fl
         RU.Put(q.box, M, l, row[2], edge, row[4])
         q.box:SetFrameLevel(lvl + RD.ROW_UP + 1)
@@ -355,6 +362,31 @@ RU.FACE = 0.50                                          -- how dark the cure's c
 RU.KICK_WORD = "Kick"
 RU.FACE_SHORT = { Poison = "PSN", Disease = "DIS", Magic = "MAG", Curse = "CUR" }
 function RU.FaceSize(M) return math.min(M.name, M.foot - 2) end
+--- What a cure takes off: the kind its colour and its letters come from.
+function RU.CureKind(name)
+    local kind = nil
+    for _, d in ipairs(NS.FA.Cures()) do if d.name == name then for t in pairs(d.types) do kind = kind or t end end end
+    return kind
+end
+--- The screen pixels `word` needs on a piece at the smallest size, its room at both ends in it; 0 = the font is not there yet.
+function RU.WordNeeds(M, word)
+    local fs = RU.faceRuler
+    if not fs then fs = CreateFrame("Frame"):CreateFontString(nil, "OVERLAY") RU.faceRuler = fs end
+    RU.Letters(fs, M, math.min(RU.FaceSize(M), RU.LEAST))
+    fs:SetText(word)
+    local ok, sw = pcall(fs.GetStringWidth, fs)
+    sw = ok and num(sw)
+    return sw and sw > 0 and math.ceil(sw / M.u) + 3 or 0
+end
+--- The same for each of these cures' three letters, and all of them together.
+function RU.CureNeeds(M, cures)
+    local out, all = {}, 0
+    for n, q in ipairs(cures) do
+        out[n] = RU.WordNeeds(M, RU.FACE_SHORT[RU.CureKind(q.cure) or ""] or "MAG")
+        all = all + out[n]
+    end
+    return out, all
+end
 --- The spell's name, its last word ("Shock") or `short`, whichever fits `w` screen pixels, and its size; nil = none. `short` gets
 --- smaller first, then its first letter alone: a lit cure always says what it takes off (28 Dec, live: an empty green box).
 function RU.FaceWord(M, w, name, short)
@@ -453,9 +485,8 @@ function RU.CureMark(sp, n, q)
             q.fills[key] = rec
             c:SetSize(1, 1)
             c:SetUnit(sp.unit)
-            local types, name, first = nil, q.cure, nil
+            local types, name, first = nil, q.cure, RU.CureKind(q.cure)
             for _, d in ipairs(FA.Cures()) do if d.name == name then types = d.types end end
-            for t in pairs(types or {}) do first = first or t end
             RU.marks = (RU.marks or 0) + 1
             rec.slot = FA.AddSlot(c, "BiSCureFill" .. RU.marks, "HARMFUL|RAID_PLAYER_DISPELLABLE", {
                 candidateFilters = { includeDispelTypes = types },
@@ -487,9 +518,8 @@ end
 function RU.PctEnds(M) return 5 + math.ceil(M.name * 1.9) end
 --- A pretend one on a frame of ours (the setup, the signs' samples): where and how the real one stands.
 function RU.CureLike(fr, q)
-    local want, first = q.want, nil
+    local want, first = q.want, RU.CureKind(q.cure)
     local M = want.m
-    for _, d in ipairs(NS.FA.Cures()) do if d.name == q.cure then for t in pairs(d.types) do first = first or t end end end
     fr:ClearAllPoints()
     fr:SetPoint("CENTER", q.box, "CENTER", want.off, 0)
     fr:SetSize(want.w * M.u, M.foot * M.u)

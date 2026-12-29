@@ -20060,6 +20060,52 @@ do
             RD.Arm()
             RO.Stop()
         end)()
+        -- EVERY CURE SAYS ITS THREE LETTERS (29 Dec 2026, live: poison said "P", a curse "C"): each piece gets the room its word needs
+        ;(function()
+            local FG, FA, DM, RU2 = NS.FG, NS.FA, NS.DM, NS.RU
+            local kK, kC, kCu, kRow, kRuler, kYours, bad, seen, tight = FG.KickSpell, FG.KickCast, FA.Cures, DM.RowButton, _G.__RULER, NS.DB().radar.yours, {}, 0, 0
+            _G.__RULER = function(l) local _, thin = (l.__text or ""):gsub("I", "") return (#(l.__text or "") - thin * 0.5) * (l.__size or 10) * 0.57 end      -- (Arial Narrow: 19 px for PSN at eleven, 16 for DIS)
+            FG.KickSpell, FG.KickCast = function() return "Earth Shock" end, function() return "Earth Shock" end
+            local two = { "Poison", "Disease" }
+            FA.Cures = function() return { { name = "Cure " .. two[1], types = { [two[1]] = true } }, { name = "Cure " .. two[2], types = { [two[2]] = true } } } end
+            local function rebirth(s2)
+                s2.__rb = s2.__rb or CreateFrame("Button", nil, s2.heal)
+                s2.__rb.icon = s2.__rb.icon or s2.__rb:CreateTexture()
+                return s2.__rb
+            end
+            for _, people in ipairs({ 5, 20, 40 }) do
+                if people == 5 then party() else raid(people, even) end
+                for _, pct in ipairs({ 90, 100, 120 }) do
+                    NS.DB().radar.yours = { letters = pct }
+                    for t, pair in ipairs({ { "Poison", "Disease" }, { "Curse", "Poison" }, { "Magic", "Disease" } }) do
+                        two = pair
+                        DM.RowButton = t == 2 and pct == 100 and rebirth or kRow
+                        RD.Arm()
+                        local M, rez = RU2.sizes, t == 2 and pct == 100
+                        for _, s2 in ipairs(RD.spokes) do
+                            local a, b = s2.cures and s2.cures[1], s2.cures and s2.cures[2]
+                            if s2.ru and s2.heal:IsShown() and a and b and a.placed and b.placed and a.want and b.want then
+                                local tag, wide = people .. " " .. pct .. two[1] .. ": ", math.floor(s2.heal.__w / M.u + 0.5)
+                                seen = seen + 1
+                                if wide / 4 < 22 then tight = tight + 1 end
+                                for n, q2 in ipairs({ a, b }) do
+                                    local word = RU2.FaceWord(M, q2.want.w, q2.cure, RU2.FACE_SHORT[two[n]])
+                                    if #tostring(word) < 3 then bad[#bad + 1] = tag .. tostring(word) .. " in " .. q2.want.w .. " of " .. wide end
+                                    if q2.want.w % 1 ~= 0 then bad[#bad + 1] = tag .. "half a pixel" end
+                                end
+                                local left = s2.rowCut and s2.rowCut / M.u
+                                if left and left < math.max(RU2.PctEnds(M), RU2.WordNeeds(M, "Kick")) - 0.01 then bad[#bad + 1] = tag .. "over the number, " .. left end
+                                if left and not rez and math.abs(left + a.want.w + b.want.w - wide) > 0.01 then bad[#bad + 1] = tag .. "a gap in the row" end
+                            end
+                        end
+                    end
+                end
+            end
+            ok(seen > 200 and tight > 20 and #bad == 0, "two cures: three letters each in every box", seen .. " boxes, " .. tight .. " tight | " .. tostring(bad[1]) .. " | " .. #bad)
+            FG.KickSpell, FG.KickCast, FA.Cures, DM.RowButton, _G.__RULER, NS.DB().radar.yours = kK, kC, kCu, kRow, kRuler, kYours
+            party()
+            RD.Arm()
+        end)()
         -- THE FIRST BATTLEGROUND (29 Dec 2026): a fight hides who the target is, the label that held the name stays hidden, the deck stopped half way
         ;(function()
             raid(40, even)
