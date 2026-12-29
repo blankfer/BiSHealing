@@ -20861,6 +20861,11 @@ do
             local up, dn = RO.chips[1], RO.chips[2]
             if up.by < 0 then up, dn = dn, up end
             ok(RO.nc == 2 and up.by == 1 and dn.by == -1 and up.text.__text == "1" and dn.text.__text == "1", "the two say how far: one up, one down", RO.nc)
+            local first, second = a, b                       -- (who stood second stands first now: that box says up)
+            local rk = RO.Ranks()
+            for i2, q in ipairs(RD.spokes) do if q == a then rk.a = rk[i2] elseif q == b then rk.b = rk[i2] end end
+            if rk.a > rk.b then first, second = b, a end
+            ok(up.points[1][4] == first.heal.points[1][4] and dn.points[1][4] == second.heal.points[1][4] and first.heal.points[1][4] ~= second.heal.points[1][4], "up on the one who came forward")
             ok(up.arrow[1].__w < up.arrow[3].__w and up.arrow[1].points[1][5] > up.arrow[3].points[1][5] and dn.arrow[1].points[1][5] < dn.arrow[3].points[1][5], "an arrow up, an arrow down")
             ok(up.__clips and up.__mouse == false and up.__level > cv.__level, "over the roll, no click on it")
             RO.Tick(RO.SECS)
