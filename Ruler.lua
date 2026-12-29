@@ -214,7 +214,9 @@ function RU.Tag(sp, M, c, group, paw)
     local names = RD.Sw("names")
     local lead = 0
     if paw then lead = M.tag - 1 elseif group then lead = math.ceil(M.name * 0.62) + 2 end
-    t.ru = { lead = lead, room = (wide - 8 - lead) * u, m = M, high = c.high, under = c.under }
+    -- a box without a group's number keeps a place for one buff's picture at the tag's end (DC.PlaceRow): the name stops before it
+    local pic = lead == 0 and NS.DC and NS.DC.Keeps(sp) and wide - M.tag + 1 or nil
+    t.ru = { lead = lead, room = ((pic and pic - 1 or wide) - 8 - lead) * u, m = M, high = c.high, under = c.under, pic = pic }
     t.group:SetText(group and tostring(group) or "")
     t.group:SetShown(group ~= nil and not paw)
     t.group:ClearAllPoints()

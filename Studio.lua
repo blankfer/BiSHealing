@@ -493,7 +493,7 @@ function ST.LightKicks()
         local b = sp and sp.bogey
         if b and b.face and sp.kick and sp.tok == kickTok(sp.unit) and RD.Sw("kicks") and b:IsShown() then
             RD.BogeyAlpha(b, 1, RD.COL.bogey)
-            if KG and KG.Paint then pcall(KG.Paint, b.face, sp.tok, b.GetWidth and b:GetWidth()) end
+            if KG and KG.Paint then pcall(KG.Paint, b.face, sp.tok, b.px or b.GetWidth and b:GetWidth()) end
             pcall(RD.CastStrip, sp, true)
             ST.litKicks[sp] = true
             n = n + 1

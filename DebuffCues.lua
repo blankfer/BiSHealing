@@ -130,6 +130,12 @@ function DC.Ghost(sp)
     return g
 end
 
+--- Does this box keep a place for a buff's picture? Never the box of a tank's target: that is an enemy, its name keeps the room.
+function DC.Keeps(sp)
+    local unit = tostring(sp.unit)
+    return #DC.Kinds() > 0 and (not unit:find("target$") or unit == "target" or unit:find("targettarget$") ~= nil)
+end
+
 --- WHERE THE ICON ROW SITS, by numbers we may read (Arn, 24 Nov, `/bish dc`: the row anchored to the name's invisible copy
 --- had a SECRET width - a name is secret, so everything hung off it is too - and the client handed it 55 buttons and drew
 --- none). Now never anchored to the name: the name's width MEASURED (out of a fight it is plain) and the row put that far
@@ -148,12 +154,11 @@ function DC.PlaceRow(sp, row)
         end
         local most = math.floor(sp.ru.w * NS.RU.CLEAR) * M.u - (M.tag - 2) * M.u
         -- a long name keeps its letters (28 Dec, a raid: "Foodpa(icon)y"): the picture stands on the group's number then, for as
-        -- long as the buff lasts; no number there = under the name
+        -- long as the buff lasts; no number there = the place kept for it at the tag's end (RU.Tag). A target's box always there:
+        -- who it is changes in a fight, and its name with it
         local x, y = (t.nameX or 0) + wide + 2 * M.u, -M.u
-        if x > most then
-            x = M.u
-            if (t.ru.lead or 0) == 0 then y = -(M.tag + 1) * M.u end
-        end
+        if t.ru.pic and (x > most or tostring(sp.unit):find("target$")) then x = t.ru.pic * M.u
+        elseif x > most then x = M.u end
         row:SetPoint("TOPLEFT", sp.en and sp.en.bar or sp.heal, "TOPLEFT", x, y)
         return "name"
     end

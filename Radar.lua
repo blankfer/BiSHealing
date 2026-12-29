@@ -3009,6 +3009,7 @@ end
 --- its half of the row), nil = the whole button, as everywhere else.
 function RD.KickFace(k, px, y)
     if not (k and k.beat) then return end
+    k.px = px                                                  -- (the shield of a cast you cannot interrupt is as big: Guard.lua)
     k.beat:ClearAllPoints()
     if px then
         k.beat:SetSize(px, px)
@@ -9117,7 +9118,7 @@ local function paintContact(sp, lit)
     if lit then
         bogeyAlpha(k, 1, col)
         -- a cast you cannot interrupt wears a shield (Guard.lua, Arn 12 Nov)
-        if NS.KG then pcall(NS.KG.Paint, k.face, sp.tok, k.GetWidth and k:GetWidth()) end
+        if NS.KG then pcall(NS.KG.Paint, k.face, sp.tok, k.px or k.GetWidth and k:GetWidth()) end
         -- the kick is lit FIRST; nothing the mini cast bar does can put it out (a failure is kept for /bish alpha)
         local okS, err = pcall(RD.CastStrip, sp, true)
         if not okS then RD.stripErr = err end

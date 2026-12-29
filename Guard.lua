@@ -72,6 +72,16 @@ local function line(parent, x1, y1, x2, y2, w)
     return l
 end
 
+--- The shield as big as the interrupt's picture is now (28 Dec 2026, a raid: it kept the button's width, and the button is the
+--- whole row since the deck's rebuild - a grey smear over everybody's mana while the boss cast).
+function KG.Fit(g, px)
+    px = tonumber(px)
+    if not (g and g.icon and px) or g.px == px then return end
+    g.px = px
+    local h = math.max(8, px * KG.ICON_SHARE)
+    g.icon:SetSize(h * 0.85, h)
+end
+
 --- The shield on a face (the frame lit only while a cast is on): a plate and a drawn shield, see-through to start.
 function KG.Build(face, px)
     if not face then return nil end
@@ -84,10 +94,9 @@ function KG.Build(face, px)
     g.plate:SetAllPoints(g)
     g.plate:SetColorTexture(KG.PLATE[1], KG.PLATE[2], KG.PLATE[3], KG.PLATE[4])
     if KG.AtlasOK() then
-        local h = math.max(8, (tonumber(px) or 20) * KG.ICON_SHARE)
         g.icon = g:CreateTexture(nil, "OVERLAY")
         g.icon:SetAtlas(KG.ATLAS, false)
-        g.icon:SetSize(h * 0.85, h)
+        KG.Fit(g, px or 20)
         g.icon:SetPoint("CENTER", g, "CENTER", 0, 0)
         g:SetAlpha(0)
         face.guard = g
@@ -112,6 +121,7 @@ end
 function KG.Paint(face, tok, px)
     local g = KG.Build(face, px)
     if not g then return nil end
+    KG.Fit(g, px)
     local ni = KG.Protected(tok)
     if ni == "none" then g:SetAlpha(0) return nil end
     if secret(ni) then

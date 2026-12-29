@@ -25117,15 +25117,73 @@ end)()
             local sp
             for _, q in ipairs(RD.spokes) do if not sp and q.ru and q.deckTag and q.deckTag.ru then sp = q end end
             local g, row = sp.deckTag, CreateFrame("Frame")
-            local kLead, kText = g.ru.lead, g.text.__text
+            local kLead, kText, kPic, kUnit = g.ru.lead, g.text.__text, g.ru.pic, sp.unit
+            g.ru.pic, sp.unit = nil, "party1"
             local function at(name, lead) g.text:SetText(name) g.ru.lead = lead NS.DC.PlaceRow(sp, row) local q = row.points[#row.points] return q[4], q[5] end
             local x, y = at("Mala", 10)
             ok(math.abs(x - (g.nameX + g.text:GetStringWidth() + 6 * M.u)) < 0.01 and y == -M.u, "a short name: right after it", x)
             x, y = at(("Longname"):rep(9), 10)
             ok(x == M.u and y == -M.u, "a long one keeps its letters: on the group's number", x)
+            g.ru.pic = 40
             x, y = at(("Longname"):rep(9), 0)
-            ok(x == M.u and y == -(M.tag + 1) * M.u, "no number there: under the name", y)
-            g.ru.lead = kLead g.text:SetText(kText or "")
+            ok(x == 40 * M.u and y == -M.u, "no number there: the place kept for it at the tag's end", x)
+            x = at("Mala", 0)
+            ok(x < 40 * M.u, "a short name there: right after it", x)
+            sp.unit = "targettarget"
+            x = at("Mala", 0)
+            ok(x == 40 * M.u, "a target's box: always there, its name changes in a fight", x)
+            sp.unit = kUnit
+            g.ru.lead, g.ru.pic = kLead, kPic g.text:SetText(kText or "")
+            local DC, kKinds, kGroup = NS.DC, NS.DC.Kinds, sp.unit
+            DC.Kinds = function() return { "armor" } end
+            local keeps = {}
+            for i, u in ipairs({ "party1", "target", "targettarget", "party1target", "raid7targettarget" }) do keeps[i] = tostring(DC.Keeps({ unit = u })) end
+            ok(table.concat(keeps, " ") == "true true true false true", "who keeps a place: never a tank's enemy", table.concat(keeps, " "))
+            local c = RU.Cuts(M, 0, 0, 110, 62)
+            local gKind = sp.room
+            sp.unit = "targettarget"
+            local tag = RU.Tag(sp, M, c, nil, nil)
+            local wide = math.floor(110 * RU.NAME_SHARE)
+            ok(tag.ru.pic and tag.ru.pic + M.tag - 2 <= wide and tag.nameX + tag.ru.room < tag.ru.pic * M.u, "the name stops before it, it stands inside the tag", tostring(tag.ru.pic))
+            DC.Kinds = function() return {} end
+            local full = RU.Tag(sp, M, c, nil, nil).ru.room
+            ok(full > (wide - M.tag) * M.u - 8 * M.u and not sp.deckTag.ru.pic, "no such cue switched on: the name has the room", full)
+            DC.Kinds, sp.unit, sp.room = kKinds, kUnit, gKind
+            RD.Arm()
+        end
+        do      -- the shield of a cast you cannot interrupt is as big as the interrupt's picture, not as its button (a grey smear in a raid, 28 Dec)
+            local KG = NS.KG
+            local kOK = KG.atlasOK
+            KG.atlasOK = true
+            local k = CreateFrame("Button") k:SetSize(110, 13)
+            k.beat = CreateFrame("Frame", nil, k)
+            k.face = CreateFrame("Frame", nil, k.beat)
+            RD.KickFace(k, 13, 0)
+            KG.Paint(k.face, "party1target", k.px)
+            ok(k.px == 13 and k.face.guard.icon.__h <= 13, "the shield fits the picture", tostring(k.face.guard.icon.__h))
+            RD.KickFace(k, 20, 0) KG.Paint(k.face, "party1target", k.px)
+            ok(k.face.guard.icon.__h == 16, "and follows a new size", k.face.guard.icon.__h)
+            KG.Paint(k.face, "party1target")
+            ok(k.face.guard.icon.__h == 16, "the game's own word on a cast: the size stays")
+            for _, q in ipairs(RD.spokes) do if q.ru and q.bogey and q.kickPx and q.bogey:IsShown() and q.bogey.px ~= q.kickPx then ok(false, "a kick's picture size", tostring(q.bogey.px)) end end
+            KG.atlasOK = kOK
+            local FG, got = NS.FG, {}
+            local kCast, kPaint, kAtk, kEx = FG.Casting, KG.Paint, _G.UnitCanAttack, _G.UnitExists
+            FG.Casting, _G.UnitCanAttack, _G.UnitExists = function() return true end, function() return true end, function() return true end
+            KG.Paint = function(_, _, px) got[#got + 1] = px end
+            local sp = RD.spokes[1]
+            local kSlot, kTok, kKick, kPx = sp.slot, sp.tok, sp.kick, sp.bogey.px
+            sp.slot, sp.tok, sp.kick, sp.bogey.px = sp.slot or {}, "party1target", sp.kick or "Earth Shock", 17
+            local kRb = sp.slot.rb
+            sp.slot.rb = kRb or 1
+            RD.Look()
+            local saw = false
+            for _, px in ipairs(got) do if px == 17 then saw = true end end
+            ok(saw, "the deck hands it the picture's size when a cast starts", tostring(got[1]))
+            sp.slot.rb = kRb
+            sp.slot, sp.tok, sp.kick, sp.bogey.px = kSlot, kTok, kKick, kPx
+            FG.Casting, KG.Paint, _G.UnitCanAttack, _G.UnitExists = kCast, kPaint, kAtk, kEx
+            RD.Look()
         end
         ok(TP.Head() == b and select(1, NS.BT.Head()) == b, "the lines over the deck stand over it")
         ok(math.abs(RU.Over() - (TP.High(M) + M.gap) * M.u - math.max(0, -st * M.u)) < 0.01, "and the screen's edge does not cut it", RU.Over())
