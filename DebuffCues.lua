@@ -350,7 +350,7 @@ function DC.Arm(sp)
             end
             if not slot then slot, road = DC.MakeSlot(row, "BiSDC" .. key, filter, {
                 candidateFilters = { includeSpellIDs = DC.Ids(key) },
-                initializeFrame = FA.Placed(DC.Dress, px, "LEFT", row, (i - 1) * (px + DC.GAP), 0),
+                initializeFrame = FA.Placed(DC.Dress, px, "TOPLEFT", row, (i - 1) * (px + DC.GAP), 0),      -- (the corner PlaceRow stands it on)
             }, d, key) end
             d.roads[#d.roads + 1] = key .. " " .. tostring(road)
             d.rowSlots[key] = slot

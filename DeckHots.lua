@@ -154,11 +154,12 @@ function DH.Arm(sp)
     DH.made = (DH.made or 0) + 1
     for i = 1, n do
         local f = fams[i]
-        -- the first family the rightmost: slot i sits (i - 1) icons in from the row's right end
+        -- the first family the rightmost: slot i sits (i - 1) icons in from the row's right end. ON THE EDGE THE ROW STANDS ON: the
+        -- client shrinks the row to nothing whatever SetSize said (28 Dec, a druid: hung from its top they stood over the mana)
         h.slots[f.key] = FA.AddSlot(row, "BiSDH" .. f.key .. DH.made, "HELPFUL|PLAYER", {
             candidateFilters = { includeSpellIDs = f.ids },
-            initializeFrame = sp.ru and FA.Placed(dress, px, "TOPLEFT", row, (i - 1) * (px + NS.RU.sizes.u), 0)
-                or FA.Placed(dress, px, "TOPRIGHT", row, -(i - 1) * (px + DH.GAP), 0),
+            initializeFrame = sp.ru and FA.Placed(dress, px, "BOTTOMLEFT", row, (i - 1) * (px + NS.RU.sizes.u), 0)
+                or FA.Placed(dress, px, p, row, (p:find("LEFT") and 1 or -1) * (i - 1) * (px + DH.GAP), 0),
         })
     end
     if row.SetEnabled then pcall(row.SetEnabled, row, true) end

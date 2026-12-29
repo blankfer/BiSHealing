@@ -944,6 +944,15 @@ _G.CreateFrameUnguarded = function(kind, name, parent, template)
                     STATE.inInit = false
                 end
             end
+            -- A CONTAINER HAS NO SIZE OF ITS OWN (28 Dec 2026, a druid live: the pictures of their heals over time hung fifteen pixels
+            -- too low, over the mana). The client shrinks it whatever SetSize said, so a button must hang on the edges the container
+            -- itself stands on. Every slot of the whole suite is held to it; the answer is asked at the end.
+            local on, by = slot.points and slot.points[#slot.points], self.points
+            if on and on[2] == self and by and #by == 1 then
+                local function edges(p) p = tostring(p) return (p:match("TOP") or p:match("BOTTOM") or "-") .. (p:match("LEFT") or p:match("RIGHT") or "-") end
+                if edges(on[1]) ~= edges(by[1][1]) then STATE.hung = STATE.hung or {} STATE.hung[tostring(key):gsub("%d+$", "")] = edges(on[1]) .. " in " .. edges(by[1][1]) end
+            end
+            STATE.hungAsked = (STATE.hungAsked or 0) + (on and 1 or 0)
             return slot
         end
         CONTAINERS[#CONTAINERS + 1] = c
@@ -25819,6 +25828,13 @@ end)()
     YO.Dye()
     FM.Apply()
 end)()
+
+do
+    local all = {}
+    for k, v in pairs(STATE.hung or {}) do all[#all + 1] = k .. ": " .. v end
+    table.sort(all)
+    ok(#all == 0 and (STATE.hungAsked or 0) > 100, "every picture hangs on the edge its container stands on", table.concat(all, " | ") .. " of " .. tostring(STATE.hungAsked))
+end
 
 print(fail == 0 and ("== BiS Healing ok (" .. checks .. " checks)")
       or ("!! BiS Healing: " .. fail .. " of " .. checks .. " failed"))
