@@ -139,11 +139,11 @@ function KG.Paint(face, tok, px)
         if not secret(ni) then face.lit:SetAlpha(ni == true and 0 or 1)
         elseif not pcall(face.lit.SetAlphaFromBoolean, face.lit, ni, 0, 1) then face.lit:SetAlpha(1) end
     end
-    if ni == "none" then g:SetAlpha(0) return nil end
-    if secret(ni) then
+    if secret(ni) then                                      -- (asked first: the game refuses to compare a hidden answer, even with a word)
         if not pcall(g.SetAlphaFromBoolean, g, ni, 1, 0) then g:SetAlpha(0) end
         return "secret"
     end
+    if ni == "none" then g:SetAlpha(0) return nil end
     g:SetAlpha(ni == true and 1 or 0)
     return ni == true
 end

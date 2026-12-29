@@ -60,11 +60,18 @@ local function secretNumber()
     secretNumbers[s] = true
     return s
 end
+-- A SECRET YES / NO (29 Dec 2026): the game refuses even `if` on one (dev/strict.py refuses it too; plain Lua cannot).
 do
-    local rawType = type
+    local rawType, secretBools = type, setmetatable({}, { __mode = "k" })
+    function secretMeta.yesno()
+        local s = setmetatable({}, secretMeta)
+        secretBools[s] = true
+        return s
+    end
     _G.type = function(v)
         if secretStrings[v] then return "string" end
         if secretNumbers[v] then return "number" end
+        if secretBools[v] then return "boolean" end
         return rawType(v)
     end
 end
@@ -629,7 +636,7 @@ _G.UnitName = function(u) return "Name-" .. tostring(u) end
 -- EVERY UNIT HAD THE SAME CLASS (17 Oct 2026): this answered "Shaman" whoever was asked, so "res the
 -- mage before the warrior" had no answer. STATE.classes[unit] is that unit's class; you stay a shaman.
 _G.UnitClass = function(u)
-    if STATE.classSecret then return secret(), secret() end
+    if STATE.classSecret then return secretString(), secretString() end
     local c = STATE.classes and u and STATE.classes[u]
     if c then return c, c end
     return "Shaman", "SHAMAN"
@@ -642,7 +649,7 @@ _G.UnitHasIncomingResurrection = function(u) return STATE.resComing and STATE.re
 STATE.hostile = {}
 STATE.hostileSecret = false
 _G.UnitCanAttack = function(_, u)
-    if STATE.hostileSecret then return secret() end
+    if STATE.hostileSecret then return secretMeta.yesno() end
     return STATE.hostile[u] and true or false
 end
 -- WHO IS IT (8 Nov 2026, PvP mode's team focus). The client answers a GUID for a unit that exists and
@@ -667,21 +674,21 @@ end
 -- a measurement, so the mock answers plainly unless a test asks it not to.
 STATE.offline = {}
 _G.UnitIsConnected = function(u)
-    if STATE.connectedSecret then return secret() end
+    if STATE.connectedSecret then return secretMeta.yesno() end
     return not STATE.offline[u]
 end
 -- AWAY FROM THE KEYBOARD, which EllesmereUI's frames also show. Their note is what sets this one
 -- apart from dead and offline: "only UnitIsAFK can be secret" - so the mock can be told to hide it.
 STATE.afk = {}
 _G.UnitIsAFK = function(u)
-    if STATE.afkSecret then return secret() end
+    if STATE.afkSecret then return secretMeta.yesno() end
     return STATE.afk[u] and true or false
 end
 _G.UnitIsDeadOrGhost = function(u)
-    if STATE.deadSecret then return secret() end       -- a secret BOOLEAN, in combat
+    if STATE.deadSecret then return secretMeta.yesno() end       -- a secret BOOLEAN, in combat
     return STATE.dead[u] and true or false
 end
-_G.UnitHealth = function() return secret() end
+_G.UnitHealth = function() return secretNumber() end
 _G.UnitHealthMax = function(u) if u == "player" then return 297 end return secretNumber() end
 -- YOUR OWN MANA (8 Nov 2026, the radar's fuel gauge). Measured on the beta: UnitPower is SECRET (GetPowerTypeSecrecy(0)
 -- = 2), so it answers a secret that says "number" to type(), always. UnitPowerMax was never measured: it answers plain
@@ -702,7 +709,7 @@ STATE.rangeAsked = {}
 STATE.rangeNil = false          -- the client declining to answer, which is a real shape
 _G.IsSpellInRange = function(ident, u)
     STATE.rangeAsked[#STATE.rangeAsked + 1] = ident
-    if STATE.rangeSecret then return secret() end
+    if STATE.rangeSecret then return secretMeta.yesno() end
     if STATE.rangeNil then return nil end
     -- a spell that cannot be used on that unit answers NIL, not "in range" - a heal on a mob
     -- (7 Oct 2026: Arn's hostile target was dimmed; the mock had answered 1 for anyone at all)
@@ -719,10 +726,10 @@ STATE.unitRange = {}
 _G.UnitInRange = function(u)
     -- in combat BOTH answers are secret (Arn's BugGrabber, 7 Oct: checked=<secret boolean>)
     if STATE.unitRangeBothSecret then
-        STATE.lastChecked = secret()
-        return secret(), STATE.lastChecked
+        STATE.lastChecked = secretMeta.yesno()
+        return secretMeta.yesno(), STATE.lastChecked
     end
-    if STATE.unitRangeSecret then return secret(), true end
+    if STATE.unitRangeSecret then return secretMeta.yesno(), true end
     local grouped = u == "player" or tostring(u):match("^party%d") or tostring(u):match("^raid%d")
     if not grouped then return false, false end
     if STATE.unitRange[u] == nil then return nil end
@@ -734,7 +741,7 @@ _G.C_CurveUtil.EvaluateColorValueFromBoolean = function(b, whenTrue, whenFalse)
     if getmetatable(b) == secretMeta then
         -- a secret in, a secret out: the client knows which one it picked and we do not
         if STATE.curveRefuses then error("the curve refuses this value", 2) end
-        return secret()
+        return secretNumber()
     end
     if type(b) ~= "boolean" then error("EvaluateColorValueFromBoolean needs a boolean", 2) end
     return b and whenTrue or whenFalse
@@ -789,7 +796,7 @@ _G.C_Secrets = {
 -- bar and useless for a dead flag that has to go in an `if`.
 _G.UnitGetIncomingHeals = function(u)
     if STATE.incoming[u] == nil then return nil end
-    if STATE.incomingSecret then return secret() end
+    if STATE.incomingSecret then return secretNumber() end
     return STATE.incoming[u]
 end
 -- THE SHIELD. The client answers with a number that may be secret, exactly like an incoming heal -
@@ -797,13 +804,13 @@ end
 -- probe) made the whole absorb path untestable: the branch simply never ran.
 _G.UnitGetTotalAbsorbs = function(u)
     if STATE.absorb[u] == nil then return nil end
-    if STATE.absorbSecret then return secret() end
+    if STATE.absorbSecret then return secretNumber() end
     return STATE.absorb[u]
 end
 -- HEALING THEY CANNOT TAKE (8 Nov 2026): the heal absorb, the same shape and the same secrecy as the shield
 _G.UnitGetTotalHealAbsorbs = function(u)
     if STATE.healAbsorb[u] == nil then return nil end
-    if STATE.healAbsorbSecret then return secret() end
+    if STATE.healAbsorbSecret then return secretNumber() end
     return STATE.healAbsorb[u]
 end
 _G.issecretvalue = function(v) return getmetatable(v) == secretMeta end
@@ -1065,7 +1072,7 @@ _G.C_Spell.GetSpellTexture = function() return "Interface\Icons\INV_Misc_Questio
 -- health and auras. STATE.roles is what this character's party would answer; STATE.roleSecret
 -- makes the client hand back a secret instead, the way it does once the pull starts.
 _G.UnitGroupRolesAssigned = function(unit)
-    if STATE.roleSecret then return secret() end
+    if STATE.roleSecret then return secretString() end
     return STATE.roles and STATE.roles[unit] or "NONE"
 end
 
@@ -1078,7 +1085,7 @@ _G.CurveConstants = { ScaleTo100 = "scale100" }
 _G.UnitPowerPercent = function(unit, powerType, _, scale)
     if STATE.powerNoCall then error("no such call on this client", 2) end
     STATE.powerAsked = powerType                     -- which power was asked (the name header: mana / rage / energy)
-    if STATE.powerSecret then return secret() end
+    if STATE.powerSecret then return secretNumber() end
     return (STATE.power and STATE.power[unit]) or 100
 end
 STATE.power = {}
@@ -2065,7 +2072,7 @@ do
        "a message or sender the client hides (chat lockdown) is dropped, never guessed")
     -- a corpse whose NAME is hidden cannot be matched: it stays DEAD
     FZ.OnMessage("BiSInn", "4|RCLAIM|Kumlust", "PARTY", "Chain")
-    _G.UnitName = function() return secret() end
+    _G.UnitName = function() return secretString() end
     ok(FG.StatusWord("party1") == "DEAD", "a hidden name is never matched to a claim")
     _G.UnitName = function(u) return NAMES[u], nil end
     -- LEAN: another addon's chatter costs one question each
@@ -2085,7 +2092,7 @@ do
     local keepCI = _G.C_ChatInfo
     _G.C_ChatInfo = { InChatMessagingLockdown = function() return true end }
     local okL, whyL = RC.MaySend()
-    _G.C_ChatInfo = { InChatMessagingLockdown = function() return secret() end }
+    _G.C_ChatInfo = { InChatMessagingLockdown = function() return secretMeta.yesno() end }
     local okS = RC.MaySend()
     _G.C_ChatInfo = { AreOutgoingAddonChatMessagesRestricted = function() return true end }
     local okB, whyB = RC.MaySend()
@@ -2950,7 +2957,7 @@ do
     local CLASS = { raid1 = "MAGE", raid4 = "ROGUE", raid3 = "WARRIOR", raid5 = "PRIEST",
                     raid2 = "PRIEST", raid7 = "DRUID", raid6 = "HUNTER" }
     _G.UnitClass = function(u)
-        if STATE.classSecret then return secret(), secret() end
+        if STATE.classSecret then return secretString(), secretString() end
         return CLASS[u] or "Shaman", CLASS[u] or "SHAMAN"
     end
     local mixed = table.concat(FG.ByRole(raid), " ")
@@ -2964,7 +2971,7 @@ do
     -- needs a mixed group: one rogue, one hidden, one mage, all three in the damage band.
     STATE.roles.raid6 = "DAMAGER"
     _G.UnitClass = function(u)
-        if u == "raid6" then return secret(), secret() end        -- this one only
+        if u == "raid6" then return secretString(), secretString() end        -- this one only
         return CLASS[u] or "Shaman", CLASS[u] or "SHAMAN"
     end
     local middle = table.concat(FG.ByRole(raid), " ")
@@ -2973,7 +2980,7 @@ do
     -- AND THE OTHER WAY ROUND, because one arrangement can only catch one mistake: with the
     -- hidden one FIRST in raid order, treating it as melee would put it above the rogue.
     _G.UnitClass = function(u)
-        if u == "raid1" then return secret(), secret() end
+        if u == "raid1" then return secretString(), secretString() end
         if u == "raid6" then return "Mage", "MAGE" end
         return CLASS[u] or "Shaman", CLASS[u] or "SHAMAN"
     end
@@ -2984,7 +2991,7 @@ do
 
     -- and with the lot hidden, nothing is reordered beyond the roles
     STATE.classSecret = true
-    _G.UnitClass = function() return secret(), secret() end
+    _G.UnitClass = function() return secretString(), secretString() end
     local hidden = table.concat(FG.ByRole(raid), " ")
     ok(hidden == "raid3 raid5 raid1 raid4 raid2 raid7 raid6",
        "with every class hidden, nothing is reordered beyond the roles", hidden)
@@ -3295,7 +3302,7 @@ do
        "and a full-width cell still gets the whole of it", FG.CellName(cell, "party1"))
 
     -- a name the client hides cannot be cut at all - it goes over whole and the client clips it
-    _G.UnitName = function() return secret() end
+    _G.UnitName = function() return secretString() end
     FG.FitCell(cell, 40)
     ok(pcall(FG.CellName, cell, "party1"), "a hidden name does not throw on the way through")
     _G.UnitName = function(u) return "Name-" .. tostring(u) end
@@ -4111,7 +4118,7 @@ do
     ok(order:match("^party2"), "the raid's Main Tank goes to the top with no LFG role set", order)
 
     -- and a secret answer must not promote anyone on a guess
-    _G.GetPartyAssignment = function() return secret() end
+    _G.GetPartyAssignment = function() return secretMeta.yesno() end
     local blind = table.concat(FG.ByRole({ "player", "party1", "party2" }), " ")
     ok(blind == "player party1 party2", "a secret answer promotes nobody", blind)
 
@@ -4892,7 +4899,7 @@ do
     _G.GetPowerRegenForPowerType, _G.GetPowerRegen = nil, nil
     FR.known = nil
     ok(FR.Text() == "regen 62%", "read live while it can be", tostring(FR.Text()))  -- no Remember()
-    _G.GetManaRegen = function() return secret(), secret() end        -- and now the pull starts
+    _G.GetManaRegen = function() return secretNumber(), secretNumber() end        -- and now the pull starts
     ok(FR.Live() == nil, "in the fight the client says nothing")
     local f, remembered = FR.Fraction()
     ok(f and math.abs(f - 0.62) < 0.01 and remembered == true,
@@ -4975,7 +4982,7 @@ do
     mine[1] = { name = "Water Shield" }
     FS.Check()
     ok(FS.Word() == nil, "with the shield up, nothing is missing")
-    mine[1] = { name = secret() }
+    mine[1] = { name = secretString() }
     local m2, readable2 = FS.Missing()
     -- THE CONTRACT CHANGED ON 25 SEP, and this is the change: it used to answer `nil, false` - no
     -- news at all - the moment one buff came back unreadable, which threw away the answers about
@@ -5108,7 +5115,7 @@ do
         bookSaid()
 
         -- a secret ANSWER to "is it secret?" is itself an unknown, not a no
-        _G.C_Secrets.ShouldSpellAuraBeSecret = function() return secret() end
+        _G.C_Secrets.ShouldSpellAuraBeSecret = function() return secretMeta.yesno() end
         ok(FS.Present("Water Shield") == nil,
            "a secret answer about secrecy is unknown, not permission")
         _G.C_Secrets.ShouldSpellAuraBeSecret = function() error("no such call", 2) end
@@ -5762,7 +5769,7 @@ do
                                 { __index = realSecrets })
     local s, w = FB.Scan()
     ok(s == nil and tostring(w):find("hiding"), "out of combat, the client saying auras are hidden is enough", tostring(w))
-    _G.C_Secrets.ShouldAurasBeSecret = function() return secret() end
+    _G.C_Secrets.ShouldAurasBeSecret = function() return secretMeta.yesno() end
     ok(NS.Blind() == true, "and an answer that is itself secret counts as hidden")
     _G.C_Secrets.ShouldAurasBeSecret = function() error("no", 2) end
     ok(NS.Blind() == true, "as does one that errors")
@@ -5772,9 +5779,9 @@ do
     -- the client says auras are fine, and a single value comes back secret anyway: the crash
     local realTotem, realDead = _G.GetTotemInfo, _G.UnitIsDeadOrGhost
     _G.GetTotemInfo = function() return secret(), secret() end
-    _G.UnitIsDeadOrGhost = function() return secret() end
-    AURAS.party2.HARMFUL[3] = { name = secret(), dispelName = secret() }
-    AURAS.party1.HELPFUL[1] = { name = secret() }
+    _G.UnitIsDeadOrGhost = function() return secretMeta.yesno() end
+    AURAS.party2.HARMFUL[3] = { name = secretString(), dispelName = secretString() }
+    AURAS.party1.HELPFUL[1] = { name = secretString() }
     local ran, got = pcall(FB.Scan)
     ok(ran, "a secret totem, dead flag and aura do not throw the scan: " .. tostring(got))
     local kinds2 = {}
@@ -5791,7 +5798,7 @@ do
 
     -- a hidden NAME: the cell paints it whole; nothing tries to cut it
     local realName = _G.UnitName
-    _G.UnitName = function() return secret() end
+    _G.UnitName = function() return secretString() end
     local r2, nm = pcall(FG.ShortName, "party1")
     ok(r2 and getmetatable(nm) == secretMeta, "a hidden name goes to the cell whole, not cut")
     _G.UnitName = realName
@@ -6963,7 +6970,7 @@ do
                 ok(FM.SeqCount("Lesser Healing Wave(Rank 1)") == 8, "a 1.5 s heal: eight")
                 C_Spell.GetSpellInfo = function() return { castTime = 3000 } end
                 ok(FM.SeqCount("Healing Wave(Rank 1)") == 5, "a 3 s heal: five")
-                C_Spell.GetSpellInfo = function() return { castTime = secret() } end
+                C_Spell.GetSpellInfo = function() return { castTime = secretNumber() } end
                 ok(FM.SeqCastTime(CH) == FM.CAST_GUESS and FM.SeqCount(CH) == 6, "a hidden cast time: the 2.5 s guess")
                 -- HASTE (Arn: "trolls have a racial for 10% faster cast ... haste items"): shorter casts, more heals
                 C_Spell.GetSpellInfo = function() return { castTime = 2000 } end
@@ -6972,7 +6979,7 @@ do
                 ok(FM.SeqCount(CH) == 7, "10% haste on a 2 s heal: still seven (1.82 s casts)", FM.SeqCount(CH))
                 _G.UnitSpellHaste = function() return 30 end
                 ok(FM.SeqCount(CH) == 9, "30% haste: nine (1.54 s casts, a shorter GCD too)", FM.SeqCount(CH))
-                _G.UnitSpellHaste = function() return secret() end
+                _G.UnitSpellHaste = function() return secretNumber() end
                 ok(FM.Haste() == 0, "hidden haste: none counted")
                 _G.UnitSpellHaste = keepHaste
                 ok(FM.SeqInfo(CH):find("7 heals after Riptide", 1, true), "the readout says what the list is built from", FM.SeqInfo(CH))
@@ -7738,7 +7745,7 @@ do
     ok(NS.AnyAuraById("player", { 974 }) == false, "and the watch believes that one")
 
     -- the answer about secrecy being itself secret, or refused, counts as hidden
-    _G.C_Secrets.ShouldSpellAuraBeSecret = function() return secret() end
+    _G.C_Secrets.ShouldSpellAuraBeSecret = function() return secretMeta.yesno() end
     ok(select(2, NS.AuraById("player", 974)) == "hidden", "a secret answer about secrecy is hidden")
     _G.C_Secrets.ShouldSpellAuraBeSecret = function() error("nope", 2) end
     ok(select(2, NS.AuraById("player", 974)) == "hidden", "so is a refusal to answer it")
@@ -7809,7 +7816,7 @@ do
 
     _G.C_Secrets.CanCompareUnitTokens = function() return false end
     ok(NS.CanCompareUnits() == false, "a clear no stops us")
-    _G.C_Secrets.CanCompareUnitTokens = function() return secret() end
+    _G.C_Secrets.CanCompareUnitTokens = function() return secretMeta.yesno() end
     ok(NS.CanCompareUnits() == false, "so does a secret answer")
     _G.C_Secrets.CanCompareUnitTokens = function() error("nope", 2) end
     ok(NS.CanCompareUnits() == false, "and so does a refusal")
@@ -7820,7 +7827,7 @@ do
     ok(NS.IsPlayer("party1") == false, "and says when it is not you")
 
     -- UnitIsUnit refusing, the compare allowed: the string road still works
-    _G.UnitIsUnit = function() return secret() end
+    _G.UnitIsUnit = function() return secretMeta.yesno() end
     ok(NS.IsPlayer("player") == true, "a secret UnitIsUnit falls back to the compare")
 
     -- both roads shut: nil, so a caller can tell "not you" from "could not tell"
@@ -8812,7 +8819,7 @@ do
     ok(pcall(NS.DO.control), "a refusal is reported too")
 
     _G.C_ChatInfo = { InChatMessagingLockdown = function() return true end,
-                      AreOutgoingAddonChatMessagesRestricted = function() return secret() end }
+                      AreOutgoingAddonChatMessagesRestricted = function() return secretMeta.yesno() end }
     ok(pcall(NS.DO.control), "a secret answer about messaging does not throw either")
 
     _G.C_LossOfControl, _G.C_ChatInfo = realLC, realCI
@@ -8984,7 +8991,7 @@ do
     mode = "plain"
 
     -- a secret ANSWER to the question itself is a no
-    _G.C_Secrets.ShouldTotemSlotBeSecret = function() return secret() end
+    _G.C_Secrets.ShouldTotemSlotBeSecret = function() return secretMeta.yesno() end
     ok(FB.TotemSlot(1) == nil, "a secret answer about secrecy is treated as secret")
     _G.C_Secrets.ShouldTotemSlotBeSecret = function() error("nope", 2) end
     ok(FB.TotemSlot(1) == nil, "so is a refusal to answer it")
@@ -9298,7 +9305,7 @@ do
     local targetSecret = false
     _G.UnitIsUnit = function(a, b)
         if b == "target" then
-            if targetSecret then return secret() end
+            if targetSecret then return secretMeta.yesno() end
             -- "target" IS the target, as the client says: answering false here let a mutant that
             -- ringed the target's own cell pass
             return a == targetIs or a == "target"
@@ -9400,7 +9407,7 @@ do
     _G.UnitIsUnit = function(a, b)
         if b == "mouseover" then
             if hoverNil then return nil end
-            if hoverSecret then return secret() end
+            if hoverSecret then return secretMeta.yesno() end
             return a == hoverIs
         end
         if b == "target" then return a == targetIs or a == "target" end
@@ -10255,7 +10262,7 @@ do
     _G.C_Spell.IsSpellPassive = nil
     FS.passiveById = {}
     ok(FS.Knows("Omen of Clarity"), "a client with no such question: the book decides, as before")
-    _G.C_Spell.IsSpellPassive = function() return secret() end
+    _G.C_Spell.IsSpellPassive = function() return secretMeta.yesno() end
     ok(FS.Knows("Omen of Clarity") and next(FS.passiveById) == nil, "a hidden answer: not passive, and asked again next time")
     d.selfBuffs, BOOK[77], _G.C_Spell.IsSpellPassive = keep.list, keep.book, keep.passive
     FS.passiveById = {}
@@ -10934,10 +10941,10 @@ do
         ok(d0.crit == 4.643 and d0.bonus == 150 and not d0.stale and FE.SubLine(d0):find("(51%)", 1, true),
            "out of a fight: read now, the casting share shown", FE.SubLine(d0))
         local keepRates = NS.FR.Rates
-        _G.GetSpellCritChance = function() return secret() end
-        _G.GetSpellBonusHealing = function() return secret() end
+        _G.GetSpellCritChance = function() return secretNumber() end
+        _G.GetSpellBonusHealing = function() return secretNumber() end
         local keepRegenF = _G.GetManaRegen
-        _G.GetManaRegen = function() return secret(), secret() end         -- a fight hides it too
+        _G.GetManaRegen = function() return secretNumber(), secretNumber() end         -- a fight hides it too
         NS.FR.Rates = function() return 16.276, 8.3385, "GetManaRegen", true end
         local d1 = FE.Data()
         _G.GetManaRegen = keepRegenF
@@ -12791,7 +12798,7 @@ do
         local realDead = _G.UnitIsDeadOrGhost
         _G.UnitIsDeadOrGhost = function(u) return u == "party1" end
         ok(RD.PaintHeal(sp2) == false and sp2.heal.face:GetAlpha() == 0, "party1 dead: the pip goes dark")
-        _G.UnitIsDeadOrGhost = function() return secret() end
+        _G.UnitIsDeadOrGhost = function() return secretMeta.yesno() end
         RD.PaintHeal(sp2)
         ok(sp2.heal.face.__alphaFromSecret == true,
            "in a fight the answer is a secret: it goes to the client, never into an if")
@@ -13525,7 +13532,7 @@ do
            "a cast the game marks not interruptible: a grey shield over the interrupt")
         NI = false
         ok(KG.Paint(face, "party1target") == false and face.guard:GetAlpha() == 0, "an interruptible cast: no shield")
-        NI = secret()
+        NI = secretMeta.yesno()
         ok(KG.Paint(face, "party1target") == "secret" and face.guard.__alphaFromSecret,
            "in a fight the flag is secret: handed to SetAlphaFromBoolean, never tested")
         NI = "none"
@@ -13607,7 +13614,7 @@ do
         RD.CastStrip(sp, true)
         c = sp.castStrip.__color
         ok(c and c[1] == RD.CAST_SHIELDED[1], "one you cannot: grey, like the shield")
-        NI = secret()
+        NI = secretMeta.yesno()
         sp.castStrip:SetAlpha(0)
         ok(RD.CastStrip(sp, true) and sp.castStrip:GetAlpha() == 1, "in a fight (the flag secret): still shows, the client picks the colour")
         NI = true
@@ -14343,7 +14350,7 @@ do
     _G.UnitIsUnit = function(a, b) return b == "targettarget" and a == "player" end
     fire(RD.events, "UNIT_TARGET", "target")
     ok(sp1.totCross:GetAlpha() == 1 and sp2.totCross:GetAlpha() == 0, "it turns on you: the amber reticle moves to the centre")
-    _G.UnitIsUnit = function() return secret() end
+    _G.UnitIsUnit = function() return secretMeta.yesno() end
     local okS = pcall(RD.PaintCross)
     ok(okS, "a secret answer (inside an instance) goes to the client, never tested")
     _G.UnitIsUnit = keepIU
@@ -16279,7 +16286,7 @@ do
             if not e then return nil end
             return { spellId = id, expirationTime = e, duration = LEN[id] or 1800 }
         end }, { __index = keep.auras })
-        _G.C_Spell.IsSpellInRange = function() if STATE.inCombat then return secret() end return true end
+        _G.C_Spell.IsSpellInRange = function() if STATE.inCombat then return secretMeta.yesno() end return true end
         local BAGS = { [17026] = 14 }
         C_Item.GetItemCount = function(id) return BAGS[id] or 0 end
         C_Item.GetItemNameByID = function(id) return ({ [17026] = "Wild Thornroot", [17021] = "Wild Berries" })[id] end
@@ -17606,13 +17613,13 @@ do
                            "chat locked in a fight: nothing sent (no blocked call), the line printed to you", printed[1])
                         press(320)
                         ok(#said == n0 and #printed == 1, "locked again the same fight: still nothing sent, told only once")
-                        lock = secret()
+                        lock = secretMeta.yesno()
                         press(340)
                         ok(#said == n0, "a hidden lockdown answer counts as locked")
                         lock, enc = false, true
                         press(360)
                         ok(#said == n0, "a boss fight: not sent")
-                        enc = secret()
+                        enc = secretMeta.yesno()
                         press(380)
                         ok(#said == n0, "a hidden boss-fight answer counts as a boss fight")
                         enc = false
@@ -17663,7 +17670,7 @@ do
                         held(540)
                         ok(#said == n0 + 1 and refused == 0 and #out == 1, "the next one: quiet")
                         local keepII = _G.IsInInstance
-                        _G.IsInInstance = function() return secret(), "party" end
+                        _G.IsInInstance = function() return secretMeta.yesno(), "party" end
                         ok(EN.Indoors() == false, "a hidden answer counts as outside")
                         _G.IsInInstance = keepII
                         STATE.instance = "pvp"
@@ -17841,13 +17848,13 @@ do
                         at(lead + FM.SeqGcd() + 0.3) ok(is(EN.LINE_COL.rip), "before that: its own colour", col())
                         local cast, hidden = { "Chain Heal", "", 1, 10000, 11800 }, false
                         _G.UnitCastingInfo = function(u) if u == "player" and cast then return unpack(cast) end end
-                        _G.UnitSpellHaste = function() if hidden then return secret() end return 0 end
+                        _G.UnitSpellHaste = function() if hidden then return secretNumber() end return 0 end
                         at(1.8 + EN.Lag() + 0.2)
                         ok(is(EN.LINE_LATE), "(by the book's 2.5 s: red)", col())
                         fire(RD.castEv, "UNIT_SPELLCAST_START", "player")
                         ok(FM.CastSecs("Chain Heal") == 1.8 and math.abs(RD.CueLead("Chain Heal") - 1.8 - EN.Lag()) < 0.001 and is(EN.LINE_NOW),
                            "your cast took 1.8 s: yellow at once, by the real cast", col())
-                        _G.UnitSpellHaste = function() if hidden then return secret() end return 20 end
+                        _G.UnitSpellHaste = function() if hidden then return secretNumber() end return 20 end
                         ok(math.abs(FM.CastSecs("Chain Heal") - 1.5) < 0.001, "20% haste since: scaled", FM.CastSecs("Chain Heal"))
                         hidden = true
                         ok(FM.CastSecs("Chain Heal") == 1.8, "the haste hidden in a fight: the last cast as it was")
@@ -18158,7 +18165,7 @@ do
                     _G.UnitIsAFK = function(x) return x == u end
                     fire(EN.events, "PLAYER_FLAGS_CHANGED", u)
                     ok(fs:IsShown() and fs:GetText() == "AFK" and fs.__color[1] == 1 and fs.__color[3] == 1, "AFK: in white, the moment they go")
-                    _G.UnitIsAFK = function() return secret() end
+                    _G.UnitIsAFK = function() return secretMeta.yesno() end
                     EN.Paint(tsp)
                     ok(not fs:IsShown(), "AFK hidden by the game mid-fight: no stale word")
                     _G.UnitIsAFK = keepAfk
@@ -18300,7 +18307,7 @@ do
                         local keepCd, keepTex = C_Spell.GetSpellCooldown, C_Spell.GetSpellTexture
                         C_Spell.GetSpellTexture = function(n) return "icon:" .. tostring(n) end   -- each spell its own icon
                         local inReach = true
-                        C_Spell.IsSpellInRange = function(s, x) if STATE.inCombat then return secret() end return inReach end
+                        C_Spell.IsSpellInRange = function(s, x) if STATE.inCombat then return secretMeta.yesno() end return inReach end
                         local claim
                         NS.FZ.ClaimOn = function() return claim end
                         STATE.dead[u] = true
@@ -18340,7 +18347,7 @@ do
                         ok(not m:IsShown() and not tsp.deckPlate.attn:IsShown(), "up again: the icon and the red go")
                         -- A FIGHT, a shaman: the answer hidden - the client draws it, nothing tested; never lit (no res in a fight)
                         STATE.inCombat = true
-                        _G.UnitIsDeadOrGhost = function() return secret() end
+                        _G.UnitIsDeadOrGhost = function() return secretMeta.yesno() end
                         ok(DM.Paint(tsp) == "dim" and m.__alphaFromSecret == true and m:IsShown(),
                            "in a fight, dead hidden by the game: the icon's alpha handed to the client, dim (no res mid-fight)")
                         do   -- and again: only the answer handed over - no outline, size or icon touched
@@ -18371,7 +18378,7 @@ do
                         STATE.inCombat = true
                         ok(DM.Paint(tsp) == "lit" and m.tex == C_Spell.GetSpellTexture("Rebirth") and r.face:GetAlpha() == 1,
                            "dead mid-fight: Rebirth's icon, bright while it is ready, the row button's face shown", m.state)
-                        _G.UnitIsDeadOrGhost = function() return secret() end
+                        _G.UnitIsDeadOrGhost = function() return secretMeta.yesno() end
                         ok(DM.Paint(tsp) == "lit" and m.__alphaFromSecret and r.face.__alphaFromSecret and not tsp.deckPlate.attn:IsShown(),
                            "the answer hidden, Rebirth ready: lit for the client to draw - the box outline off (it cannot follow a hidden answer)")
                         _G.UnitIsDeadOrGhost = keepDead
@@ -18751,7 +18758,7 @@ do
             _G.UnitIsUnit = function() return false end
             r = EN.FoldClass("targettarget", EN.FALLBACK)
             ok(r == EN.FALLBACK[1], "nobody of ours: the fallback colour as before")
-            _G.UnitIsUnit = function() return secret() end
+            _G.UnitIsUnit = function() return secretMeta.yesno() end
             r, g, b = EN.FoldClass("targettarget", EN.FALLBACK)
             ok(getmetatable(r) == getmetatable(secret()), "a secret yes/no: folded by the client's curve, never tested")
             STATE.curveRefuses = true
@@ -18800,7 +18807,7 @@ do
                 _G.UnitCanAttack = function() return true end
                 local es = plateFor("targettarget")
                 ok(RD.PaintOutline(es) == false, "its target, a plain enemy: no warning edge")
-                _G.UnitCanAttack = function() return secret() end
+                _G.UnitCanAttack = function() return secretMeta.yesno() end
                 local keepTT, keepUHP = STATE.units.targettarget, _G.UnitHealthPercent
                 STATE.units.targettarget = true
                 _G.UnitHealthPercent = function() return { GetRGBA = function() return 1, 0.7, 0.2, 1 end } end
@@ -18938,7 +18945,7 @@ do
             far = false
             EN.PaintRange(dru)
             ok(dru.en.box:GetAlpha() == 1 and dru.foot:GetAlpha() == 1, "back in range: both bright")
-            local hid = secret()
+            local hid = secretMeta.yesno()
             _G.C_Spell.IsSpellInRange = function() return hid end
             local keepC, handed = _G.C_CurveUtil.EvaluateColorValueFromBoolean, 0
             _G.C_CurveUtil.EvaluateColorValueFromBoolean = function(b) if rawequal(b, hid) then handed = handed + 1 end return 0.33 end
@@ -19380,7 +19387,7 @@ do
         fight(9, "Trash", 30, { [2] = 100, [3] = 100, [4] = 600, [5] = 900, [6] = 1000, [9] = 700, [10] = 50 }) wait()
         ok(PU.Which() == "trash" and row() == "7 9 4 3 2 6 5 10 1 8", "trash again: the trash order is back", row())
         STATE.units.target = true
-        _G.UnitIsBossMob = function() return secret() end
+        _G.UnitIsBossMob = function() return secretMeta.yesno() end
         fire(PU.events, "PLAYER_TARGET_CHANGED")
         ok(PU.Which() == "trash", "a hidden answer is no boss")
         _G.UnitIsBossMob = function() return true end

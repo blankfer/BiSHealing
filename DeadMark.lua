@@ -173,7 +173,7 @@ function DM.Paint(sp)
     local okP, isPlayer = pcall(UnitIsPlayer, unit)
     if not (okP and plain(isPlayer) == true) then hideMark(sp) return nil end   -- a dead mob or pet: no res for it
     local dead, hidden = DM.Dead(unit)
-    if not dead then hideMark(sp) return nil end
+    if not hidden and not dead then hideMark(sp) return nil end          -- (a hidden answer may not be tested)
     local fight = combat()
     local reb = DM.Rebirth()
     local spell = (fight and reb) and DM.REBIRTH or (DM.Spell() or (reb and DM.REBIRTH) or nil)

@@ -351,6 +351,7 @@ end
 --- You used one: dark at once, in a fight too.
 function EA.OnCast(id)
     local hit
+    id = NS.Plain(id)
     if id == nil then                                       -- (hidden: what was filling up, now or a moment ago, is what is on)
         local b = EA.going or (now() - (EA.wentAt or -9) < 0.2 and EA.went)
         id = b and b.eat and b.eat.spell or nil

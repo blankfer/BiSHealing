@@ -61,6 +61,22 @@ do
     C_Item.GetItemSpell = function(id) if id == 20747 then return "Oil", 25123 end return sp0(id) end
     UnitCastingInfo = function(u) if R(2) == 1 then return "Oil", "Oil", 1, GetTime() * 1000, (GetTime() + 3) * 1000 end end
 end
+-- every switch the deck has, half of them of one's own choosing (what is off by default was never played, 29 Dec 2026)
+for _, w in ipairs(RD.SW) do if w.key == "rez" or R(2) == 1 then pcall(RD.SetSw, w.key, true) end end
+UnitIsPlayer = UnitIsPlayer or function(u) return type(u) == "string" and not u:find("pet") and not u:find("nameplate") end
+-- enemies: whom your people have targeted, and they cast
+STATE.casting = STATE.casting or {}
+STATE.hostile.target = true
+for i = 1, N do for _, t in ipairs({ "raid" .. i .. "target", "party" .. i .. "target" }) do STATE.units[t], STATE.hostile[t] = true, R(4) > 1 end end
+if CLASS == "SHAMAN" then
+    local i = 1 while i < 500 and BOOK[i] do i = i + 1 end
+    BOOK[i] = { name = "Earth Shock", rank = "Rank 1" }
+end
+do
+    local c0, h0 = UnitCastingDuration, UnitChannelDuration
+    UnitCastingDuration = function(u) return STATE.casting[u] == "cast" and { duration = 3 } or c0 and c0(u) or nil end
+    UnitChannelDuration = function(u) return STATE.casting[u] == "channel" and { duration = 3 } or h0 and h0(u) or nil end
+end
 NSX.FM.BookChanged()
 local function boot(e, ...) for _, f in ipairs({ unpack(FRAMES) }) do if f.__events and f.__events[e] then trap(e, fire, f, e, ...) end end end
 boot("ADDON_LOADED", "BiSHealing") boot("PLAYER_LOGIN") boot("PLAYER_ENTERING_WORLD", true, false)
@@ -103,7 +119,38 @@ local function protect()
         end
     end
 end
+-- A HARD FIGHT (every other one): whatever the game may hide about somebody else is hidden, each with its right kind (29 Dec 2026)
+local HARD = { UnitIsDeadOrGhost = 1, UnitIsDead = 1, UnitIsUnit = 1, UnitCanAttack = 1, UnitIsEnemy = 1, UnitIsFriend = 1, UnitInRange = 2, UnitIsAFK = 1,
+    UnitIsConnected = 1, UnitHasIncomingResurrection = 1, UnitThreatSituation = "n", GetRaidTargetIndex = "n", UnitGetIncomingHeals = "n", UnitGetTotalAbsorbs = "n",
+    UnitGetTotalHealAbsorbs = "n", UnitHealthMax = "n", UnitPowerMax = "n", UnitName = "s", UnitClass = "ss", UnitGUID = "s" }
+local open, hard = {}, 0
+for k in pairs(HARD) do open[k] = _G[k] end
+open.cast, open.reach = UnitCastingInfo, C_Spell.IsSpellInRange
+local yes = SECRET.yesno
+local function hide(on)
+    for k, how in pairs(HARD) do
+        local real = open[k]
+        if real then
+            _G[k] = not on and real or function(u, ...)
+                local o = ...
+                if u == "player" and (k ~= "UnitIsUnit" or o == "player") then return real(u, ...) end
+                if (k == "UnitClass" or k == "UnitGUID" or k == "UnitName") and not (type(u) == "string" and (u:find("target") or u:find("nameplate"))) then return real(u, ...) end
+                if real(u, ...) == nil then return nil end
+                if how == 1 then return yes() elseif how == 2 then return yes(), yes() elseif how == "n" then return secretNumber()
+                elseif how == "s" then return secretString() end
+                return secretString(), secretString()
+            end
+        end
+    end
+    UnitCastingInfo = not on and open.cast or function(u)
+        if u == "player" then return open.cast(u) end
+        if R(2) == 1 then return secretString(), secretString(), secretNumber(), secretNumber(), secretNumber(), false, secretString(), yes(), secretNumber() end
+    end
+    C_Spell.IsSpellInRange = not on and open.reach or function(s, u) if u == "player" or open.reach(s, u) == nil then return open.reach(s, u) end return yes() end
+end
 local function world(fight)
+    if fight then hard = hard + 1 end
+    hide(fight and hard %% 2 == 1)
     if fight then protect() end
     STATE.inCombat, STATE.lazyAuras = fight, nil
     if fight then
@@ -167,7 +214,7 @@ for step = 1, STEPS do
     if R(10) == 1 then HP[u] = R(100) end
     if R(12) == 1 then STATE.units.target = R(4) > 1 or nil STATE.units.targettarget = STATE.units.target and R(3) > 1 or nil all("PLAYER_TARGET_CHANGED") end
     if R(40) == 1 and N > 5 then local v = "raid" .. R(2, N) STATE.units[v] = (not STATE.units[v]) or nil all("GROUP_ROSTER_UPDATE") end
-    if STATE.casting then STATE.casting[u] = ({ "cast", "channel" })[R(5)] end
+    STATE.casting[u .. (R(2) == 1 and "target" or "")] = ({ "cast", "channel" })[R(5)]
     -- three events, each to every frame that asks for it
     for _ = 1, 3 do
         local f = FRAMES[R(#FRAMES)]
