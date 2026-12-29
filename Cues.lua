@@ -1459,7 +1459,11 @@ function CU.HookPanel()
     if not RD or CU.panelHooked or not RD.ToggleSwitches then return false end
     CU.panelHooked = true
     RD.SwOwned = function(key) return key == "hellvoice" or CU.BY[key] ~= nil end
-    RD.ToggleSwitches = function() return CU.Open("deck") end
+    RD.ToggleSwitches = function()                                        -- (one window for everything: Tablet.lua, 29 Dec 2026)
+        local done = NS.TB and NS.TB.Door()
+        if done ~= nil then return done end
+        return CU.Open("deck")
+    end
     return true
 end
 
@@ -1495,8 +1499,11 @@ function CU.Slash(rest)
     elseif cmd == "all" then
         CU.showAll = not CU.showAll
         say(CU.showAll and "BiS>Cues: showing every class's cues (until you reload)." or "BiS>Cues: only your class's cues.")
-        if CU.card and CU.card:IsShown() then CU.Paint() else CU.Toggle() end
+        local done = NS.TB and NS.TB.Door("cues")
+        if done == nil then if CU.card and CU.card:IsShown() then CU.Paint() else CU.Toggle() end end
         return CU.showAll
     end
+    local done = NS.TB and NS.TB.Door("cues")
+    if done ~= nil then return done end
     return CU.Toggle()
 end

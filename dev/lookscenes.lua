@@ -511,6 +511,21 @@ SC[#SC + 1] = { "tabclicks", function() tablet("clicks", binds) NSX.TB.Press("le
 SC[#SC + 1] = { "tabdeck", function() tablet("deck") end, 2 }
 SC[#SC + 1] = { "tabbars", function() tablet("bars") end, 2 }
 SC[#SC + 1] = { "tabcues", function() tablet("cues") end, 2 }
+-- the pages that were windows of their own (29 Dec 2026)
+SC[#SC + 1] = { "tabcue", function() tablet("cues") NSX.TB.cue, NSX.TB.open = NSX.CU.TabShown("cues")[1], "look" NSX.TB.Paint() end, 2 }
+SC[#SC + 1] = { "tabdebuffs", function() tablet("debuffs") end, 2 }
+SC[#SC + 1] = { "tabbuffs", function() tablet("buffs", function() NSX.RD.SetSw("rollin", true) end) end, 2 }
+SC[#SC + 1] = { "tabtrinkets", function()
+    local TR = NSX.TR
+    local names = { [1] = "Hand of Justice", [2] = "Zandalarian Hero Charm", [3] = "Second Wind", [4] = "Briarwood Reed", [5] = "Talisman of Ephemeral Power" }
+    TR.Owned = function() return { 1, 2, 3, 4, 5 } end
+    TR.Name = function(id) return names[id] end
+    TR.Icon = function() return 134400 end
+    TR.Worn = function(slot) return slot == 13 and 2 or 4 end
+    TR.List = function(slot) return slot == 13 and { 2, 3 } or { 4 } end
+    tablet("trinkets")
+end, 2 }
+SC[#SC + 1] = { "tabmore", function() tablet("more") end, 2 }
 -- every class as the probe's own stage makes it (29 Dec): cls-druid, cls-druid-lines ... (Studio.lua, ST.Classes)
 for _, z in ipairs(NSX.Studio.Classes()) do
     if z.id ~= "sorted" then

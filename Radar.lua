@@ -4564,7 +4564,7 @@ function RD.PaintViewButton()
     b.tip = con and { "ENGINEER VIEW", "Click: back to the deck.  Out of a fight." }
             or { "DECK", "Click: the engineer's view - the same buttons on a plain grid.  Out of a fight." }
     if RD.Deck() and not con then                     -- one window since 16 Nov: the button opens its switches
-        b.tip = { "SWITCHES", "Click: what this window shows - names, kicks, cures, totems, the black box..." }
+        b.tip = { "YOUR FRAMES", "Click: everything you can set, in one window.  The minimap button opens the same one." }
     end
     local c = RD.classBtn
     if c then
@@ -7781,7 +7781,7 @@ function RD.TrinketChip(b)
         b.num = cd
     end
     b:HookScript("PostClick", function(_, button)
-        if button == "RightButton" and not combat() and NS.CU and NS.CU.Open then NS.CU.Open("trinkets") end
+        if button == "RightButton" and not combat() then NS.DO.trinkets() end
     end)
     -- the pink box: a plain child of the button (it hides with it, takes no mouse), sized round the chip by RD.SizeChip
     local P = RD.TRINK_BOX_COL

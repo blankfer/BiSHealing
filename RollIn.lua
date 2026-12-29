@@ -780,5 +780,7 @@ function NS.DO.rollin(word)
         if n == 0 then NS.Print("%s", fight() and "after the fight" or RI.Report()) end
         return n
     end
+    local done = NS.TB and NS.TB.Door("buffs")
+    if done ~= nil then return done end
     return NS.CU and NS.CU.Open and NS.CU.Open("buffs") or false
 end

@@ -68,6 +68,7 @@ function NS.Print(msg, ...)
         local ok, made = pcall(string.format, text, ...)
         if ok then text = made end
     end
+    if NS.hush then return NS.hush(text) end                              -- (a press in the tablet: said at its foot, not in the chat as well)
     if DEFAULT_CHAT_FRAME then
         DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. text)
     else
@@ -217,7 +218,8 @@ local DB = NS.DB
 -- menu and the options window. One implementation, three doors, and none of them can drift.
 NS.DO = {}
 
-function NS.DO.options()
+function NS.DO.options(old)
+    if not old and NS.TB and NS.TB.Door() ~= nil then return end                -- (the tablet: one window for everything, 29 Dec 2026)
     if NS.CFG and NS.CFG.Toggle then NS.CFG.Toggle() end
 end
 
@@ -225,6 +227,7 @@ function NS.DO.mouse()
     if NS.FM and NS.FM.CliqueOn and NS.FM.CliqueOn() then
         Print("Clique is handling clicks on the cells, so these binds are off - /bish clique to take them back")
     end
+    if NS.TB and NS.TB.Door("clicks") ~= nil then return end
     if NS.FM and NS.FM.Toggle then NS.FM.Toggle() end
 end
 
@@ -2001,6 +2004,8 @@ function NS.DO.trinkets(word)
         Print("trinkets: %s", TR.why or "-")
         return did
     end
+    local done = NS.TB and NS.TB.Door("trinkets")
+    if done ~= nil then return done end
     if NS.CU and NS.CU.Open then return NS.CU.Open("trinkets") end
     return nil
 end
@@ -2436,6 +2441,8 @@ SlashCmdList.BISHEALING = function(input)
     local msg = tostring(input or ""):lower():match("^%s*(.-)%s*$")
     if msg == "" or msg == "config" or msg == "options" or msg == "settings" then
         NS.DO.options()
+    elseif msg == "oldwindow" then
+        NS.DO.options(true)
     elseif msg == "show" then
         NS.DO.show(true)
     elseif msg == "hide" then

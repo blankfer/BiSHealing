@@ -121,6 +121,8 @@ Studio.lua
 First.lua
 # one window for everything in Healing: your frames, your clicks, every switch (28 Dec)
 Tablet.lua
+# its other pages: cues, debuffs, your own buffs, trinkets and the rest of the options (29 Dec)
+Pages.lua
 # last before the UI-only files: BiSHealingAPI, for other addons (playbook 5a)
 API.lua
 

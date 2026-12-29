@@ -7396,10 +7396,10 @@ do
         NS.DO.options = function() opened = opened + 1 end
         NS.DO.mouse = function() binds = binds + 1 end
         click(b, "LeftButton")
-        ok(binds == 1 and opened == 0, "left click: the mouse binds window", binds)
+        ok(binds == 0 and opened == 1, "left click: the one window (29 Dec: one for everything)", opened)
         click(b, "RightButton")
         NS.DO.options, NS.DO.mouse = realOptions, realMouse
-        ok(opened == 1 and binds == 1, "right click (no BiS> page on this client): the options window", opened)
+        ok(opened == 2 and binds == 0, "right click: the same window", opened)
         local lines = {}
         local keepTT = _G.GameTooltip
         _G.GameTooltip = { SetOwner = function() end, Show = function() end,
@@ -7407,7 +7407,7 @@ do
         b:GetScript("OnEnter")(b)
         _G.GameTooltip = keepTT
         local tip = table.concat(lines, "|")
-        ok(tip:find("left%-click  mouse binds") and tip:find("right%-click  options"), "the tooltip says which is which", tip)
+        ok(tip:find("left%-click  everything, in one window") and tip:find("right%-click  options"), "the tooltip says which is which", tip)
         ok(not (b.menuFrame and b.menuFrame:IsShown()), "and no menu opens instead")
         -- OUR click replaces the shared one, so it must ask for the shared unbury itself (Arn,
         -- 14 Oct: "bis healing stay dark after click" - EllesmereUI's backing over the icon)
@@ -11572,7 +11572,9 @@ do
         click(b, "RightButton")
         ok(not win:IsShown() and #opened == n0, "right-click again: it closes")
         click(b, "LeftButton")
-        ok(binds == 1 and not win:IsShown() and #opened == n0, "left-click: the mouse binds")
+        ok(binds == 0 and win:IsShown() and #opened == n0, "left-click: the same window")
+        click(b, "LeftButton")
+        ok(not win:IsShown(), "and again: it closes")
         NS.DO.mouse = realMouse
     end
 
@@ -25923,7 +25925,7 @@ end)()
 
     -- every switch stands on one page, once
     local seen, twice, lost = {}, 0, {}
-    for _, page in ipairs({ "deck", "bars", "cues" }) do
+    for _, page in ipairs({ "deck", "bars", "cues", "debuffs", "buffs", "trinkets", "more" }) do
         for _, l in ipairs(TB.Lines(page)) do
             if l.kind == "switch" then if seen[l.key] then twice = twice + 1 end seen[l.key] = true end
         end
@@ -25946,7 +25948,7 @@ end)()
     STATE.inCombat = false
     RD.SetSw("edges", was)
     local sort = RD.DeckSort()
-    TB.Act(TB.Lines("deck")[2])
+    for _, l in ipairs(TB.Lines("deck")) do if l.key == "sort" then TB.Act(l) end end
     ok(RD.DeckSort() ~= sort, "the order goes on to the next")
     RD.SetDeckSort(sort)
     -- the wheel stops at both ends
@@ -25957,6 +25959,190 @@ end)()
     ok(list.at == math.max(0, #list.lines - list.n), "no further down than the last line", list.at, #list.lines)
     ok(list.rows[math.min(list.n, #list.lines)]:IsShown(), "the last line stands there")
 
+    -- ONE WINDOW (29 Dec 2026, Arn: "Let's just have it through the same thing"): what the older windows held stands on the tablet, once
+    do
+        local CU, RI, TR, SA = NS.CU, NS.RI, NS.TR, NS.SA
+        local function line(page, key) for _, l in ipairs(TB.Lines(page)) do if l.key == key or l.name == key then return l end end end
+        -- every row of the options window
+        local where, gone, two = {}, {}, {}
+        for _, page in ipairs({ "deck", "bars", "cues", "debuffs", "buffs", "trinkets", "more" }) do
+            for _, l in ipairs(TB.Lines(page)) do if l.key then if where[l.key] then two[#two + 1] = l.key end where[l.key] = page end end
+        end
+        ok(#two == 0, "no line stands twice", table.concat(two, " "))
+        for _, sec in ipairs(NS.CFG.Tables()) do
+            for _, o in ipairs(sec.options) do
+                if o.kind ~= "cells" and not where["opt:" .. o.key] and not TB.ELSEWHERE[o.key] then gone[#gone + 1] = o.key end
+            end
+        end
+        for _, e in ipairs(NS.CFG.Entries()) do
+            for _, o in ipairs(e.options or {}) do if not where["opt:" .. o.key] and not TB.ELSEWHERE[o.key] then gone[#gone + 1] = o.key end end
+            if e.switch and e.key ~= "reminders" and not where["sec:" .. e.key] then gone[#gone + 1] = e.key end
+        end
+        ok(#gone == 0, "no row of the options window is lost", table.concat(gone, " "))
+        local pages = {}
+        for _, p in ipairs(TB.PAGES) do pages[p.key] = true end
+        for k, page in pairs(TB.ELSEWHERE) do ok(page == "this window" or pages[page], "another page has it: " .. k) end
+        ok(where.look == "deck" and where.buffwatch == "buffs" and where.buffsound == "buffs", "and it really does", where.look, where.buffwatch)
+        for _, k in ipairs(CU.Shown()) do ok(where["cue:" .. k] == (CU.BY[k].cat == "DEBUFFS" and "debuffs" or "cues"), "every cue on its page: " .. k, where["cue:" .. k]) end
+        -- a row of it: a switch, a choice, a number
+        local kDim, kPets = d.dim, d.pets
+        d.dim = 0.30
+        TB.Show("more")
+        ok(TB.Act(line("more", "opt:dim"), 4) and math.abs(d.dim - 0.35) < 0.001, "+ goes one step up", d.dim)
+        ok(TB.Act(line("more", "opt:dim"), 3) and math.abs(d.dim - 0.30) < 0.001, "- one down", d.dim)
+        local kChat, wrote = _G.DEFAULT_CHAT_FRAME, 0
+        _G.DEFAULT_CHAT_FRAME = { AddMessage = function() wrote = wrote + 1 end }
+        TB.Act(line("more", "opt:dim"), 4) TB.Act(line("more", "opt:dim"), 3)
+        ok(wrote == 0 and TB.f.note:GetText():find("30%%") and not TB.f.note:GetText():find("|c"), "what it did stands at the foot, not in the chat", wrote, TB.f.note:GetText())
+        ok(not pcall(TB.Act, { kind = "choice", act = function() error("x") end }) and NS.hush == nil, "an error there does not mute the chat")
+        _G.DEFAULT_CHAT_FRAME = kChat
+        ok(TB.Act(line("more", "opt:dim")) == false and math.abs(d.dim - 0.30) < 0.001, "a press beside them: nothing")
+        for _ = 1, 30 do TB.Act(line("more", "opt:dim"), 3) end
+        ok(d.dim >= 0.199, "never under its floor", d.dim)
+        d.dim = kDim
+        local kSize = d.tankSize
+        d.tankSize = 60
+        for _ = 1, 4 do TB.Act(line("more", "opt:tanksize"), 3) end
+        ok(d.tankSize == 50, "a row without a floor of its own stops at the least", d.tankSize)
+        d.tankSize = kSize
+        for k in pairs(TB.ELSEWHERE) do ok(line("more", "opt:" .. k) == nil, "not here as well: " .. k) end
+        local pets, said = line("more", "opt:pets"), nil
+        said = pets.says TB.Act(pets)
+        ok(line("more", "opt:pets").says ~= said, "a choice goes on to the next", said)
+        for _ = 1, 2 do TB.Act(line("more", "opt:pets")) end
+        ok(line("more", "opt:pets").says == said, "and round again")
+        d.pets = kPets
+
+        -- a cue: the name opens it, the knob turns it
+        TB.Show("cues")
+        local key = CU.TabShown("cues")[1]
+        local kCues = d.radar.cues
+        d.radar.cues = nil
+        local n = #TB.Lines("cues")
+        TB.Act(line("cues", "cue:" .. key))
+        ok(TB.cue == key and #TB.Lines("cues") == n + 5 and not CU.On(key), "a press on its name opens it, and does not turn it on", #TB.Lines("cues") - n)
+        TB.Flip(line("cues", "cue:" .. key))
+        ok(CU.On(key) and TB.cue == key, "the knob turns it on")
+        TB.Act(line("cues", "How it looks"))
+        ok(#TB.Lines("cues") == n + 5 + #CU.LOOKS, "its looks stand under it")
+        TB.Act(line("cues", "Payoff word"))
+        ok(CU.Look(key) == "word" and line("cues", "Payoff word").on and TB.CueShow() == CU.Word(key), "a look picked, and the pretend people wear it", TB.CueShow())
+        TB.Act(line("cues", "Spell icon"))
+        ok(TB.CueShow() == "face", "a picture instead of the word", TB.CueShow())
+        local kPlay, played = CU.Play, nil
+        CU.Play = function(id) played = id return true end
+        TB.Act(line("cues", "Sound"))
+        ok(line("cues", "Payoff word") == nil, "one of them open at a time")
+        TB.Act(line("cues", "Thunder"))
+        ok(CU.Sound(key) == "kit:3090" and played == "kit:3090", "a sound is heard when it is picked", played)
+        CU.Play = kPlay
+        TB.Act(line("cues", "As it was on the first day"))
+        ok(CU.Sound(key) == CU.BY[key].sound and CU.On(key), "back to the first day, still on")
+        local second = CU.TabShown("cues")[2]
+        ok(line("cues", "cue:" .. key).up == nil, "the first one goes no further up")
+        line("cues", "cue:" .. second).up()
+        ok(CU.TabShown("cues")[1] == second, "Up: one place")
+        STATE.inCombat = true
+        ok(TB.Flip(line("cues", "cue:" .. key)) == false and CU.On(key), "not in a fight")
+        STATE.inCombat = false
+        TB.Show("debuffs")
+        ok(TB.cue == nil and TB.CueShow() == "" and not TB.f.party.cue.face.sq:IsShown(), "another page: the pretend people take it off", tostring(TB.CueShow()))
+        d.radar.cues = kCues
+
+        -- trinkets: both slots, on the list or not, the order
+        local kO, kN, kW, kC, kT = TR.Owned, TR.Name, TR.Worn, TR.Changed, d.trinketPrio
+        local kL, kS, kM, lists = TR.List, TR.SetIn, TR.Move, { [13] = { 7, 8 }, [14] = {} }
+        TR.Owned, TR.Name, TR.Worn = function() return { 7, 8, 9 } end, function(id) return "T" .. id end, function(s) return s == 13 and 8 or nil end
+        TR.List = function(s) return lists[s] end
+        local did
+        TR.SetIn, TR.Move = function(s, id, on) did = s .. ":" .. id .. ":" .. tostring(on) end, function(s, id, by) did = s .. ":" .. id .. ":" .. by end
+        TB.Show("trinkets")
+        ok(#TB.Lines("trinkets") == 8, "two slots, three trinkets each", #TB.Lines("trinkets"))
+        local l = line("trinkets", "tr:13:8")
+        ok(l.name == "2. T8" and l.says == "on you" and TB.IsOn(l) and l.up, "its place, and that you wear it", l.name)
+        l.up() ok(did == "13:8:-1", "Up", did)
+        TB.Act(line("trinkets", "tr:14:9")) ok(did == "14:9:true", "a press puts it on that slot's list", did)
+        ok(TB.f.note:GetText():find("Out of a fight"), "the foot says how it works", TB.f.note:GetText())
+        TR.Owned, lists[13] = function() return {} end, {}
+        ok(line("trinkets", "You carry no trinket.").kind == "note", "none: it says so")
+        TR.Owned, TR.Name, TR.Worn, TR.List, TR.SetIn, TR.Move = kO, kN, kW, kL, kS, kM
+
+        -- your own buffs: the list only while they roll in; a full list says why not
+        local kR = RD.Sw("rollin")
+        TB.Show("buffs")
+        RD.SetSw("rollin", false)
+        ok(line("buffs", "Show me") == nil, "off: no list")
+        RD.SetSw("rollin", true)
+        ok(line("buffs", "Show me") and line("buffs", "opt:look"), "on: the list, and how they roll in")
+        local kRows, kPick = RI.Rows, RI.Pick
+        RI.Rows = function() return { { e = { key = "x", word = "Buff X" } } } end
+        RI.Pick = function() return nil, "4 is the most: take one out first" end
+        TB.Flip(line("buffs", "roll:x"))
+        ok(TB.f.note:GetText() == "4 is the most: take one out first.", "why not, at the foot", TB.f.note:GetText())
+        RI.Rows, RI.Pick = kRows, kPick
+        local kOpt = RI.Get("look")
+        TB.Act(line("buffs", "opt:look"))
+        ok(RI.Get("look") ~= kOpt, "how it looks: the next one")
+        RI.Set("look", kOpt)
+        RD.SetSw("rollin", kR)
+        -- the sound picker goes with the page
+        local hid = 0
+        local kP = SA.pick
+        SA.pick = { Hide = function() hid = hid + 1 end }
+        TB.Show("deck") ok(hid == 1, "the sound picker goes with its page", hid)
+        TB.Close() ok(hid == 2, "and with the window", hid)
+        SA.pick = kP
+
+        -- the deck: how much is on it, back to the start asks first
+        TB.Show("deck")
+        local kSw, kReset, resets = d.radar.sw, RD.SwReset, 0
+        RD.SwReset = function() resets = resets + 1 end
+        TB.Act(line("deck", "reset"))
+        ok(resets == 0 and line("deck", "Yes, put it back"), "Reset asks first")
+        TB.Act(line("deck", "Yes, put it back"))
+        ok(resets == 1 and line("deck", "Yes, put it back") == nil, "and then does it", resets)
+        RD.SwReset = kReset
+        TB.Act(line("deck", "preset"))
+        TB.Act(line("deck", "Everything"))
+        ok(RD.SwPresetNow() == "full" and line("deck", "preset").says == "Everything", "how much is on it", tostring(RD.SwPresetNow()))
+        d.radar.sw = kSw
+        local w0 = RD.DeckWidth()
+        RD.SetDeckWidth(300) TB.Act(line("deck", "width"), 4)
+        ok(RD.DeckWidth() == 310, "wider", RD.DeckWidth())
+        RD.SetDeckWidth(w0)
+        d.look = "classic"
+        ok(#TB.Lines("deck") == 3 and line("deck", "look").says == "Classic", "classic: only the way back to the deck", #TB.Lines("deck"))
+        d.look = "radar"
+
+        -- EVERY DOOR LEADS HERE, none to an older window
+        TB.Close()
+        local kCU, kFM, kCFG, old = CU.Open, FM.Toggle, NS.CFG.Toggle, 0
+        CU.Open, FM.Toggle, NS.CFG.Toggle = function() old = old + 1 end, function() old = old + 1 end, function() old = old + 1 end
+        for _, x in ipairs({ { "the button on the deck", RD.ToggleSwitches }, { "the options word and the minimap", NS.DO.options }, { "the binds", NS.DO.mouse, "clicks" },
+            { "trinkets", NS.DO.trinkets, "trinkets" }, { "the cues word", function() CU.Slash("") end, "cues" }, { "the buffs word", function() NS.DO.rollin("") end, "buffs" } }) do
+            TB.Close() TB.page = "bars"
+            x[2]()
+            ok(TB.f:IsShown() and TB.page == (x[3] or "bars") and old == 0, x[1] .. ": the one window", TB.page, old)
+            x[2]()
+            ok(not TB.f:IsShown() and old == 0, x[1] .. " again: it closes")
+        end
+        TB.Show("deck") NS.DO.mouse()
+        ok(TB.f:IsShown() and TB.page == "clicks", "open on another page: it turns to that one")
+        TB.Close()
+        STATE.inCombat = true
+        RD.ToggleSwitches()
+        ok(not TB.f:IsShown() and old == 0, "in a fight: nothing opens, the old ones neither", old)
+        STATE.inCombat = false
+        SlashCmdList.BISHEALING("oldwindow")
+        ok(old == 1 and not TB.f:IsShown(), "/bish oldwindow: the older one", old)
+        local g = BiSTheme.Glass
+        BiSTheme.Glass = nil
+        RD.ToggleSwitches() NS.DO.mouse() NS.DO.options()
+        ok(old == 4, "without the family's kit the older windows open", old)
+        BiSTheme.Glass = g
+        CU.Open, FM.Toggle, NS.CFG.Toggle = kCU, kFM, kCFG
+        TB.Show("frames")
+    end
     -- the probe deck's list opens every page and sets nothing
     do
         local kB, kY = {}, d.radar.yours

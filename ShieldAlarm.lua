@@ -243,6 +243,7 @@ function SA.TogglePick(row)
     local p = row and row:GetParent()
     local f = SA.BuildPick(p, SA.FONT)
     if f:IsShown() then f:Hide() return false end
+    if f:GetParent() ~= p then f:SetParent(p) end                        -- (the tablet's line, or the old panel's)
     f:ClearAllPoints()
     f:SetPoint("TOPLEFT", row, "TOPRIGHT", 4, 0)
     f.say:SetText("")
