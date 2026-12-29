@@ -25029,7 +25029,7 @@ end)()
             StatusBarTimerDirection = { ElapsedTime = 0, RemainingTime = 1 } }, { __index = kEn })
         _G.CreateColor = function(r, g, b, a) return { r = r, g = g, b = b, a = a, GetRGBA = function() return r, g, b, a end } end
         _G.C_CurveUtil = setmetatable({ CreateColorCurve = function() return { at = {}, SetType = function(self, t) self.kind = t end, AddPoint = function(self, x, c) self.at[#self.at + 1] = { x, c } end } end }, { __index = kCC })
-        if TP.b then TP.b.sig = nil end
+        if TP.b then TP.b.sig, TP.b.kept = nil, nil end
         book("Water Shield", "Windfury Weapon", "Riptide", "Chain Heal")
         local b, M = TP.b, RU.sizes
         ok(TP.stands and b:IsShown() and b.spell == "Water Shield", "a shaman's shield stands on top")
