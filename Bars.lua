@@ -832,6 +832,7 @@ function RU.BarsCheck()
     end
     RU.HideOthers(set)
     for _, g in ipairs(set) do for _, it in ipairs(g.items) do RU.Dress(it.b, it.kind, RU.sizes) end end
+    RU.PaintTotems()                                      -- (the dress hides each totem's time: whose stands shows it again)
     if NS.RO then NS.RO.Bars(set) end
     return "same"
 end

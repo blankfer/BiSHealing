@@ -19713,6 +19713,8 @@ do
             RU.PaintTotems()
             ok(a.line:IsShown() and not a.word:IsShown() and a.cd:GetAlpha() == 1, "it stands: its time, not its name")
             ok(not b.line:IsShown() and b.word:IsShown() and b.cd:GetAlpha() == 0 and b.word.__text:find("^Mana") and not b.word.__text:find("Totem"), "it does not: its name", b.word.__text)
+            ok(RU.BarsCheck() == "same" and a.line:IsShown() and a.cd:GetAlpha() == 1 and not a.word:IsShown() and b.cd:GetAlpha() == 0,
+               "the bags change while it stands (a trade, a drink): its time stays (28 Dec, a raid: bars without a time)", tostring(a.cd:GetAlpha()))
             _G.GetTotemInfo = function() return secret() end
             RD.slotUp = { [4] = false, [3] = true }
             RU.PaintTotems()
