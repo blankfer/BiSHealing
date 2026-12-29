@@ -191,7 +191,7 @@ function RO.Tell(sp, l, by, t)
     local px, size = math.max(1, math.floor(M.foot / 8)), RU.FaceSize(M)
     local top, foot = c.row and c.row[2] or c.life - M.foot, c.row and c.row[4] or c.life
     local said = tostring(math.abs(by))
-    local w = 3 + 5 * px + 3 + math.ceil(#said * size * 0.56) + 3
+    local w = math.max(3 + 5 * px + 3 + math.ceil(#said * size * 0.56) + 3, RU.PctEnds(M))      -- (all of the mana's % is under it)
     RU.Put(h, M, c.l, top, math.min(c.r, c.l + w), foot)
     h:SetFrameLevel(l.level + RO.LEVEL + 1)
     h.card:SetSize(w * M.u, (foot - top) * M.u)

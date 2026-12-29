@@ -107,6 +107,10 @@
 --          and health, shown, never saved - the studio is a level 1 character alone) and answers the frame to crop
 --          to, or nil and why ("in a fight"); Clear() puts everything back. Or nil, "not ready".
 --
+--   BiSHealingAPI.StudioShots("probe")  (since version 7, 28 Dec 2026)
+--       -> what lights and what rolls, for the probe deck: { id, title, wait, Stage, Clear, Say } - Say() answers what
+--          the stage found, one or two lines. Never pictures for the gallery.
+--
 -- EVENTS (since version 1). Each callback is pcalled: a listener's error stays its own.
 --   "BiSHealing_BindsChanged"  fn(event) - the player changed a bind (dropped, cleared, stepped a
 --                              rank). Ask Binds() for the new ones.
@@ -116,7 +120,7 @@
 local _, NS = ...
 NS = NS or {}
 
-local API = { major = 1, version = 6 }
+local API = { major = 1, version = 7 }
 BiSHealingAPI = API
 
 local EVENTS = { BiSHealing_BindsChanged = true, BiSHealing_TankChanged = true, BiSHealing_Shown = true }
@@ -310,10 +314,11 @@ function API.SaysLossOfControl()
 end
 
 --- (v6) BiS Studio's shot list: a copy each time (the words and the files; Stage / Clear are the addon's own).
-function API.StudioShots()
+function API.StudioShots(kind)
     local d, why = ready()
     if not d then return nil, why end
     if not (NS.Studio and NS.Studio.Shots) then return nil, "not ready" end
+    if kind == "probe" then return NS.Studio.Probes() end
     return NS.Studio.Shots()
 end
 

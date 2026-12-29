@@ -347,6 +347,10 @@ local function lit(cures, kick, n)
         end
     end
 end
+-- the probe deck's scenes (Studio.lua ST.PROBES), as the game is asked for them
+for _, z in ipairs(NSX.Studio.PROBES) do
+    SC[#SC + 1] = { "p-" .. z.id, function() shaman() NSX.FG.anchor = NSX.FG.anchor or CreateFrame("Frame") print(z.Stage()) NSX.RO.Tick(z.id:find("^roll") and 0 or 1) if z.id:find("^roll") then NSX.RO.Tick(z.id == "roll-half" and 1.5 or 0.4) end end, 2 }
+end
 SC[#SC + 1] = { "lithalf", function() lit({ "Cleanse" }) end, 3 }
 SC[#SC + 1] = { "littwo", function() lit({ "Cure Poison", "Cure Disease" }) end, 3 }
 SC[#SC + 1] = { "litkick", function() lit({}) end, 3 }

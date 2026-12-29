@@ -25481,6 +25481,49 @@ end)()
         _G.UnitGUID, _G.C_StringUtil, _G.Enum, _G.C_CurveUtil, _G.CreateColor, _G.UnitExists = kGuid, kSU, kEn, kCC, kNew, kExists
         RD.rips = {}
     end
+    do      -- THE PROBE DECK'S SCENES: what lights and what rolls, on the pretend group, everything back after each
+        local ST, RO, FG2 = NS.Studio, NS.RO, NS.FG
+        local kAnchor = FG2.anchor
+        FG2.anchor = kAnchor or CreateFrame("Frame")               -- (this section alone never built the cells)
+        local list = _G.BiSHealingAPI.StudioShots("probe")
+        ok(type(list) == "table" and #list == 7 and #_G.BiSHealingAPI.StudioShots() == #ST.SHOTS, "seven scenes for the probe, none of them in the gallery's list")
+        local real = { FG2.KickSpell, NS.FA.Cures, RO.Draw, RO.SECS, RO.SAY, RD.Roster, RD.Sw, RD.Look }
+        local want = { ["lit-kick"] = { 0, true }, ["lit-cure"] = { 1, false }, ["lit-half"] = { 1, true }, ["lit-two"] = { 1, true }, ["lit-raid"] = { 1, true } }
+        for _, z in ipairs(list) do
+            local okS, f, why = pcall(z.Stage)
+            ok(okS and f and f:IsShown(), "stands: " .. z.id, tostring(f) .. " " .. tostring(why))
+            local said, more = z.Say()
+            local w = want[z.id]
+            if w then
+                local cures, kicks = (said or ""):match("^(%d+) cure lights, (%d+) interrupts lit$")
+                ok(cures and (tonumber(cures) > 0) == (w[1] > 0) and (tonumber(kicks) > 0) == w[2], z.id .. ": lights what it says", said)
+                for _, sp in ipairs(RD.spokes) do
+                    if sp.ru and sp.heal:IsShown() and not sp.pair and #sp.cures > 0 and sp.cures[1].placed and z.id == "lit-half" then
+                        ok(sp.rowCut and sp.cures[1].want.w < sp.ru.r - sp.ru.l, "half of the row each") break
+                    end
+                end
+            else
+                local a, b, n = (said or ""):match("^boxes rolling (%d+), after a second layout (%d+), numbers (%d+)$")
+                a, b, n = tonumber(a), tonumber(b), tonumber(n)
+                ok(a and a > 3 and b == a and n and n >= a, z.id .. ": rolls, and goes on through the second layout", said)
+                RO.Tick(0.1)
+                for i = 1, RO.nc do
+                    if RO.chips[i].__w and RO.chips[i].__w < NS.RU.PctEnds(NS.RU.sizes) * NS.RU.sizes.u - 0.01 then ok(false, "the number leaves a crumb of the mana's %", RO.chips[i].__w) break end
+                end
+                ok(tonumber((select(2, z.Say()) or ""):match("(%d+)$")) > 0, z.id .. ": the drawing is counted", more)
+            end
+            z.Clear()
+            local now3 = { FG2.KickSpell, NS.FA.Cures, RO.Draw, RO.SECS, RO.SAY, RD.Roster, RD.Sw, RD.Look }
+            local back = true
+            for i = 1, 8 do if now3[i] ~= real[i] then back = i end end
+            ok(back == true and ST.by == nil and RO.n == 0 and RO.nc == 0, z.id .. ": all of it back", back)
+            for _, fr in ipairs(ST.likes or {}) do if fr:IsShown() then ok(false, z.id .. ": a pretend light left on") break end end
+        end
+        STATE.inCombat = true
+        for _, z in ipairs(list) do ok(z.Stage() == nil, "in a fight: refused, " .. z.id) z.Clear() end
+        STATE.inCombat = false
+        FG2.anchor = kAnchor
+    end
     do      -- a name the game hides, hides its place as well (28 Dec, a raid: SetPoint's Usage error, six times)
         local t = CreateFrame("Frame")
         t.text = t:CreateFontString()

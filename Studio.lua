@@ -892,6 +892,8 @@ function ST.Clear()
     -- when the deck is laid out again below
     ST.kicking = nil
     ST.UnlightKicks()
+    for _, fr in ipairs(ST.likes or {}) do fr:Hide() end
+    ST.said, ST.more = nil, nil
     ST.UnShaman()                                  -- the shaman's countdowns cleared, the Calls and the trinkets put away
     if ST.bolt and RD and RD.bounceFx then
         RD.bounceFx:SetScript("OnUpdate", nil)
@@ -1081,6 +1083,97 @@ function ST.Shots()
         for i, f in ipairs(s.files) do files[i] = f end
         out[#out + 1] = { id = s.id, title = s.title, caption = s.caption, files = files, wait = s.wait,
                           Stage = s.Stage, Clear = ST.Clear }
+    end
+    return out
+end
+
+
+-- ------------------------------------------------------------------ for the probe deck: what lights and what rolls
+--[[ THE PROBES (28 Dec 2026; Arn: "do the probe for stuff like this i dont want to turn on every setting by hand"). Never in the
+  gallery's list: BiSHealingAPI.StudioShots("probe"). The real layout, the real pieces, the real roll, over the pretend group; only
+  the cure's light is ours (the game shows the real one, and only on a real debuff). Each says in Say() what it found. ]]
+ST.TESTCURES = { none = {}, one = { { name = "Cleanse", types = { Magic = true } } },
+                 two = { { name = "Cure Poison", types = { Poison = true } }, { name = "Cure Disease", types = { Disease = true } } } }
+
+--- Interrupt (`kick`) and cures (`cures` = a key of ST.TESTCURES) lit on a pretend group.
+function ST.Lit(kind, cures, kick)
+    if fight() then return nil, "in a fight" end
+    ST.PretendKicks()
+    if not kick then
+        swap(NS.FG, "KickSpell", function() return nil end)
+        swap(NS.FG, "KickCast", function() return nil end)
+    end
+    local list = ST.TESTCURES[cures]
+    swap(NS.FA, "Cures", function() return list end)
+    local f, why = ST.Deck(kind, { kicks = true, cures = true, cast = true, resbar = true })
+    if not f then return nil, why end
+    ST.LightKicks()
+    ST.likes = ST.likes or {}
+    local n = 0
+    for i, sp in ipairs(NS.RD.spokes) do
+        for m, q in ipairs(sp.ru and sp.heal:IsShown() and sp.cures or {}) do
+            if q.placed and q.want and (i + m) % 3 ~= 0 then
+                n = n + 1
+                local fr = ST.likes[n] or CreateFrame("Frame", nil, NS.RD.conLayer)
+                ST.likes[n] = fr
+                fr:EnableMouse(false)
+                fr:SetFrameLevel(sp.heal:GetFrameLevel() + NS.RD.ROW_UP + 3)
+                NS.RU.CureLike(fr, q)
+                fr:Show()
+            end
+        end
+    end
+    ST.said = { ("%d cure lights, %d interrupts lit"):format(n, ST.CountLit()) }
+    return f
+end
+function ST.CountLit()
+    local n = 0
+    for _ in pairs(ST.litKicks or {}) do n = n + 1 end
+    return n
+end
+
+--- The raid in a new order, laid out twice in a row as after a fight. `slow` = seconds a roll takes (nil = as it is).
+function ST.Rolled(slow)
+    local RO, RD = NS.RO, NS.RD
+    local f, why = ST.Deck("raid", { roll = true })
+    if not f then return nil, why end
+    if slow then swap(RO, "SECS", slow) end
+    swap(RO, "SAY", 30)
+    local real, seen = realOf(RO, "Draw"), 0
+    swap(RO, "Draw", function(...) if RO.n > 0 then seen = seen + 1 end return real(...) end)
+    local at = {}                                                  -- (who is hurt least comes forward three places)
+    for _, i in ipairs(RD.conOrder or {}) do
+        local u = RD.spokes[i] and RD.spokes[i].unit
+        local p = u and ST.by[u]
+        if p and p.role ~= "tank" and not p.foe then at[#at + 1] = u end
+    end
+    for k = 1, #at - 3, 4 do
+        local by, a, b, c, e = ST.by, at[k], at[k + 1], at[k + 2], at[k + 3]
+        by[a], by[b], by[c], by[e] = by[e], by[a], by[b], by[c]
+    end
+    RD.Arm()
+    local first = RO.n
+    RD.Arm()
+    ST.said = { ("boxes rolling %d, after a second layout %d, numbers %d"):format(first, RO.n, RO.nc) }
+    ST.more = function() return "times drawn while rolling: " .. seen end
+    return f
+end
+
+ST.PROBES = {
+    { id = "lit-kick", title = "Interrupt alone: the whole bar", Stage = function() return ST.Lit("party", "none", true) end },
+    { id = "lit-cure", title = "One cure alone: the whole bar", Stage = function() return ST.Lit("party", "one", false) end },
+    { id = "lit-half", title = "Interrupt and one cure: half and half", Stage = function() return ST.Lit("party", "one", true) end },
+    { id = "lit-two", title = "Interrupt and two cures", Stage = function() return ST.Lit("party", "two", true) end },
+    { id = "lit-raid", title = "The same on a raid's narrow boxes", Stage = function() return ST.Lit("raid", "two", true) end },
+    { id = "roll-half", title = "A new order, halfway through the roll", wait = 1.5, Stage = function() return ST.Rolled(8) end },
+    { id = "roll-said", title = "A new order, the numbers after it", wait = 1.5, Stage = function() return ST.Rolled() end },
+}
+--- The probe deck's list: like ST.Shots, with Say() = the lines to note down.
+function ST.Probes()
+    local out = {}
+    for _, s in ipairs(ST.PROBES) do
+        out[#out + 1] = { id = s.id, title = s.title, wait = s.wait or 1, Stage = s.Stage, Clear = ST.Clear,
+                          Say = function() return ST.said and ST.said[1], ST.more and ST.more() end }
     end
     return out
 end

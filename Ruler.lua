@@ -289,7 +289,7 @@ function RU.Row(sp, M, c, kick, lvl)
     if sp.foot then
         sp.foot.pct:ClearAllPoints()
         sp.foot.pct:SetPoint("LEFT", sp.foot, "LEFT", 5 * M.u, 0)
-        local ends = L + 5 + math.ceil(M.name * 1.9)                      -- (how far "100%" reaches)
+        local ends = L + RU.PctEnds(M)
         sp.foot.crowd = cut > L and cut < ends or nil
     end
     if cut > L and cut < R then sp.rowCut = (cut - L) * M.u end           -- (the signs end there: Signs.lua)
@@ -451,6 +451,8 @@ function RU.CureMark(sp, n, q)
     q.container:SetPoint("CENTER", q.box, "CENTER", want.off, 0)
     return true
 end
+--- How far "100%" reaches from the row's left end, in screen pixels.
+function RU.PctEnds(M) return 5 + math.ceil(M.name * 1.9) end
 --- A pretend one on a frame of ours (the setup, the signs' samples): where and how the real one stands.
 function RU.CureLike(fr, q)
     local want, first = q.want, nil
