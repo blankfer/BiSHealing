@@ -59,7 +59,7 @@ end
 
 -- how much is on it ------------------------------------------------
 --- What "Simple" turns off besides the preset: what the presets leave alone, seen on the boxes or under them (First.lua's own list, and the newer ones).
-TB.SEEN = { "resbar", "shield", "timeline", "hotrow", "dotrow", "toprow", "eats", "handout", "shieldalarm", "rollin" }
+TB.SEEN = { "resbar", "shield", "timeline", "hotrow", "dotrow", "toprow", "eats", "handout", "shieldalarm", "rollin", "foerow", "foetop", "foejump" }
 --- "classic", "bare", "lean", "full", or nil = a mix of yours.
 function TB.HowMuch()
     if not RD.Picked() then return "classic" end
@@ -172,6 +172,10 @@ put{ keys = { "tanktgt" }, sub = true, name = "The tank's target instead", tip =
 put{ keys = { "pets" }, name = "Pets", tip = "A small box with a paw.", also = "hunter warlock" }
 
 at("layout", "Battlegrounds")
+put{ keys = { "foerow" }, name = "Who each of us is on", tip = "The enemy a teammate has targeted, under their health.", also = "their target enemy pvp row mana assist focus" }
+put{ keys = { "foetop" }, name = "Who most of us are on", tip = "One line over the boxes, in gold, with how many.", also = "focus target enemy pvp kill assist count" }
+put{ keys = { "foejump" }, name = "Enemies on a friend", tip = "A red number from two enemies on. It counts the enemy name plates you see.", also = "pvp red number jumped attacked nameplates danger" }
+put{ keys = { "foeall" }, sub = true, name = "In dungeons and raids too", tip = "These three, not only in battlegrounds.", also = "pve everywhere" }
 put{ keys = { "pvpmvp" }, name = "Our best players in gold", tip = "Our side's best healer and best killer. BiS>OS reads the scoreboard.", also = "mvp pvp healer killer" }
 
 at("controls", "Mouse")

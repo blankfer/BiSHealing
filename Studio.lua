@@ -1132,6 +1132,37 @@ function ST.Lit(kind, cures, kick)
     ST.more = ST.StripSays
     return f
 end
+--- A battleground (Whom.lua): made-up enemies, who is on whom, two of ours with enemies on them.
+ST.FOES = { { "Vexmar", "PRIEST", 46 }, { "Skarn", "WARRIOR", 81 }, { "Dolgrin", "ROGUE", 70 }, { "Ulthas", "MAGE", 88 }, { "Brakka", "HUNTER", 59 } }
+function ST.Whom(kind, spread)
+    local WH = NS.WH
+    if fight() then return nil, "in a fight" end
+    local on, foeOf = { 1, 1, 3, 1, 2, 1, 3, 1, 4, 1, 2, 1, 5, 3, 1, 4, 0, 2, 1, 3 }, {}
+    for i, k in ipairs(spread and { 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 0, 1, 2 } or on) do foeOf[i] = k end
+    local function of(tok)
+        for i, u in ipairs(ST.units or {}) do if kickTok(u) == tok then return foeOf[(i - 1) % #foeOf + 1] end end
+        return 0
+    end
+    swap(WH, "Here", function() return true end)
+    swap(WH, "Foe", function(tok) local k = of(tok) if k == 0 then return false end return true, "foe" .. k end)
+    swap(WH, "Name", function(tok) local f = ST.FOES[of(tok)] if f then return f[1], f[2] end end)
+    swap(WH, "Fill", function(bar, tok) local f = ST.FOES[of(tok)] bar:SetMinMaxValues(0, 100) bar:SetValue(f and f[3] or 0) end)
+    swap(WH, "Id", function(unit) return unit end)
+    swap(WH, "Dead", function(unit) local p = ST.by and ST.by[unit] return p ~= nil and p.status == "DEAD" end)
+    swap(WH, "Hits", function() local u = ST.units or {} return { [u[3] or 0] = 3, [u[4] or 0] = 2 } end)
+    local f, why = ST.Deck(kind, { resbar = true, foerow = true, foetop = true, foejump = true, foeall = false })
+    if not f then return nil, why end
+    swap(WH, "on", true)
+    WH.Look()
+    local rows, gold, red = 0, 0, 0
+    for _, sp in ipairs(NS.RD.spokes or {}) do
+        if sp.foeBar and sp.foeBar:IsShown() then rows = rows + 1 if sp.foeBar.gold then gold = gold + 1 end end
+        if sp.jumpTag and sp.jumpTag:IsShown() then red = red + 1 end
+    end
+    ST.said = { ("%d enemies in the rows, %d in gold, %d red numbers, the line says %s"):format(rows, gold, red, tostring(WH.count)) }
+    return f
+end
+
 --- What the game makes of the first lit cast bar (28 Dec, live: it was nowhere to be seen).
 function ST.StripSays()
     for _, sp in ipairs(NS.RD.spokes or {}) do
@@ -1486,6 +1517,9 @@ ST.PROBES = {
     { id = "lit-half", title = "Interrupt and one cure: half and half", Stage = function() return ST.Lit("party", "one", true) end },
     { id = "lit-two", title = "Interrupt and two cures", Stage = function() return ST.Lit("party", "two", true) end },
     { id = "lit-raid", title = "The same on a raid's narrow boxes", Stage = function() return ST.Lit("raid", "two", true) end },
+    { id = "whom", title = "A battleground: who everybody is on", Stage = function() return ST.Whom("raid") end },
+    { id = "whom-spread", title = "The same, the team spread out", Stage = function() return ST.Whom("raid", true) end },
+    { id = "whom-party", title = "The same with five", Stage = function() return ST.Whom("party") end },
     { id = "roll-half", title = "A new order, halfway through the roll", wait = 1.5, Stage = function() return ST.Rolled(8) end },
     { id = "roll-said", title = "A new order, the numbers after it", wait = 1.5, Stage = function() return ST.Rolled() end },
 }

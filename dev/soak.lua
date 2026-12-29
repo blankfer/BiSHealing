@@ -2,6 +2,7 @@
 -- It looks for two things: an error, and a call the game refuses in a fight (written down even where a pcall swallows it).
 -- From BiSHealing: lua dev/soak.lua <class> <people> <seed> <steps>      (1000 steps = about 15 s; a last line per kind of trouble)
 local CLASS, N, SEED, STEPS = arg[1] or "SHAMAN", tonumber(arg[2] or 20), tonumber(arg[3] or 1), tonumber(arg[4] or 3000)
+local PLACE = arg[5] or (N > 5 and "raid" or "party")      -- "pvp" = a battleground, with everybody's enemies on
 local src = assert(io.open("dev/tests.lua", "rb")):read("*a"):gsub("\r\n", "\n")
 -- what the lockdown refuses is written down even where a pcall swallows it: the game shows it to the player all the same
 src = src:gsub('error%("(ADDON_ACTION_BLOCKED: [^"]*)"', function(w) return 'BLOCKLOG("' .. w .. '") error("' .. w .. '"' end)
@@ -21,7 +22,7 @@ function _G.C_Timer.NewTicker(s, f) local on = true local h = { Cancel = functio
 local sc = assert(io.open("dev/lookscenes.lua", "rb")):read("*a"):gsub("\r\n", "\n")
 local endAt = assert(sc:find("local want = {}", 1, true))
 local body = [==[
-local CLASS, N, SEED, STEPS = %q, %d, %d, %d
+local CLASS, N, SEED, STEPS, PLACE = %q, %d, %d, %d, %q
 math.randomseed(SEED) for _ = 1, 5 do math.random() end
 local R = math.random
 local bad, order = {}, {}
@@ -46,7 +47,7 @@ if CLASS ~= "SHAMAN" and BOOKS then
     for k, v in pairs(BOOKS) do i = i + 1 BOOK[i] = { name = type(v) == "string" and v or type(k) == "string" and k or type(v) == "table" and (v.name or v[1]) or "Attack", rank = "Rank 1" } end
     STATE.learnTotems(CLASS == "SHAMAN")
 end
-STATE.instance = N > 5 and "raid" or "party"
+STATE.instance = %q
 for _, k in ipairs({ "eats", "rollboxes", "rollbars", "hotrow", "dotrow", "rollin", "gtag", "barwords", "tanktgt", "smart" }) do if RD.SwOn or true then pcall(RD.SetSw, k, true) end end
 RD.Active = function() return true end
 AuraContainerSortMethod = { ExpirationOnly = 5 }
@@ -63,6 +64,7 @@ do
 end
 -- every switch the deck has, half of them of one's own choosing (what is off by default was never played, 29 Dec 2026)
 for _, w in ipairs(RD.SW) do if w.key == "rez" or R(2) == 1 then pcall(RD.SetSw, w.key, true) end end
+if PLACE == "pvp" then for _, k in ipairs({ "foerow", "foetop", "foejump" }) do RD.SetSw(k, true) end end
 UnitIsPlayer = UnitIsPlayer or function(u) return type(u) == "string" and not u:find("pet") and not u:find("nameplate") end
 -- enemies: whom your people have targeted, and they cast
 STATE.casting = STATE.casting or {}
@@ -77,6 +79,7 @@ do
     UnitCastingDuration = function(u) return STATE.casting[u] == "cast" and { duration = 3 } or c0 and c0(u) or nil end
     UnitChannelDuration = function(u) return STATE.casting[u] == "channel" and { duration = 3 } or h0 and h0(u) or nil end
 end
+if PLACE == "pvp" then local g0 = UnitGUID UnitGUID = function(u) return g0(ON and ON[u] or u) end end      -- (an enemy's target is one of us)
 NSX.FM.BookChanged()
 local function boot(e, ...) for _, f in ipairs({ unpack(FRAMES) }) do if f.__events and f.__events[e] then trap(e, fire, f, e, ...) end end end
 boot("ADDON_LOADED", "BiSHealing") boot("PLAYER_LOGIN") boot("PLAYER_ENTERING_WORLD", true, false)
@@ -214,6 +217,14 @@ for step = 1, STEPS do
     if R(10) == 1 then HP[u] = R(100) end
     if R(12) == 1 then STATE.units.target = R(4) > 1 or nil STATE.units.targettarget = STATE.units.target and R(3) > 1 or nil all("PLAYER_TARGET_CHANGED") end
     if R(40) == 1 and N > 5 then local v = "raid" .. R(2, N) STATE.units[v] = (not STATE.units[v]) or nil all("GROUP_ROSTER_UPDATE") end
+    if PLACE == "pvp" then                                     -- the enemies turn to somebody else; now and then you leave, and come again
+        for i = 1, 2 do STATE.units["nameplate" .. i], STATE.hostile["nameplate" .. i], STATE.units["nameplate" .. i .. "target"] = true, true, true
+            if R(6) == 1 then ON = ON or {} ON["nameplate" .. i .. "target"] = (N > 5 and "raid" or "party") .. R(2, 3) end end
+        local t = (N > 5 and "raid" or "party") .. R(N) .. "target" STATE.units[t] = R(5) > 1 or nil STATE.hostile[t] = R(4) > 1 or nil
+        if R(80) == 1 then STATE.instance = STATE.instance == nil and "pvp" or nil all("PLAYER_ENTERING_WORLD") end
+        local W = NSX.WH if W.on then WHO = (WHO or 0) + 1 end
+        for _, sp in ipairs(RD.spokes) do if sp.foeBar and sp.foeBar:IsShown() then WHOROW = (WHOROW or 0) + 1 end if sp.jumpN then WHORED = (WHORED or 0) + 1 end end
+    end
     STATE.casting[u .. (R(2) == 1 and "target" or "")] = ({ "cast", "channel" })[R(5)]
     -- three events, each to every frame that asks for it
     for _ = 1, 3 do
@@ -264,11 +275,12 @@ end
 if fight then world(false) all("PLAYER_REGEN_ENABLED") end
 do local a, b, ev, t = 0, 0, 0, {} for _, f in ipairs(FRAMES) do if f.__scripts and f.__scripts.OnUpdate then a = a + 1 if f.__shown then b = b + 1 end end if f.__events and next(f.__events) then ev = ev + 1 end end
 print("WORLD deck", tostring(NSX.RU.On()), "look", tostring(NSX.FG.Look()), "OnUpdate frames", a, "shown", b, "listeners", ev, "eats", #NSX.EA.list, "spokes", #RD.spokes, "driver", tostring(NSX.FG.anchor), "active", tostring(RD.Active()), "frame", tostring(RD.frame:IsShown()), "ticker", tostring(RD.ticker), "timers", TIMERS, "waiting", #QUEUE, "protected", PROTN, "commands", SAID, "clicks", CLICKED, "back to the deck", CLASSIC) end
+if PLACE == "pvp" then print("WORLD battleground: steps on", WHO, "rows shown", WHOROW, "red numbers", WHORED) end
 print(("SOAK %%s %%d seed %%d: %%d events, %%d fights, %%d updates, %%d frames, %%d kinds of error"):format(CLASS, N, SEED, fired, fights, updates, #FRAMES, #order))
 for k, n in pairs(BLOCKED) do print("BLOCK x" .. n .. " " .. k) end
 for _, h in ipairs(order) do local b = bad[h] print("ERR x" .. b.n .. " [" .. b.what .. "] " .. h) for l in b.err:gmatch("[^\n]+") do if l:find("%%.lua:") and not l:find("tests") then print("      " .. l:sub(1, 150)) end end end
 ]==]
-body = body:format(CLASS, N, SEED, STEPS)
+body = body:format(CLASS, N, SEED, STEPS, PLACE, PLACE)
 local world = "STATE, FRAMES, TICKER, SECRET, FIRE_, NSX = STATE, frames, TICK, secretMeta, nil, NS\n"
 arg = { [0] = "dev/tests.lua", "." }
 local whole = src:sub(1, cut1 - 1) .. before .. src:sub(cut1, cut2 - 1) .. world .. ";(function(...)\n" .. sc:sub(1, endAt - 1) .. body .. "\nend)(unpack(arg))\n"

@@ -25841,7 +25841,7 @@ end)()
         local kAnchor = FG2.anchor
         FG2.anchor = kAnchor or CreateFrame("Frame")               -- (this section alone never built the cells)
         local list = _G.BiSHealingAPI.StudioShots("probe")
-        ok(type(list) == "table" and #list == 7 and #_G.BiSHealingAPI.StudioShots() == #ST.SHOTS, "seven scenes for the probe, none of them in the gallery's list")
+        ok(type(list) == "table" and #list == 10 and #_G.BiSHealingAPI.StudioShots() == #ST.SHOTS, "ten scenes for the probe, none of them in the gallery's list")
         local real = { FG2.KickSpell, NS.FA.Cures, RO.Draw, RO.SECS, RO.SAY, RD.Roster, RD.Sw, RD.Look }
         local want = { ["lit-kick"] = { 0, true }, ["lit-cure"] = { 1, false }, ["lit-half"] = { 1, true }, ["lit-two"] = { 1, true }, ["lit-raid"] = { 1, true } }
         for _, z in ipairs(list) do
@@ -25861,6 +25861,10 @@ end)()
                         ok(sp.rowCut and sp.cures[1].want.w < sp.ru.r - sp.ru.l, "half of the row each") break
                     end
                 end
+            elseif z.id:find("^whom") then
+                local rows, gold, red, n = (said or ""):match("^(%d+) enemies in the rows, (%d+) in gold, (%d+) red numbers, the line says (%d+)$")
+                rows, gold, red, n = tonumber(rows), tonumber(gold), tonumber(red), tonumber(n)
+                ok(rows and rows > 3 and red == 2 and gold == n and (n > 1) == (z.id ~= "whom-spread"), z.id .. ": everybody's enemy, the one most are on", said)
             else
                 local a, b, n = (said or ""):match("^boxes rolling (%d+), after a second layout (%d+), numbers (%d+)$")
                 a, b, n = tonumber(a), tonumber(b), tonumber(n)
@@ -26766,6 +26770,154 @@ end)()
     d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, d.radar.boxH, FG.anchor, _G.AuraContainerSortMethod, d.radar.hotlook, d.binds, d.bindsSeeded = unpack(k, 1, 11)
     _G.AnchorUtil, FA.NewRow = kUtil, kNew
     DH.Reset()
+    RD.Apply()
+end)()
+
+-- WHOM: who everybody is on, in a battleground (Arn, 29 Dec 2026)
+;(function()
+    local WH, RU, RD, FG, EN, SG = NS.WH, NS.RU, NS.RD, NS.FG, NS.EN, NS.SG
+    local d = NS.DB()
+    d.radar = d.radar or {}
+    local G = { "UnitCanAttack", "UnitGUID", "UnitName", "UnitClass", "UnitHealth", "UnitHealthMax", "UnitExists", "UnitIsDeadOrGhost", "IsInRaid", "GetNumGroupMembers", "GetRaidRosterInfo", "UnitIsUnit", "C_Timer" }
+    local kg = {} for _, n in ipairs(G) do kg[n] = _G[n] end
+    local kd = { d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.units, STATE.classes, STATE.instance, STATE.roles, d.radar.deckW }
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.roles = "radar", false, nil, false, nil, nil
+    -- ten of us, their targets by letter, the enemies' own targets on the plates
+    local on, plate, dead = {}, {}, {}
+    local FOE = { a = { "Vexmar", "PRIEST", 40 }, b = { "Skarn", "WARRIOR", 80 }, c = { "Dolgrin", "ROGUE", 60 }, f = { "Friend", "MAGE", 90, friend = true } }
+    local function who(tok) local u = tok == "target" and "player" or tok:match("^(raid%d+)target$") if u == "raid1" then u = "player" end return u and FOE[on[u] or ""], u and on[u] end
+    local hide = {}
+    local yes = function(v) if hide.foe then return secretMeta.yesno() end return v end
+    _G.UnitCanAttack = function(_, tok) if plate[tok] then return yes(true) end local f = who(tok) return yes(f ~= nil and not f.friend) end
+    _G.UnitGUID = function(tok)
+        local p = tok:match("^(nameplate%d+)target$")
+        if p then return hide.id and secretString() or plate[p] and "G-" .. plate[p] end
+        if tok:find("target") then local _, k = who(tok) if not k then return nil end return hide.id and secretString() or "E-" .. k end
+        return "G-" .. (tok == "raid1" and "player" or tok)
+    end
+    _G.UnitName = function(tok) local f = who(tok) if f then return hide.name and secretString() or f[1] end return tok end
+    _G.UnitClass = function(tok) local f = who(tok) if f then return f[2], f[2] end return "Shaman", "SHAMAN" end
+    _G.UnitHealth = function(tok) local f = who(tok) return hide.hp and secretNumber() or f and f[3] or 100 end
+    _G.UnitHealthMax = function() return hide.hp and secretNumber() or 100 end
+    _G.UnitIsDeadOrGhost = function(u) return dead[u] == true end
+    _G.UnitIsUnit = function(a, b) return a == b or (a == "raid1" and b == "player") or (b == "raid1" and a == "player") end
+    _G.IsInRaid, _G.GetNumGroupMembers = function() return true end, function() return 10 end
+    _G.GetRaidRosterInfo = function(i) if i <= 10 then return "n" .. i, 0, math.ceil(i / 5) end end
+    local ticks, stopped = 0, 0
+    _G.C_Timer = { After = function() end, NewTicker = function(_, fn)
+        local mine = fn == WH.Look and 1 or 0 ticks = ticks + mine return { Cancel = function() stopped = stopped + mine end } end }
+    STATE.units, STATE.classes = { player = true }, {}
+    for i = 1, 10 do STATE.units["raid" .. i] = true end
+    local function go(where) STATE.instance = where fire(WH.ev, "PLAYER_ENTERING_WORLD") end
+    local function box(u) for _, sp in ipairs(RD.spokes) do if sp.unit == u and not sp.pair and sp.deckPlate and sp.deckPlate:IsShown() then return sp end end end
+    local function row(u) local sp = box(u) return sp and sp.foeBar and sp.foeBar:IsShown() and sp.foeBar or nil end
+    local function gold() local n = 0 for _, sp in ipairs(RD.spokes) do if sp.foeBar and sp.foeBar:IsShown() and sp.foeBar.gold then n = n + 1 end end return n end
+
+    go(nil)
+    RD.Apply() RD.Arm()
+    ok(RU.On() and box("raid3") and not WH.on and ticks == 0 and not row("raid3"), "outside a battleground: nothing of it runs")
+    local home, over = RU.at.top, select(2, RU.StripAt(RU.sizes))
+    go("raid") ok(not WH.on, "a raid is none") go("party") ok(not WH.on and ticks == 0, "nor a dungeon")
+    on.raid2, on.raid3, on.raid4, on.raid5, on.player, on.raid6 = "a", "a", "b", "c", "a", "f"
+    go("pvp")
+    local kids = {} for _, sp in ipairs(RD.spokes) do if sp.unit then kids[#kids + 1] = tostring(sp.unit) end end
+    ok(WH.on and ticks == 1, "a battleground: it runs", table.concat(kids, " "))
+    ok(row("raid3") and row("raid3").name.__text == "Vexmar" and row("raid3").__value == 40 and row("raid3").chip:IsShown(), "who a teammate is on, with their health and class")
+    ok(row("raid4") and row("raid4").name.__text == "Skarn", "each their own")
+    ok(not row("raid6") and box("raid6").foot:IsShown(), "on a friend: their mana stays")
+    ok(not row("raid7") and box("raid7").foot:IsShown(), "on nobody: their mana stays")
+    ok(gold() == 3 and row("raid3").gold and not row("raid4").gold and WH.count == 3, "gold where most of us are", gold())
+    ok(WH.line:IsShown() and WH.line.name.__text == "Vexmar" and WH.line.n.__text == "3 on it" and WH.line.gold, "and the line says so", WH.line.n.__text)
+    ok(RU.at.top == home, "the boxes stand where they stood", home .. " " .. RU.at.top)
+    local M = RU.sizes
+    local high, gap = WH.High(M)
+    ok(select(2, RU.StripAt(M)) == over - high - gap, "the strip gave it the room")
+    ok(WH.line.__h == high * M.u and WH.line.__w == RU.at.w * M.u, "edge to edge with the boxes")
+    local foot = (-WH.line.points[1][5] + WH.line.__h) / M.u
+    ok(foot <= RU.at.top and select(4, RU.StripAt(M)) <= foot - high, "between the strip and the boxes, over neither", foot .. " " .. RU.at.top)
+    local sp3 = box("raid3")
+    ok(SG.Level(sp3.foot, 0) > sp3.foeBar.clip:GetFrameLevel(), "a debuff's sign stands over it")
+    ok(not sp3.foeBar.__secure and sp3.foeBar.__mouse == false and WH.line.__mouse == false, "nothing of it takes a click")
+
+    -- somebody changes their mind
+    on.raid3 = "b"
+    fire(WH.ev, "UNIT_TARGET", "raid3")
+    ok(row("raid3").name.__text == "Skarn" and gold() == 0 and WH.line.name.__text == "Your team is spread out" and WH.line.n.__text == "", "two and two: nobody is gold", WH.line.name.__text)
+    on.raid4 = nil on.raid3 = "a" WH.Look()
+    ok(not row("raid4") and gold() == 3, "their mana is back when they are on nobody", gold())
+    dead.raid2 = true WH.Look()
+    ok(not row("raid2") and WH.count == 2, "a dead one is on nobody", WH.count)
+    dead.raid2 = nil
+
+    on.raid7, on.raid8, on.raid9, on.raid10 = "f", "f", "f", "f" WH.Look()
+    ok(WH.count == 3 and gold() == 3, "five of us on a friend: that is no enemy", WH.count)
+    on.raid7, on.raid8, on.raid9, on.raid10 = nil, nil, nil, nil
+    -- how many are on a friend
+    plate.nameplate1, plate.nameplate2, plate.nameplate3 = "raid5", "raid5", "raid2"
+    for i = 1, 3 do fire(WH.ev, "NAME_PLATE_UNIT_ADDED", "nameplate" .. i) end
+    WH.Look()
+    local sp5 = box("raid5")
+    ok(sp5.jumpTag:IsShown() and sp5.jumpTag.num.__text == "2" and not box("raid2").jumpTag:IsShown(), "two on one friend: red. One alone: no")
+    local free = RU.At(sp5, true)
+    local a = RU.At(sp5)
+    ok(a.x >= free.x + sp5.jumpTag.__w and a.x + a.room <= sp5.ru.w * M.u * RU.CLEAR + 1, "the cue's word starts after it, and the right stays free", a.x .. " " .. a.room)
+    fire(WH.ev, "NAME_PLATE_UNIT_REMOVED", "nameplate2") WH.Look()
+    ok(not sp5.jumpTag:IsShown() and RU.At(sp5).x == free.x, "one left: gone, and the word has its place back")
+    plate.nameplate2 = "raid5" fire(WH.ev, "NAME_PLATE_UNIT_ADDED", "nameplate2") WH.Look()
+    dead.raid5 = true WH.Look() ok(not sp5.jumpTag:IsShown(), "nobody is counted on the dead") dead.raid5 = nil
+
+    -- the game hides it all
+    for _, k in ipairs({ "id", "name", "hp", "foe" }) do
+        hide[k] = true
+        local okL, why = pcall(WH.Look)
+        ok(okL, "hidden " .. k .. ": no error", tostring(why))
+        if k == "id" then ok(gold() == 0 and WH.best == nil and WH.line.name.__text == "" and not sp5.jumpTag:IsShown() and row("raid2"), "hidden ids: no gold, no count, and nothing said that we cannot know", WH.line.name.__text) end
+    end
+    ok(row("raid2") and row("raid2").name.__text ~= "Vexmar", "a hidden name goes to the label as it is")
+    hide = {} WH.Look()
+    row("raid2").name.__stuck = nil
+    for _, sp in ipairs(RD.spokes) do if sp.foeBar then sp.foeBar.name.__stuck = nil end end
+    ok(gold() == 3 and WH.count == 3, "and back", gold())
+
+    -- a pull: only plain frames move
+    STATE.inCombat = true
+    on.raid7 = "a"
+    ok(pcall(WH.Look) and row("raid7") and WH.count == 4, "in the fight it goes on")
+    go(nil) ok(not WH.on and RD.pending and not row("raid7"), "out of it in a fight: the rows go, the room when it is over")
+    STATE.inCombat = false RD.pending = nil RD.Arm()
+    ok(stopped == 1 and not WH.line:IsShown() and select(2, RU.StripAt(RU.sizes)) == over, "nothing left of it")
+
+    -- each its own switch
+    go("pvp")
+    for i = 1, 3 do fire(WH.ev, "NAME_PLATE_UNIT_ADDED", "nameplate" .. i) end
+    WH.Look()
+    RD.SetSw("foetop", false) ok(not WH.line:IsShown() and row("raid2") and select(2, RU.StripAt(RU.sizes)) == over, "without the line: its room is gone, the rows stay")
+    RD.SetSw("foerow", false) ok(not row("raid2") and box("raid2").foot:IsShown() and sp5.jumpTag:IsShown(), "without the rows: mana")
+    RD.SetSw("foejump", false) ok(not WH.on and not sp5.jumpTag:IsShown(), "without all three nothing runs")
+    RD.SetSw("foetop", true) RD.SetSw("foerow", true) RD.SetSw("foejump", true)
+    go("raid") ok(not WH.on and not RD.Sw("foeall"), "a raid still is none")
+    RD.SetSw("foeall", true) ok(WH.on and row("raid2"), "in dungeons and raids too, when you say so")
+    go(nil) ok(not WH.on, "never outside")
+    RD.SetSw("foeall", false)
+
+    -- what it costs, forty of them and twenty plates
+    go("pvp")
+    _G.GetNumGroupMembers = function() return 40 end
+    _G.GetRaidRosterInfo = function(i) if i <= 40 then return "n" .. i, 0, math.ceil(i / 5) end end
+    for i = 1, 40 do STATE.units["raid" .. i] = true on["raid" .. i] = ({ "a", "b", "c" })[i % 3 + 1] end
+    on.player = "a"
+    for i = 1, 20 do plate["nameplate" .. i] = "raid" .. i fire(WH.ev, "NAME_PLATE_UNIT_ADDED", "nameplate" .. i) end
+    RD.Arm() WH.Look()
+    local Cost = dofile("../_bisdev/dev/cost.lua")
+    local n = Cost.Count(WH.Look)
+    local one = Cost.Count(function() fire(WH.ev, "UNIT_TARGET", "raid9") end)
+    print(("   cost: who everybody is on, forty people and twenty plates = %d calls twice a second; one changes = %d"):format(n, one))
+    ok(n <= 450, "forty people: a look stays cheap", n) ok(one <= 24, "one person changes: hardly anything", one)
+    ok(row("raid9") and row("raid9").name.__size * RU.Per() >= RU.LEAST - 0.01, "on a raid's small boxes the letters stay readable", row("raid9") and row("raid9").name.__size)
+
+    go(nil)
+    for _, n2 in ipairs(G) do _G[n2] = kg[n2] end
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.units, STATE.classes, STATE.instance, STATE.roles, d.radar.deckW = unpack(kd, 1, 10)
     RD.Apply()
 end)()
 
