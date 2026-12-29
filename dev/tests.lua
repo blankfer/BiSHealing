@@ -17435,7 +17435,13 @@ do
                 do
                     local said = {}
                     local keepSCM, keepIG, keepIR, keepT = _G.SendChatMessage, _G.IsInGroup, _G.IsInRaid, _G.GetTime
-                    _G.SendChatMessage = function(msg, chan) said[#said + 1] = { msg, chan } end
+                    -- (the client's rule: out in the world /say wants a click; the box's click is the only one here)
+                    local clicking, refused, keepInst = false, 0, STATE.instance
+                    STATE.instance = "party"
+                    _G.SendChatMessage = function(msg, chan)
+                        if chan == "SAY" and not STATE.instance and not clicking then refused = refused + 1 return end
+                        said[#said + 1] = { msg, chan }
+                    end
                     _G.IsInGroup, _G.IsInRaid = function() return true end, function() return false end
                     local now = 100
                     _G.GetTime = function() return now end
@@ -17616,6 +17622,36 @@ do
                         _G.C_ChatInfo, _G.IsEncounterInProgress, _G.InCombatLockdown, _G.IsInRaid, NS.Print =
                             keepCI, keepIEP, keepICL, keepIR2, keepP2
                     end
+                    do      -- OUT IN THE WORLD (28 Dec 2026, live: ADDON_ACTION_BLOCKED from this line)
+                        local n0, keepP, out = #said, NS.Print, {}
+                        NS.Print = function(s) out[#out + 1] = s end
+                        STATE.instance = nil
+                        EN.saidAt, EN.saidGen, EN.toldOut = nil, nil, nil
+                        local function held(t)
+                            now, data = t, { displayText = "Stunned", locType = "STUN", timeRemaining = 4 }
+                            fire(ev, "LOSS_OF_CONTROL_ADDED")
+                            fire(ev, "UI_ERROR_MESSAGE", 52, "Can't do that while stunned")
+                        end
+                        held(500)
+                        ok(#said == n0 and refused == 0 and #out == 1 and out[1]:find("^Stunned 4 sec") and out[1]:find("Click the loss of control box", 1, true),
+                           "outside a dungeon a press never calls /say: told once why", refused, out[1])
+                        clicking = true
+                        cc:GetScript("OnMouseDown")(cc, "LeftButton")
+                        clicking = false
+                        ok(#said == n0 + 1 and said[#said][2] == "SAY" and refused == 0, "a click on the box says it, at once")
+                        held(540)
+                        ok(#said == n0 + 1 and refused == 0 and #out == 1, "the next one: quiet")
+                        local keepII = _G.IsInInstance
+                        _G.IsInInstance = function() return secret(), "party" end
+                        ok(EN.Indoors() == false, "a hidden answer counts as outside")
+                        _G.IsInInstance = keepII
+                        STATE.instance = "pvp"
+                        held(580)
+                        ok(#said == n0 + 2, "a battleground: said by itself")
+                        while #said > n0 do table.remove(said) end
+                        EN.saidAt, EN.saidGen, EN.toldOut, NS.Print = nil, nil, nil, keepP
+                    end
+                    STATE.instance = keepInst
                     now = 185
                     _G.IsInGroup, _G.IsInRaid = function() return false end, function() return false end
                     data = { displayText = "Feared", locType = "FEAR", timeRemaining = 6 }

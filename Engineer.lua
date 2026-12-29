@@ -1144,6 +1144,14 @@ function EN.LossSay(why, msg)
         if NS.Print then NS.Print(line .. "  |cff888888(alone: not sent)|r") end
         return line
     end
+    if why ~= "click" and not EN.Indoors() then           -- out in the world only a click may use /say (28 Dec 2026, seen live)
+        EN.saidAt = nil                                   -- (a click on the box may say it at once)
+        if not EN.toldOut and NS.Print then
+            EN.toldOut = true
+            NS.Print(line .. "  |cff888888(not sent: outside a dungeon the game lets an addon /say only on a click. Click the loss of control box to say it)|r")
+        end
+        return nil
+    end
     if not EN.ChatOpen() then                             -- the client would refuse it (9 Dec): yours only, told once a fight
         if not EN.toldShut and NS.Print then
             EN.toldShut = true
@@ -1161,6 +1169,12 @@ end
   client refused us once already this fight (EN.chatShut, set by ADDON_ACTION_BLOCKED naming us within EN.SHUT_WIN of our
   send) - whatever its rule is, it is hit once a fight at most. Out of a fight it opens again. ]]
 EN.SHUT_WIN = 1
+--- In a dungeon, a raid or a battleground: there /say needs no click of yours. A hidden or missing answer = outside.
+function EN.Indoors()
+    if not IsInInstance then return false end
+    local ok, inside = pcall(IsInInstance)
+    return ok and plain(inside) == true
+end
 function EN.ChatOpen()
     local fight = InCombatLockdown and InCombatLockdown() and true or false
     if not fight then EN.chatShut, EN.toldShut = nil, nil end
