@@ -3025,14 +3025,14 @@ end
   right, bottom from the window's top-left; `ks` / `cs` the pictures' sizes. Out of a fight. ]]
 --- A cure's picture on its button: `px` = how big (nil: as it was built), `y` = how far from the button's middle. The marker
 --- is the client's and built once; the frame it hangs on is ours and takes the size.
-function RD.CurePic(c, px, y)
-    c.pic, c.picY = px, y
+function RD.CurePic(c, px, y, x)
+    c.pic, c.picY, c.picX = px, y, x
     local b = c.container
     if not b then return end
     local k = px and c.px and c.px > 0 and px / c.px or 1
     if b.SetScale then b:SetScale(k) end
     b:ClearAllPoints()
-    b:SetPoint("CENTER", c.box, "CENTER", 0, (y or 0) / k)
+    b:SetPoint("CENTER", c.box, "CENTER", (x or 0) / k, (y or 0) / k)
 end
 
 --- THE PICTURES STAY ON THE ROW (27 Dec 2026, Arn: "one of the icons goes over the box into where the riptide would go"): the
@@ -5954,7 +5954,7 @@ local function armCures(sp, unit)
                 for t in pairs(cure.types or {}) do first = first or t end
                 local col = RD.CURE_COL[first or ""] or RD.COL.green
                 c.container, c.key, c.px = container, key, px
-                RD.CurePic(c, c.pic, c.picY)
+                RD.CurePic(c, c.pic, c.picY, c.picX)
                 c.slot = FA.AddSlot(container, "BiSRadarCure" .. sp.i .. "_" .. n, "HARMFUL|RAID_PLAYER_DISPELLABLE", {
                     candidateFilters = { includeDispelTypes = cure.types },
                     initializeFrame = FA.Placed(function(button)

@@ -147,7 +147,14 @@ function DC.PlaceRow(sp, row)
             wide = math.min(okS and type(sw) == "number" and not secret(sw) and sw or 0, t.ru.room) + 4 * M.u
         end
         local most = math.floor(sp.ru.w * NS.RU.CLEAR) * M.u - (M.tag - 2) * M.u
-        row:SetPoint("TOPLEFT", sp.en and sp.en.bar or sp.heal, "TOPLEFT", math.min((t.nameX or 0) + wide + 2 * M.u, most), -M.u)
+        -- a long name keeps its letters (28 Dec, a raid: "Foodpa(icon)y"): the picture stands on the group's number then, for as
+        -- long as the buff lasts; no number there = under the name
+        local x, y = (t.nameX or 0) + wide + 2 * M.u, -M.u
+        if x > most then
+            x = M.u
+            if (t.ru.lead or 0) == 0 then y = -(M.tag + 1) * M.u end
+        end
+        row:SetPoint("TOPLEFT", sp.en and sp.en.bar or sp.heal, "TOPLEFT", x, y)
         return "name"
     end
     local tag = (RD and RD.DECK_TAG) or { x = 4, y = -3 }
@@ -268,8 +275,10 @@ function DC.Arm(sp)
         if d.unit ~= sp.unit then
             for _, c in ipairs({ d.row }) do if c then pcall(c.SetUnit, c, sp.unit) end end
             d.unit = sp.unit
-            if d.row then d.where = DC.PlaceRow(sp, d.row) end
+            d.ru = nil
         end
+        local cut = sp.ru and sp.deckTag and sp.deckTag.ru or false          -- (new at every layout: another width, another place)
+        if d.row and d.ru ~= cut then d.ru, d.where = cut, DC.PlaceRow(sp, d.row) end
         for _, c in ipairs({ d.row }) do if c and c.SetEnabled then pcall(c.SetEnabled, c, true) end end
         return true
     end

@@ -583,7 +583,7 @@ function EN.FootDress(sp, ptype, cls)
     local b = sp.foot
     b.ptype = ptype
     local RD = NS.RD
-    b.words = ptype and not b.lit and RD and RD.Sw and RD.Sw("headmana") and (not RD.BoxHas or RD.BoxHas(sp, "tags")) or false
+    b.words = ptype and not b.lit and not b.crowd and RD and RD.Sw and RD.Sw("headmana") and (not RD.BoxHas or RD.BoxHas(sp, "tags")) or false
     if not b.words then b.pct:SetText("") end
     b:SetMinMaxValues(0, 100)
     if not ptype then b:SetValue(0) return false end

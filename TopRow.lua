@@ -361,13 +361,100 @@ function TP.Report()
         (TP.failed or TP.refused) and " (" .. (TP.failed or TP.refused) .. ")" or "")
 end
 
+-- ------------------------------------------------------------------ one dark ground behind it all
+--[[ (28 Dec 2026, in a raid on grass: "kinda need the background cause the stuff in the back is blending into it") One plain
+  picture on the window, under every part: from the button on top to the last of the mini action bars. The parts keep their
+  gaps, the gaps are dark now, and what is dimmed (out of range, not ready) dims into dark, not into the world. Takes no
+  click. Switch `ground`, on; the row under it says how (Arn: "we can give people the option i guess transparant or only
+  buld the background behing the health"), saved `radar.ground`, nil = all of it. ]]
+TP.GROUND, TP.ROUND = { 0.025, 0.033, 0.042 }, 5                                                            -- art
+TP.GROUNDS = { { key = "all", word = "All of it", a = 0.92 }, { key = "thin", word = "See-through", a = 0.5 },
+               { key = "boxes", word = "Only the boxes", a = 0.92 } }
+function TP.GroundOf()
+    local d = NS.DB and NS.DB()
+    local mine = type(d) == "table" and type(d.radar) == "table" and d.radar.ground
+    for _, g in ipairs(TP.GROUNDS) do if g.key == mine then return g end end
+    return TP.GROUNDS[1]
+end
+function TP.SetGround(key)
+    local d = NS.DB()
+    d.radar = d.radar or {}
+    d.radar.ground = key ~= "all" and key or nil
+    if not fight() then TP.Ground() end                        -- (in a fight: at the next layout)
+    return TP.GroundOf().key
+end
+RD.SW_AFTER = RD.SW_AFTER or {}
+RD.SW_AFTER.ground = function(p, y, font)
+    local h, w = RD.SW_ROW_H or 18, (RD.SW_W or 200) - 8
+    local row = CreateFrame("Frame", nil, p)
+    row:SetPoint("TOPLEFT", p, "TOPLEFT", 4, y)
+    row:SetSize(w, h)
+    row.b = {}
+    function row:Paint()
+        local now = TP.GroundOf()
+        for i, b in ipairs(self.b) do
+            local on = TP.GROUNDS[i] == now
+            b.text:SetTextColor(on and 1 or 0.55, on and 1 or 0.6, on and 1 or 0.62, 1)
+            b.under:SetShown(on)
+        end
+    end
+    local x = 24
+    for i, g in ipairs(TP.GROUNDS) do
+        local b = CreateFrame("Button", nil, row)
+        b.text = b:CreateFontString(nil, "OVERLAY")
+        b.text:SetFont(font, 10, "")
+        b.text:SetPoint("LEFT", b, "LEFT", 0, 0)
+        b.text:SetText(g.word)
+        local ok, tw = pcall(b.text.GetStringWidth, b.text)
+        tw = math.min(ok and type(tw) == "number" and tw > 0 and tw or 60, (w - 24) / 3 + 8)
+        b:SetPoint("LEFT", row, "LEFT", x, 0)
+        b:SetSize(tw + 4, h)
+        x = x + tw + 10
+        b.hl = b:CreateTexture(nil, "HIGHLIGHT")
+        b.hl:SetAllPoints(b)
+        b.hl:SetColorTexture(1, 1, 1, 0.14)
+        b.under = b:CreateTexture(nil, "ARTWORK")
+        b.under:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 1)
+        b.under:SetSize(tw, 1)
+        b.under:SetColorTexture(1, 1, 1, 0.8)
+        b:SetScript("OnClick", function() TP.SetGround(g.key) row:Paint() end)
+        row.b[i] = b
+    end
+    row:Paint()
+    p.groundRow = row
+    return y - h, row
+end
+table.insert(RD.SW, 1, { key = "ground", group = "LOOK", name = "Dark ground behind it", layout = true,
+    tip = "One dark ground behind the whole deck, so the world does not shine through the gaps and the dimmed boxes." })
+local listed = RD.SwInList
+function RD.SwInList(s) if s.key == "ground" and RU.old then return false end return listed(s) end           -- (the old deck has its own)
+function TP.Ground(off)
+    local f, M, g = RD.frame, RU.sizes, TP.ground
+    if off or not (f and M and RU.at and RU.On() and RD.Sw("ground")) then if g then g:Hide() end return false end
+    if not g then
+        g = f:CreateTexture(nil, "BACKGROUND", nil, -8)
+        TP.ground = g
+    end
+    local l, t, r = RU.StripAt(M)
+    if TP.stands then local h, gap = TP.High(M) t = t - h - gap end
+    local x, how, foot = TP.ROUND, TP.GroundOf(), nil
+    if how.key == "boxes" and RU.boxes then t, foot = RU.boxes[1] / M.u, (RU.boxes[1] + RU.boxes[2]) / M.u end
+    g:SetColorTexture(TP.GROUND[1], TP.GROUND[2], TP.GROUND[3], how.a)
+    g:ClearAllPoints()
+    g:SetPoint("TOPLEFT", f, "TOPLEFT", (l - x) * M.u, (x - t) * M.u)
+    if foot then g:SetPoint("BOTTOMRIGHT", f, "TOPLEFT", (r + x) * M.u, -(foot + x) * M.u)
+    else g:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", (r + x) * M.u, 0) end
+    g:Show()
+    return true
+end
+
 -- with the strip, wherever that goes; away with it
 local strip, away, over = RU.Strip, RU.StripOff, RU.Over
-function RU.Strip(...) local r = strip(...) TP.Lay() return r end
-function RU.StripOff(...) TP.Hide() return away(...) end
+function RU.Strip(...) local r = strip(...) TP.Lay() TP.Ground() return r end
+function RU.StripOff(...) TP.Hide() TP.Ground(true) return away(...) end
 function RU.Over(...) return over(...) + TP.Over() end
 local let = RD.EndGrip
-function RD.EndGrip(...) local r = let(...) if r and RU.at and RU.On() then TP.Lay() end return r end      -- (it waited for the drag)
+function RD.EndGrip(...) local r = let(...) if r and RU.at and RU.On() then TP.Lay() TP.Ground() end return r end      -- (it waited for the drag)
 
 local ev = CreateFrame("Frame")
 TP.ev = ev

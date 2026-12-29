@@ -19379,6 +19379,7 @@ do
             local W, H = RD.frame.__w * k, RD.frame.__h * k
             local boxes, L, R, low = {}, nil, nil, 0
             for _, sp in ipairs(RD.spokes) do
+                if sp.ru and sp.dc then NS.DC.Arm(sp) end                         -- (a repaint does this)
                 if sp.ru and sp.deckPlate and sp.deckPlate:IsShown() and sp.heal:IsShown() then
                     local at = say .. " " .. tostring(sp.unit)
                     local b, h = px(sp.deckPlate, k), px(sp.en.box, k) or px(sp.heal, k)
@@ -19395,6 +19396,26 @@ do
                         seen.foot = true
                         if not (same(f[1], b[1]) and same(f[3], b[3]) and same(f[4], b[4]) and same(f[2] - h[4], M.brk)) then no("the resource bar does not line up", at) end
                         letters(sp.foot.pct, k, at)
+                        -- a cure's picture never on the number, nor past the box (28 Dec, a raid)
+                        local from = f[1] + sp.foot.pct.points[1][4] * k
+                        for _, q in ipairs(sp.cures or {}) do
+                            local pt = q.placed and q.container and q.container.points and q.container.points[#q.container.points]
+                            if pt then
+                                local r, half = px(q.box, k), q.pic * k / 2
+                                local mid = (r[1] + r[3]) / 2 + (pt[4] or 0) * (q.pic / q.px) * k
+                                seen.pic = true
+                                if math.abs(mid - half - math.floor(mid - half + 0.5)) > 0.02 then no("a cure's picture between two pixels", at .. " " .. mid) end
+                                if mid - half < r[1] - 0.02 or mid + half > r[3] + 0.02 then no("a cure's picture beside its button", at) end
+                                if sp.foot.crowd and say:find("its own", 1, true) then no("no room for the number at the deck's own size", at) end
+                                if sp.room.tags and not sp.foot.crowd and mid - half < from + M.name * 1.7 then no("a cure's picture on the number", at .. (" %g %g"):format(mid - half, from)) end
+                            end
+                        end
+                    end
+                    if sp.dc and sp.dc.row and sp.deckTag and sp.deckTag.ru == sp.dc.ru and sp.deckTag.text:IsShown() then      -- (one that is on)
+                        local q, g = sp.dc.row.points[#sp.dc.row.points], sp.deckTag
+                        local a, e = g.nameX, g.nameX + math.min(g.text:GetStringWidth(), g.ru.room)
+                        seen.after = true
+                        if -q[5] * k < M.tag and q[4] < e - 0.02 and q[4] + (M.tag - 2) * M.u > a + 1.02 * M.u then no("a picture on a name", at .. (" %g in %g..%g"):format(q[4], a, e)) end
                     end
                     local clicks = {}
                     if sp.bogey and sp.bogey.on and sp.bogey:IsShown() then clicks[#clicks + 1] = sp.bogey end
@@ -19462,6 +19483,7 @@ do
         bad.n = nil
         for what, say in pairs(bad) do ok(false, "THE RULER'S DECK: " .. what, say) end
         ok(n == 0, "the ruler's deck: nothing off by a pixel in " .. layouts .. " layouts", n)
+        ok(seen.pic, "(cures' pictures were looked at)")
         ok(layouts > 250 and seen.foot and seen.click and seen.strip and (seen.bars or 0) >= 8, "the bars, the buttons and the strip were really there", tostring(seen.foot) .. tostring(seen.click) .. tostring(seen.strip) .. tostring(seen.bars))
         _G.GetPhysicalScreenSize = kPhys
         -- THE MINI ACTION BARS: whole groups, one line at the left, a group that does not fit starts the next line
@@ -25056,6 +25078,41 @@ end)()
         local wd = word.countOpts.formatter.points
         ok(wd[2].format == "1 charge" and wd[1].format == "" and wd[3].format == "" and word.countText.__parent.__level > last.countText.__parent.__level, "and says so on it")
         ok(b.word.__text == "WATER SHIELD" and b.word.__fontFile == RI.FONT and full.tp.word.__text == "Water Shield", "gone: only its name")
+        do
+            local g = TP.ground
+            local a, z = g.points[#g.points - 1], g.points[#g.points]
+            ok(g.__shown and -a[5] / M.u == t - TP.ROUND and a[4] / M.u == l - TP.ROUND and z[4] / M.u == r + TP.ROUND and z[1] == "BOTTOMRIGHT" and z[3] == "BOTTOMLEFT" and z[5] == 0,
+               "one dark ground behind it all, from over the button on top to the window's foot", ("%g %g"):format(a[5], t))
+            local p = CreateFrame("Frame")
+            local _, row = RD.SW_AFTER.ground(p, 0, "x")
+            ok(#row.b == 3 and row.b[1].under.__shown and not row.b[2].under.__shown, "three ways, all of it at first")
+            row.b[2]:GetScript("OnClick")(row.b[2])
+            ok(d.radar.ground == "thin" and row.b[2].under.__shown and g.__color[4] == 0.5, "see-through", g.__color and g.__color[4])
+            row.b[3]:GetScript("OnClick")(row.b[3])
+            local z1, z2 = g.points[#g.points - 1], g.points[#g.points]
+            local top, foot = math.huge, 0
+            for _, sp in ipairs(RD.spokes) do if sp.ru and sp.deckPlate:IsShown() then
+                local q = sp.deckPlate.points[1] top = math.min(top, -q[5]) foot = math.max(foot, -q[5] + sp.deckPlate.__h) end end
+            ok(math.abs(-z1[5] - (top - TP.ROUND * M.u)) < 0.1 and math.abs(-z2[5] - (foot + TP.ROUND * M.u)) < 0.1 and z2[3] == "TOPLEFT", "only behind the boxes", ("%g %g / %g %g"):format(z1[5], z2[5], top, foot))
+            row.b[1]:GetScript("OnClick")(row.b[1])
+            ok(d.radar.ground == nil, "all of it again: nothing kept")
+            RD.SetSw("ground", false) RD.Arm() ok(not g.__shown, "off by its switch")
+            RD.SetSw("ground", true) RD.Arm() ok(g.__shown, "and on")
+        end
+        do      -- a buff's picture behind a name: never on its letters ("Foodpa(icon)y")
+            local sp
+            for _, q in ipairs(RD.spokes) do if not sp and q.ru and q.deckTag and q.deckTag.ru then sp = q end end
+            local g, row = sp.deckTag, CreateFrame("Frame")
+            local kLead, kText = g.ru.lead, g.text.__text
+            local function at(name, lead) g.text:SetText(name) g.ru.lead = lead NS.DC.PlaceRow(sp, row) local q = row.points[#row.points] return q[4], q[5] end
+            local x, y = at("Mala", 10)
+            ok(math.abs(x - (g.nameX + g.text:GetStringWidth() + 6 * M.u)) < 0.01 and y == -M.u, "a short name: right after it", x)
+            x, y = at(("Longname"):rep(9), 10)
+            ok(x == M.u and y == -M.u, "a long one keeps its letters: on the group's number", x)
+            x, y = at(("Longname"):rep(9), 0)
+            ok(x == M.u and y == -(M.tag + 1) * M.u, "no number there: under the name", y)
+            g.ru.lead = kLead g.text:SetText(kText or "")
+        end
         ok(TP.Head() == b and select(1, NS.BT.Head()) == b, "the lines over the deck stand over it")
         ok(math.abs(RU.Over() - (TP.High(M) + M.gap) * M.u - math.max(0, -st * M.u)) < 0.01, "and the screen's edge does not cut it", RU.Over())
         -- calm outside a fight, flashing in one, never while dead

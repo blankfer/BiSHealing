@@ -268,6 +268,7 @@ function RU.Row(sp, M, c, kick, lvl)
         sp.foot.pct:ClearAllPoints()
         local room = kick or RD.Sw("kicks") and NS.FG.KickSpell()      -- (the same place in every box, a kick on it or not: 28 Dec, Arn's picture)
         sp.foot.pct:SetPoint("LEFT", sp.foot, "LEFT", ((room and M.foot or 0) + 5) * M.u, 0)
+        sp.foot.ends, sp.foot.crowd = row[1] + (room and M.foot or 0) + 5 + math.ceil(M.name * 1.9), nil      -- (how far "100%" reaches)
     end
     if sp.bogey and not kick then sp.bogey:Hide() end
     local rb = NS.DM and NS.DM.RowButton(sp, row and M.foot * M.u or nil, lvl) or nil
@@ -295,13 +296,17 @@ function RU.Row(sp, M, c, kick, lvl)
         sp.kickPx = s * M.u
         if kick.SetClipsChildren then kick:SetClipsChildren(true) end
     end
-    local edge = R
+    -- the pictures stand in the row's right part in EVERY box, a kick on it or not: the number at the left stays readable
+    -- (28 Dec, a raid: a cure's picture on the target's target lay on its mana). The button still takes the click up to its edge
+    local edge, own = R, math.max(#shown * s, math.floor(c.w * RD.FOOT_CURE + 0.5)) / math.max(1, #shown)
     for n, q in ipairs(shown) do
         local l = n == #shown and cl or R - math.floor(n * (R - cl) / #shown + 0.5)
         RU.Put(q.box, M, l, row[2], edge, row[4])
         q.box:SetFrameLevel(lvl + RD.ROW_UP + 1)
         if q.holder then q.holder:SetFrameLevel(lvl + RD.ROW_UP + 2) end
-        RD.CurePic(q, s * M.u, 0)
+        local pl = math.max(l, math.min(edge - s, math.floor(R - (n - 0.5) * own - s / 2 + 0.5)))      -- (its left edge, a whole pixel)
+        if sp.foot and sp.foot.ends and pl < sp.foot.ends then sp.foot.crowd = true end      -- (too narrow for both: the number goes)
+        RD.CurePic(q, s * M.u, 0, (pl + s / 2 - (l + edge) / 2) * M.u)
         edge = l
     end
 end
@@ -486,6 +491,7 @@ function RU.Window(on, W, y0, h, H)
     local RD = NS.RD
     local f = RD.frame
     if not f then return end
+    RU.boxes = on and { y0, h } or nil                       -- (where the boxes stand, for the ground behind them: TopRow.lua)
     if f.SetHitRectInsets then
         if on then f:SetHitRectInsets(RU.PAD, RU.PAD, y0, math.max(0, H - y0 - h)) else f:SetHitRectInsets(0, 0, 0, 0) end
     end

@@ -409,7 +409,7 @@ local function charges(state, big, many)
     if big then RD.SetSw("toptall", true) end
     local TP, cf, add, made = NSX.TP, CreateFrame, NSX.FA.AddSlot, {}
     CreateFrame = function(k, ...) if k == "AuraContainer" then return cf("Frame", nil, (select(2, ...))) end return cf(k, ...) end
-    if TP.b then TP.b.sig = nil end
+    if TP.b then TP.b.sig, TP.b.kept = nil, nil end
     NSX.FA.AddSlot = function(c, _, _, o)
         local b = cf("Frame", nil, c)
         for _, m in ipairs({ "SetDurationText", "SetDurationBar", "SetApplicationCount" }) do b[m] = function() end end
@@ -435,6 +435,8 @@ SC[#SC + 1] = { "topup", function() charges("up") end, 2 }
 SC[#SC + 1] = { "toplast", function() charges("last") end, 2 }
 SC[#SC + 1] = { "top20", function() charges("gone", nil, 20) end, 2 }
 SC[#SC + 1] = { "top40", function() charges("last", nil, 40) end, 2 }
+SC[#SC + 1] = { "groundthin", function() charges("up") NSX.TP.SetGround("thin") end, 2 }
+SC[#SC + 1] = { "groundboxes", function() charges("up") NSX.TP.SetGround("boxes") end, 2 }
 SC[#SC + 1] = { "toptall", function() charges("up", true) end, 2 }
 local want = {}
 for i = 2, select("#", ...) do want[select(i, ...)] = true end
