@@ -3136,9 +3136,11 @@ RD.SMART_BAND = { tank = 0, melee = 1, ranged = 2, heal = 3 }
 --- A FIGHT TAUGHT US SOMETHING (27 Dec 2026): out of a fight, is somebody else the main tank now (Beats.lua counted the
 --- hits)? Then the deck is laid out again before the next pull. Only the top box may move people: nothing else reshuffles.
 function RD.NewMain()
-    -- (a sort that lifts nobody has no tank row: deckTanks 0)
-    if not (RD.Deck() and RD.units and RD.deckN and RD.conOrder and (RD.deckTanks or 0) > 0) then return false end
-    local order = RD.DeckOrder(RD.units, RD.deckN, RD.deckSorted, RD.raid)
+    if not (RD.Deck() and RD.units and RD.deckN and RD.conOrder) then return false end
+    local order, nT = RD.DeckOrder(RD.units, RD.deckN, RD.deckSorted, RD.raid)
+    -- NOBODY ON TOP YET (30 Dec 2026, Arn's second character: five bosses with a hole there): whoever we were with was still loading when the group was laid out,
+    -- no health to read, so nobody was "the most health". Asked again until somebody is; a sort that lifts nobody says 0 for ever
+    if (RD.deckTanks or 0) == 0 then return nT > 0 end
     return order[1] ~= RD.conOrder[1]
 end
 
@@ -9845,6 +9847,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
             if sp.unit == a1 then RD.PaintHeal(sp) elseif sp.petUnit == a1 then RD.PaintPet(sp) end
         end
         if a1 ~= nil and a1 == RD.fuelUnit then RD.PaintBoss() end
+        if (RD.deckTanks or 0) == 0 and event == "UNIT_MAXHEALTH" and not (RD.inFight or combat()) and RD.NewMain() then RD.Arm() end      -- (they have loaded)
     elseif event == "UNIT_PET" then
         -- an owner called or sent away a pet: the client's watch shows or hides the pip; we repaint its colour
         if NS.Secret and NS.Secret(a1) then return end

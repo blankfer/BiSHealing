@@ -231,8 +231,12 @@ FG.TOP_SPLIT = 200
 --- `noTankRow` (21 Nov 2026, BiS Cues sheet 6, the sort switch): a sort other than "tanks, then groups" lifts nobody, so
 --- there is no tank row at all - the target pair (if on) is the top row alone, in halves. A raid goes to FG.DeckBlocks
 --- (each raid group a fixed block of five); a party keeps the rows below, exactly as before.
+--- NOBODY MARKED AS TANK, on the deck of one ruler (`m.k`; 30 Dec 2026, seen on Arn's second character: a hole top left; "so there was no empty spaces"):
+--- no tank's place is kept free, the pair takes the whole row.
+local function noHole(noTankRow, nTanks, m) return noTankRow or (m.k ~= nil and nTanks == 0) end
 function FG.DeckPlace(nTanks, nRest, party, m, W, noTarget, noTankRow)
     m = m or FG.DECK_SIZES
+    noTankRow = noHole(noTankRow, nTanks, m)
     local cell, P = m.cell, m.gap
     W = W or (5 * cell + 4 * P)
     if not party then
@@ -281,6 +285,7 @@ end
 --- The top row as its own row of tanks (no tank: one empty tank's place), the target pair - unless switched off - on the
 --- row under it at `m.pair` (or the people's row height), then everyone as DeckPlace lays them.
 function FG.DeckPlaceSplit(nTanks, nRest, party, m, W, noTarget, noTankRow)
+    noTankRow = noHole(noTankRow, nTanks, m)
     local cell, P = m.cell, m.gap
     local n = math.max(nTanks, 1)
     local bw = math.floor((W - (n - 1) * P) / n)
@@ -408,6 +413,7 @@ function FG.DeckSmart(nTanks, nRest, m, W, noTarget)
 end
 function FG.DeckBlocks(nTanks, blocks, m, W, noTarget, cols, noTankRow)
     m = m or FG.DECK_SIZES
+    noTankRow = noHole(noTankRow, nTanks, m)
     local P = m.gap
     W = W or (5 * m.cell + 4 * P)
     local top

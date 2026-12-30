@@ -195,7 +195,9 @@ local function crew(sp)
     if pets[u] == nil then pets[u] = u:find("pet", 1, true) ~= nil end
     return not pets[u] and u or nil
 end
---- A name to ask the boss by: its own, your target, else whoever of us has it targeted. Your target in a fight without a boss.
+local function has(unit, tok) local v = num(ask(UnitThreatSituation, unit, tok)) return v ~= nil and v >= 2 end
+--- A name to ask the boss by: its own, your target, else whoever of us has it targeted. Without one the game calls a boss: your target, else the target of
+--- somebody of us that is ON them. (30 Dec 2026, five bosses in Gnomeregan: no boss1 and nobody's target answered UnitIsBossMob; a healer has no target.)
 function TE.Boss()
     local old = TE.tok
     if old and boss(old) and (old == "boss1" or ask(UnitIsBossMob, old) == true) then return old end
@@ -204,16 +206,18 @@ function TE.Boss()
     for _, t in ipairs({ "target", "focus" }) do if boss(t) and ask(UnitIsBossMob, t) == true then TE.tok = t return t end end
     local now = GetTime()
     if not TE.walked or now - TE.walked >= 0.5 then
-        TE.walked = now
+        TE.walked, TE.onUs = now, nil
         for _, sp in ipairs(RD.spokes or {}) do
             local t = crew(sp) and sp.tok
-            if t and boss(t) and ask(UnitIsBossMob, t) == true then TE.tok = t return t end
+            if t and boss(t) then
+                if ask(UnitIsBossMob, t) == true then TE.tok = t return t end
+                if not TE.onUs and has(sp.unit, t) then TE.onUs = t end
+            end
         end
     end
     if boss("target") then return "target" end
-    return nil
+    return TE.onUs and boss(TE.onUs) and TE.onUs or nil
 end
-local function has(unit, tok) local v = num(ask(UnitThreatSituation, unit, tok)) return v ~= nil and v >= 2 end
 --- The box of whoever it is on, by threat; nil = nobody, or the game does not say.
 function TE.Holder(tok)
     local sp = TE.sp

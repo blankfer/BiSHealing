@@ -16056,6 +16056,18 @@ do
     ok(r.rest[36].y == S.tank + P + 7 * (S.row + P) and r.w == W, "36 more: eight rows of five, and never wider", r.rest[36].y)
     local z = FG.DeckPlace(0, 5, true)
     ok(#z.tanks == 0 and z.rest[5].y == z.rest[1].y, "nobody to call a tank: five in the first row")
+    do -- NO HOLE on the deck of one ruler (30 Dec 2026): nobody on top = the pair takes the whole row
+        local R = { cell = 100, row = 60, tank = 90, pair = 60, gap = 5, k = 1, boxIn = 3, boxTop = 11 }
+        for _, how in ipairs({ { 0, 2, true }, { 0, 4, true }, { 0, 20, false } }) do
+            for _, W in ipairs({ 180, 525 }) do
+                local p = FG.DeckPlace(how[1], how[2], how[3], R, W)
+                ok(p.target.x == 0 and p.target.y == 0 and p.tot.x + p.tot.w == W and p.rest[1].y == p.target.h + 5 and p.rest[1].x == 0, "nobody on top: no hole left of your target", how[2], W)
+            end
+        end
+        local p = FG.DeckPlace(1, 1, true, R, 525) ok(p.tanks[1].x == 0 and p.target.x > 0, "somebody on top: they stand there, the pair beside them")
+        p = FG.DeckPlace(0, 2, true, R, 525, true) ok(p.rest[1].y == 0, "the target pair switched off: the people right on top", p.rest[1].y)
+        ok(z.target.x > 0, "the deck of before: as it was")
+    end
     -- NOBODY NAMED: THE MOST HEALTH (Arn: "if there is no tank in the group the one with the most health goes up there")
     do
         local keepMax = _G.UnitHealthMax
@@ -21773,6 +21785,7 @@ do
         arms = 0
         fire(RD.events, "PLAYER_REGEN_ENABLED")
         ok(arms == 0 and not RD.NewMain(), "a sort that lifts nobody: a fight's end moves nobody")
+        fire(RD.events, "UNIT_MAXHEALTH", "raid4") ok(arms == 0, "nor does somebody's health")
         _G.UnitHealthMax = was
         RD.Arm = kArm
         RD.SetDeckSort("smart")
@@ -21784,6 +21797,23 @@ do
         for _, sp in ipairs(RD.spokes) do
             local pl = sp.unit and sp.deckPlate
             if pl and pl:IsShown() then local _, t, _, b = rect(pl) top, bottom, area = math.min(top, t), math.max(bottom, b), area + (pl.__w + 3) * (pl.__h + 3) end
+        end
+        do -- STILL LOADING when the group was laid out (30 Dec 2026): nobody on top; the moment their health can be read, somebody is
+            local band, guess, max, busy = RD.LogicBand, RD.GuessTank, _G.UnitHealthMax, STATE.inCombat
+            local arm, n = RD.Arm, 0
+            RD.LogicBand, RD.GuessTank = function() return "melee" end, function() return nil end
+            _G.UnitHealthMax = function() return 0 end
+            RD.Arm() RD.Arm = function(...) n = n + 1 return arm(...) end
+            ok(RD.deckTanks == 0 and not RD.NewMain(), "nobody's health to read: nobody on top")
+            fire(RD.events, "UNIT_MAXHEALTH", "raid4") ok(n == 0, "still nothing to read: left alone")
+            _G.UnitHealthMax = function(u) return u == "raid4" and 9000 or 100 end
+            fire(RD.events, "PLAYER_REGEN_DISABLED") STATE.inCombat = true fire(RD.events, "UNIT_MAXHEALTH", "raid4") ok(n == 0, "never in a fight")
+            STATE.inCombat = false fire(RD.events, "PLAYER_REGEN_ENABLED") ok(n == 1 and RD.deckTanks == 1 and RD.units[RD.conOrder[1]] == "raid4", "the fight over: the most health goes up", n)
+            fire(RD.events, "UNIT_MAXHEALTH", "raid5") ok(n == 1, "and that is that")
+            _G.UnitHealthMax = function() return 0 end arm() _G.UnitHealthMax = function(u) return u == "raid4" and 9000 or 100 end
+            fire(RD.events, "UNIT_MAXHEALTH", "raid4") ok(n == 2 and RD.deckTanks == 1, "loaded between pulls: up at once", n)
+            RD.LogicBand, RD.GuessTank, _G.UnitHealthMax, STATE.inCombat, RD.Arm = band, guess, max, busy, arm
+            RD.Arm()
         end
         ok(math.abs(area - (W + 3) * (bottom - top + 3)) < 2, "one left the raid: no hole anywhere", area .. " / " .. (W + 3) * (bottom - top + 3))
         _G.UnitHealthMax, _G.GetUnitName, NS.BE.hits, _G.GetPartyAssignment, _G.IsInGroup = kMax, kName, kHits, kMT, kGrp
@@ -27787,7 +27817,13 @@ end)()
     veil = "threat" cast = { GetRemainingDuration = function() return secretNumber() end } run(0.3)
     ok(TE.who == nil and not TE.face:IsShown(), "threat hidden: nobody is named") veil = false
     cast = { GetRemainingDuration = function() error("refused") end } run(0.3) ok(TE.cast ~= nil, "a cast that will not tell: no error") cast = nil run(3)
-    local kept = TE.tok veil = "boss" run(0.3) ok(TE.tok == nil, "a boss we cannot tell is none", kept) veil = false
+    -- (30 Dec 2026, Gnomeregan: the game calls none of its bosses a boss, and a healer has no target)
+    local kept, kt = TE.tok, tank tank = "raid4" veil = "boss" run(0.6) ok(TE.tok == nil and TE.Boss() == "raid4target", "nobody the game calls a boss: the tank's target, by threat", kept)
+    veil = "threat" run(0.6) ok(TE.Boss() == "raid4target" and TE.tok == "raid4target", "a real boss needs no threat to be found") TE.tok = nil
+    do local kb = _G.UnitIsBossMob _G.UnitIsBossMob = function() return false end run(0.6) ok(TE.Boss() == nil, "not a boss, and on nobody we can tell: none") veil = false run(0.6) ok(TE.Boss() == "raid4target", "it is on somebody: that one")
+        local ke = _G.UnitExists _G.UnitExists = function(u) return u ~= "raid4target" and ke(u) end ok(TE.Boss() == nil, "gone at once when it is") _G.UnitExists = ke
+        tank = "raid3" run(0.6) ok(TE.Boss() == nil, "somebody looks at it, but it is on another: not named by that") _G.UnitIsBossMob = kb end
+    tank = kt run(0.6)
 
     -- what it costs
     local Cost = dofile("../_bisdev/dev/cost.lua")
