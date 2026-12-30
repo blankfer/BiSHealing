@@ -77,8 +77,25 @@ if CLASS == "SHAMAN" then
 end
 do
     local c0, h0 = UnitCastingDuration, UnitChannelDuration
-    UnitCastingDuration = function(u) return STATE.casting[u] == "cast" and { duration = 3 } or c0 and c0(u) or nil end
+    -- (as the client's object: its seconds are asked of it, and hidden; one in nine will not answer)
+    local function secs() if R(9) == 1 then error("refused") end return R(2) == 1 and SECRET.number(R(3)) or R(30) / 10 end
+    UnitCastingDuration = function(u) return STATE.casting[u] == "cast" and { duration = 3, GetRemainingDuration = secs } or c0 and c0(u) or nil end
     UnitChannelDuration = function(u) return STATE.casting[u] == "channel" and { duration = 3 } or h0 and h0(u) or nil end
+end
+-- WHO GETS HIT NEXT (Tempo.lua): one of the targets is a boss, it turns from one to the next, and everybody is hit by all kinds of things
+local HELD, HITS = 1, { blow = 0, landed = 0, face = 0, line = 0, cast = 0 }
+do
+    local b0 = UnitIsBossMob
+    UnitIsBossMob = function(u) if u == "raid3target" or u == "party1target" then return true end return b0 and b0(u) or false end
+    UnitThreatSituation = function(u) return u == (N > 5 and "raid" or "party") .. HELD and 3 or 0 end
+    local TE = NSX.TE
+    local i0 = C_Spell.GetSpellInfo
+    C_Spell.GetSpellInfo = function(id) local t = i0(id) if type(t) == "table" then t.castTime = R(3) == 1 and SECRET.number(2500) or 1500 + 500 * R(0, 3) end return t end
+    local heard, face, begin, dress = TE.Heard, TE.Face, TE.Begin, TE.Dress
+    TE.Heard = function(...) if R(12) == 1 then HELD = R(N > 5 and N or 4) end local r = heard(...) if r then HITS[r] = HITS[r] + 1 end return r end
+    TE.Face = function(...) local r = face(...) if r then HITS.face = HITS.face + 1 end return r end
+    TE.Begin = function(...) HITS.cast = HITS.cast + 1 return begin(...) end
+    TE.Dress = function(w, a, m, ...) if m then HITS.line = HITS.line + 1 end return dress(w, a, m, ...) end
 end
 if PLACE == "pvp" then local g0 = UnitGUID UnitGUID = function(u) return g0(ON and ON[u] or u) end end      -- (an enemy's target is one of us)
 NSX.FM.BookChanged()
@@ -189,7 +206,7 @@ local SPELLS = { 331, 1064, 8004, 774, 8936, 139, 2006, 25123, 57994, 1000 + 61,
 local function args(e, fight)
     local u = UNITS[R(#UNITS)]
     if e:find("^UNIT_SPELLCAST") then return u, "guid" .. R(9), (fight and u ~= "player") and secretNumber(5) or SPELLS[R(#SPELLS)] end
-    if e == "UNIT_COMBAT" then return u, ({ "WOUND", "HEAL", "DODGE" })[R(3)], ({ "", "CRITICAL", "CRUSHING" })[R(3)], fight and secretNumber(7) or R(900), 1 end
+    if e == "UNIT_COMBAT" then return u, ({ "WOUND", "HEAL", "DODGE" })[R(3)], ({ "", "CRITICAL", "CRUSHING" })[R(3)], fight and secretNumber(7) or R(900), R(3) == 1 and 4 or 1 end
     if e == "MODIFIER_STATE_CHANGED" then local k = ({ "LSHIFT", "LCTRL", "LALT" })[R(3)] STATE.shift = R(2) == 1 return k, STATE.shift and 1 or 0 end
     if e == "UNIT_AURA" then return u, { isFullUpdate = R(3) == 1 } end
     if e == "ENCOUNTER_START" then return R(9), "Boss" .. R(3), 9, N end
@@ -245,6 +262,16 @@ for step = 1, STEPS do
             table.sort(l)
             if #l > 0 then local e = l[R(#l)] fired = fired + 1 all(e, args(e, fight)) end
         end
+    end
+    -- THE BOSS: she swings at whoever has her, turns, casts at somebody, and it lands a moment after (30 Dec 2026)
+    if fight and PLACE ~= "pvp" then
+        local her, whom = N > 5 and "raid3target" or "party1target", (N > 5 and "raid" or "party") .. HELD
+        STATE.units[her], STATE.hostile[her] = R(50) > 1 or nil, true
+        local turn = step %% 40
+        STATE.casting[her] = turn >= 24 and turn < 34 and "cast" or nil
+        if turn == 22 or R(90) == 1 then HELD = R(N > 5 and N or 4) end
+        if turn < 24 and turn %% 4 == 0 then all("UNIT_COMBAT", whom, R(4) == 1 and "DODGE" or "WOUND", "", secretNumber(7), 1) end
+        if turn == 37 and R(4) > 1 then all("UNIT_COMBAT", whom, "WOUND", "", secretNumber(7), 4) end
     end
     -- the mouse walks over the deck; a click
     if R(3) == 1 then
@@ -314,7 +341,7 @@ for step = 1, STEPS do
 end
 if fight then world(false) all("PLAYER_REGEN_ENABLED") end
 do local a, b, ev, t = 0, 0, 0, {} for _, f in ipairs(FRAMES) do if f.__scripts and f.__scripts.OnUpdate then a = a + 1 if f.__shown then b = b + 1 end end if f.__events and next(f.__events) then ev = ev + 1 end end
-print("WORLD deck", tostring(NSX.RU.On()), "look", tostring(NSX.FG.Look()), "OnUpdate frames", a, "shown", b, "listeners", ev, "eats", #NSX.EA.list, "spokes", #RD.spokes, "driver", tostring(NSX.FG.anchor), "active", tostring(RD.Active()), "frame", tostring(RD.frame:IsShown()), "ticker", tostring(RD.ticker), "timers", TIMERS, "waiting", #QUEUE, "protected", PROTN, "commands", SAID, "clicks", CLICKED, "back to the deck", CLASSIC) end
+print("WORLD boss: blows", HITS.blow, "casts", HITS.cast, "landed", HITS.landed, "face shown", HITS.face, "green line set", HITS.line) print("WORLD deck", tostring(NSX.RU.On()), "look", tostring(NSX.FG.Look()), "OnUpdate frames", a, "shown", b, "listeners", ev, "eats", #NSX.EA.list, "spokes", #RD.spokes, "driver", tostring(NSX.FG.anchor), "active", tostring(RD.Active()), "frame", tostring(RD.frame:IsShown()), "ticker", tostring(RD.ticker), "timers", TIMERS, "waiting", #QUEUE, "protected", PROTN, "commands", SAID, "clicks", CLICKED, "back to the deck", CLASSIC) end
 print("WORLD keys held", PRESSED, "a first cure", CURED, "trinket menus", MENUS, "with names", NAMED)
 if PLACE == "pvp" then print("WORLD battleground: steps on", WHO, "rows shown", WHOROW, "red numbers", WHORED) end
 print(("SOAK %%s %%d seed %%d: %%d events, %%d fights, %%d updates, %%d frames, %%d kinds of error"):format(CLASS, N, SEED, fired, fights, updates, #FRAMES, #order))

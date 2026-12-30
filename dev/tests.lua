@@ -27694,6 +27694,22 @@ end)()
     ok(TE.SetClick("middle") == "middle" and TE.Heal() == nil, "a ping is no heal") ok(TE.SetClick("nonsense") == "left", "an unknown click = left")
     TE.SetClick("right") ok(TE.Heal() == 0, "an instant: press when it lands") TE.SetClick("left")
     ok(d.radar.tempoclick == nil, "left is not written down")
+    do
+        local ki, kb, kr = C_Spell.GetSpellInfo, FM.BookIds, FM.RankOf
+        local hide = false
+        FM.BookIds = function(n) return n == "Healing Wave" and { 331, 332, 547 } or {} end
+        FM.RankOf = function(id) return ({ [331] = "Rank 1", [332] = "Rank 2", [547] = "Rank 3" })[id] end
+        C_Spell.GetSpellInfo = function(id) return { castTime = hide and secretNumber() or ({ [331] = 1500, [332] = 2000, [547] = 2500 })[id] } end
+        d.binds.left = "Healing Wave(Rank 1)" ok(near(TE.Heal(), 1.5), "a low rank by its own cast time", TE.Heal())
+        d.binds.left = "Healing Wave" ok(near(TE.Heal(), 2.5), "no rank: your highest", TE.Heal())
+        d.binds.left = "Healing Wave(Rank 2)" TE.Heal() hide = true
+        ok(near(TE.Heal(), 2), "hidden in a fight: what it was before", TE.Heal())
+        FM.timed["Healing Wave"] = { secs = 1.7 }
+        d.binds.left = "Healing Wave(Rank 3)" ok(near(TE.Heal(), 1.7), "never told: your own last cast of it", TE.Heal())
+        FM.timed["Healing Wave"] = nil ok(TE.Heal() == nil, "nothing known at all: no line")
+        C_Spell.GetSpellInfo, FM.BookIds, FM.RankOf = ki, kb, kr
+        d.binds.left = "Chain Heal"
+    end
     _G.GetNetStats = function() return 0, 0, 0, 100 end ok(near(TE.Heal(), 1.6), "your lag is in it") _G.GetNetStats = function() return 0, 0, 0, 0 end
 
     -- a steady boss, found through what somebody has targeted

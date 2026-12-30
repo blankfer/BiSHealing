@@ -19,7 +19,7 @@
   Arn's own log of 29 Dec that is 80 of 100, and silence with whelps on the tank. It never guesses out loud.
   Plain frames, built at the layout; it runs in a fight only. ASK "HIDDEN?" FIRST, everywhere. ]]
 local _, NS = ...
-local TE = { d = {}, score = {}, melee = {} }
+local TE = { d = {}, score = {}, melee = {}, said = {} }
 NS.TE = TE
 local RD, RU, EN, WH = NS.RD, NS.RU, NS.EN, NS.WH
 
@@ -83,19 +83,27 @@ end
 
 -- ------------------------------------------------------------------ your heal's seconds
 
+--- The book's seconds for a spell of that rank (no rank = your highest), nil while the game hides them. A low rank is often faster:
+--- the bare name would answer for the highest.
+function TE.BookSecs(name, rank)
+    local FM = NS.FM
+    local ids = FM.BookIds and FM.BookIds(name) or {}
+    local id = ids[#ids] or name
+    if rank then for _, v in ipairs(ids) do if FM.RankOf(v) == rank then id = v break end end end
+    if not (C_Spell and C_Spell.GetSpellInfo) then return nil end
+    local ok, info = pcall(C_Spell.GetSpellInfo, id)
+    local ms = ok and type(info) == "table" and num(info.castTime) or nil
+    return ms and ms / 1000
+end
 --- What that click casts and how long it takes with your lag, or nil (nothing there, a ping, a macro, not known).
 function TE.Heal()
     local FM = NS.FM
     local cast = FM and FM.Get and FM.Get("", TE.Click())
     if type(cast) ~= "string" or (FM.PingOf and FM.PingOf(cast)) or (FM.MacroOf and FM.MacroOf(cast)) then return nil end
-    local name = FM.Split(cast)
+    local name, rank = FM.Split(cast)
     if not name then return nil end
-    local secs = FM.CastSecs(name)
-    if not secs and C_Spell and C_Spell.GetSpellInfo then
-        local ok, info = pcall(C_Spell.GetSpellInfo, name)
-        local ms = ok and type(info) == "table" and num(info.castTime) or nil
-        secs = ms and ms / 1000
-    end
+    local secs = TE.BookSecs(name, rank)
+    if secs then TE.said[cast] = secs else secs = TE.said[cast] or FM.CastSecs(name) end      -- (hidden in a fight: what it was before)
     return secs and secs + EN.Lag() or nil, name
 end
 --- Where the green line stands, 0 to 1 of the bar: `all` seconds long, the blow at its end. A heal longer than one swing is for a
@@ -426,12 +434,13 @@ function TE.Look(now)
         end
     else TE.Unface() end
 end
+local function secsLeft(d) return d:GetRemainingDuration() end
 --- Every frame, a fight only: the seconds left, straight into the bars.
 function TE.Paint(now)
     local c, b = TE.cast, TE.stands and TE.bar
     if c then
         local ok, left
-        if c.stop then ok, left = true, c.stop - now else ok, left = pcall(c.dur.GetRemainingDuration, c.dur) end
+        if c.stop then ok, left = true, c.stop - now else ok, left = pcall(secsLeft, c.dur) end
         if not ok or type(left) == "nil" then return end
         if b then pcall(b.cover.SetValue, b.cover, left) end
         if TE.face and TE.face.sp then pcall(TE.face.run.SetValue, TE.face.run, left) end
