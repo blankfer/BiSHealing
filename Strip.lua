@@ -299,8 +299,7 @@ function RU.StripOff()
     if s.trail then s.trail:Hide() end
     s.trailed = nil
     for _, sp in ipairs(RD.spokes or {}) do
-        local w, C = sp.over and sp.over.word, NS.OV and NS.OV.COLOUR
-        if w and C then w:SetTextColor(C[1], C[2], C[3], 1) end
+        RU.WordsBack(sp)
     end
     if RU.wide then RU.wide:Hide() end
     if RD.grip then
@@ -328,27 +327,66 @@ local function ground(fr, fs, M, inn)
     return t
 end
 
---- Where a notice stands (EN.HeadSpot's answer): LOS and RANGE from the strip's left end, a wasted heal from its middle;
---- with the alerts switched off, on the box it is about, under the name.
+--[[ WHAT WENT WRONG STANDS WITH THE PERSON IT IS ABOUT (29 Dec 2026, in a raid, Arn: "ovh is under the bar, los rng are all stacked
+  on the left side, lets just use the recource bar for each person range los overheal"). They shared the strip with your mana and
+  lay on its number. Now each person's own row under the health says it, at the row's left end, where its number stands:
+    LOS, RNG   the whole row red for a moment: the answer to your click on that person, over everything in the row
+    OVH        amber on solid ground, over their mana, under a boss's debuff, the interrupt and the cures
+  No such row (switched off, a pet), or the switch `alerts` off: on the health, under the name. ]]
+function RU.WordRow(sp)
+    if not (sp and sp.ru and EN.HasFoot(sp) and RD.Sw("alerts")) then return nil end
+    return sp.foot
+end
+--- Where a notice stands (EN.HeadSpot's answer).
 function RU.Spot(kind, sp)
     local s, M = RU.strip or RU.StripBuild(), RU.sizes
-    if sp and sp.ru and not RD.Sw("alerts") then
+    local row = RU.WordRow(sp)
+    if row then return "LEFT", row, "LEFT", 0, 0 end
+    if sp and sp.ru then
         if kind == "over" then return "LEFT", sp.heal, "LEFT", 2 * M.u, RU.Mid(sp) end
         return "CENTER", sp.heal, "CENTER", 0, RU.Mid(sp)
     end
     if kind == "over" then return "LEFT", s, "CENTER", 0, 0 end
     return "LEFT", s, "LEFT", 0, 0
 end
+--- The old strip again: both words as they were made (Radar.lua, Overheal.lua).
+function RU.WordsBack(sp)
+    local los, o, OV = sp.los, sp.over, NS.OV
+    local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+    if los and los.ruOn then
+        local F = NS.FG and NS.FG.FLASH_RED or RD.COL.red
+        los.ruOn = nil
+        los:SetSize(40, 16)
+        los.word:SetFont(font, 14, "THICKOUTLINE")
+        los.word:SetTextColor(F[1], F[2], F[3], 1)
+        los.word:ClearAllPoints()
+        los.word:SetPoint("CENTER", los, "CENTER", 0, 0)
+        if los.ruGround then los.ruGround:Hide() end
+    end
+    if o and OV then
+        o.win:SetSize(OV.W, OV.H)
+        o.word:SetFont(font, 12, "THICKOUTLINE")
+        o.word:SetTextColor(OV.COLOUR[1], OV.COLOUR[2], OV.COLOUR[3], 1)
+        o.word:ClearAllPoints()
+        o.word:SetPoint("LEFT", o.bar:GetStatusBarTexture(), "RIGHT", 4, 0)
+        if o.win.ruGround then o.win.ruGround:Hide() end
+    end
+end
+local function level(sp, up)
+    local l = sp.heal.GetFrameLevel and sp.heal:GetFrameLevel()
+    return type(l) == "number" and l + up or nil
+end
 
---- The word for a wasted heal, dressed for the strip; also the first time somebody needs one (OV.Build, maybe in a fight).
+--- The word for a wasted heal, dressed for its place; also the first time somebody needs one (OV.Build, maybe in a fight).
 --- AMBER here (29 Dec 2026, Arn: "its the same color as the mana bar"): magenta was picked beside a green mana bar.
 function RU.OverWord(sp)
     local M, o = RU.sizes, sp.over
     if not (M and o and sp.ru and RU.at and RU.On()) then return false end
-    local _, _, _, _, h = RU.StripAt(M)
-    local A = RD.ATTN_AMBER
-    o.win:SetSize(math.ceil(M.name * 3.4) * M.u, h * M.u)
-    RU.Letters(o.word, M, M.name)
+    local A, row = RD.ATTN_AMBER, RU.WordRow(sp)
+    o.win:SetSize(row and row.rowW or math.ceil(M.name * 3.4) * M.u, row and row.rowH or (M.name + 6) * M.u)
+    RU.Letters(o.word, M, row and math.min(M.name, M.foot - 2) or M.name)
+    o.word:ClearAllPoints()
+    o.word:SetPoint("LEFT", o.bar:GetStatusBarTexture(), "RIGHT", 5 * M.u, 0)
     o.word:SetTextColor(A[1], A[2], A[3], 1)
     ground(o.win, o.word, M, 5)
     NS.OV.Anchor(sp)
@@ -358,19 +396,35 @@ end
 --- Every person's two words laid out: sizes, letters, their ground. Out of a fight.
 function RU.Notices()
     local M = RU.sizes
-    local _, _, _, _, h = RU.StripAt(M)
+    local F = NS.FG and NS.FG.FLASH_RED or RD.COL.red
     for _, sp in ipairs(RD.spokes or {}) do
         local los, o = sp.los, sp.over
         if sp.ru and los then
-            los:SetSize(math.ceil(M.name * 3.4) * M.u, h * M.u)
-            RU.Letters(los.word, M, M.name)
-            ground(los, los.word, M, 5)
+            local row = RU.WordRow(sp)
+            los:SetSize(row and row.rowW or math.ceil(M.name * 3.4) * M.u, row and row.rowH or (M.name + 6) * M.u)
+            RU.Letters(los.word, M, row and math.min(M.name, M.foot - 2) or M.name)
+            local t = ground(los, los.word, M, 5)
+            los.word:ClearAllPoints()
+            if row then
+                los.word:SetPoint("LEFT", los, "LEFT", 5 * M.u, 0)
+                los.word:SetTextColor(RU.INK[1], RU.INK[2], RU.INK[3], 1)
+                t:ClearAllPoints()
+                t:SetAllPoints(los)
+                RU.Fill(t, { F[1] * RU.WORD_RED, F[2] * RU.WORD_RED, F[3] * RU.WORD_RED })
+            else
+                los.word:SetPoint("CENTER", los, "CENTER", 0, 0)
+                los.word:SetTextColor(F[1], F[2], F[3], 1)
+                RU.Fill(t, RU.GROUND)
+            end
+            local l = level(sp, row and RD.ROW_UP + 10 or 25)
+            if l then los:SetFrameLevel(l) end
             los.ruOn = true
             EN.PlaceWord(sp, "LOS")
         end
         if sp.ru and o then RU.OverWord(sp) end
     end
 end
+RU.WORD_RED = 0.70                                  -- how strong the red of a row that says LOS or RNG
 
 --- The two wide ones over the whole strip: locked out, and a sure crit (or the old synergy bar, a row of its own over it).
 function RU.Heads(set)

@@ -105,11 +105,10 @@ end
 --- What that is worth, and the stat that gives most of it.
 function WT.Score(gives, likes, skip)
     local sum, top, best = 0, 0, nil
-    local other, mine = false, false                  -- (crit goes with the stat beside it: a healer has nothing of a Mongoose)
-    for k in pairs(gives) do if k ~= "crit" then other, mine = true, mine or (likes[k] or 0) > 0 end end
+    -- (a chance to crit counts whatever stands beside it: 29 Dec, in a raid, "mini action missing mongoose" - a resto shaman's raid
+    -- list drinks it for the 2%, Forever's crit is one for blows and heals)
     for k, n in pairs(gives) do
         local v = n * (likes[k] or 0)
-        if k == "crit" and other and not mine then v = 0 end
         if skip and skip[k] then v = 0 end
         sum = sum + v
         if v > top or (v == top and v > 0 and k < best) then top, best = v, k end

@@ -310,7 +310,7 @@ function OV.Anchor(sp, win)
     if NS.EN and NS.EN.HeadSpot then win:SetPoint(NS.EN.HeadSpot("over", sp))
     else win:SetPoint("TOP", sp.heal, "BOTTOM", 0, -1) end
     local lvl = sp.heal.GetFrameLevel and sp.heal:GetFrameLevel()
-    if type(lvl) == "number" and win.SetFrameLevel then win:SetFrameLevel(lvl + 8) end
+    if type(lvl) == "number" and win.SetFrameLevel then win:SetFrameLevel(lvl + (NS.RU and NS.RU.WordRow and NS.RU.WordRow(sp) and 4 or 8)) end
 end
 
 --- Hand the bar its two numbers: max = what the unit is missing (secret, incoming heals taken off), value = the share

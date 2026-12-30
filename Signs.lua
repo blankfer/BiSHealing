@@ -202,10 +202,10 @@ function SG.CueSpot(sp)
 end
 
 --- The frame level of sign `i` (0 = the boss's), the most urgent on top: over the dead mark and the heal cue's word; on the row
---- just over the mana and their enemy (Whom.lua, +1 and +2) and under the cast, the kick and the cures (RD.ROW_UP).
+--- just over the mana, their enemy (Whom.lua, +1 and +2) and a wasted heal's word (+3) and under the cast, the kick and the cures (RD.ROW_UP).
 function SG.Level(bar, i)
     local l = bar.GetFrameLevel and num(bar:GetFrameLevel())
-    return l and l + (bar.isRow and 3 or 8) + math.min(i, SG.TOP) * SG.STEP or nil
+    return l and l + (bar.isRow and 4 or 8) + math.min(i, SG.TOP) * SG.STEP or nil
 end
 
 --- The row in a sign's colour, dark enough to read a word on.

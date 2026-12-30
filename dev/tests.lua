@@ -20044,7 +20044,7 @@ do
             t.SetValue, sp.en.bar.SetValue = kSet, kBar
             -- YOUR MANA THE SAME WAY, ONE SMOOTH BAR (Arn, 29 Dec: "can we not do the mana bar as segments and make it smooth")
             ;(function()
-                local g, s = RD.gauge, RU.strip
+                local g, s, EN = RD.gauge, RU.strip, NS.EN
                 RD.PaintMana()
                 local m = s.trail
                 ok(m and m:IsShown() and m.__value ~= nil and not pcall(function() return m.__value + 1 end), "a pale bar under your mana, your hidden number handed to it")
@@ -20080,6 +20080,36 @@ do
                 o.word:SetTextColor(1, 0, 1, 1)
                 RU.Notices()
                 ok(o.word.__color[2] == A[2], "and after every layout")
+                -- IN THE ROW OF THE PERSON IT IS ABOUT (Arn, 29 Dec: "los rng are all stacked on the left side, lets just use the recource bar for each person")
+                local seen, n = {}, 0
+                for _, q in ipairs(RD.spokes) do
+                    if q.unit and EN.HasFoot(q) then
+                        local at = q.los.points[1]
+                        n = n + 1
+                        ok(at[2] == q.foot and at[1] == "LEFT" and not seen[q.foot] and q.los.__w == q.foot.rowW and q.los.__h == q.foot.rowH, "LOS / RNG: the whole of their own row", tostring(q.unit))
+                        seen[q.foot] = true
+                    end
+                end
+                ok(n >= 4, "everybody with a row", n)
+                ok(sp.los.__level > sp.heal:GetFrameLevel() + RD.ROW_UP + 2, "over the interrupt and the cures: it answers your click")
+                ok(sp.over.win.points[1][2] == sp.foot and sp.over.win.__level == sp.heal:GetFrameLevel() + 4 and NS.SG.Level(sp.foot, 0) > sp.over.win.__level and sp.over.win.__level > sp.foot:GetFrameLevel() + 2, "OVH: their row too, over the mana, under what you must see", sp.over.win.__level)
+                RD.over = sp
+                local kO, kMove = RD.overRes, sp.los.SetPoint
+                RD.overRes = nil
+                ok(RD.HeardError("Out of range.") == "RANGE" and sp.los.word.__text == "RNG" and sp.los.points[1][2] == sp.foot, "a click out of range: said there")
+                RD.over, RD.overRes = nil, kO
+                sp.los:SetAlpha(0)
+                RD.SetSw("resbar", false) RD.Arm()
+                ok(sp.los.points[1][2] == sp.heal and sp.over.win.points[1][2] == sp.heal, "no such row: on the health, never on the mana")
+                RD.SetSw("resbar", true) RD.Arm()
+                ok(sp.los.points[1][2] == sp.foot, "and back")
+                RD.SetSw("alerts", false) RD.Arm()
+                ok(sp.los.points[1][2] == sp.heal and sp.los.word.__color[2] ~= RU.INK[2], "his choice: on the health")
+                RD.SetSw("alerts", true) RD.Arm()
+                RU.WordsBack(sp)
+                ok(not sp.los.ruGround:IsShown() and not sp.over.win.ruGround:IsShown() and sp.over.word.__color[1] == NS.OV.COLOUR[1] and sp.los.__w == 40, "the old deck gets its own words back")
+                RU.Notices()
+                ok(sp.los.ruGround:IsShown() and sp.los.__w == sp.foot.rowW, "and the new one again")
             end)()
             RD.SetSw("trail", false)
             RD.PaintHeal(sp)
@@ -20418,7 +20448,7 @@ do
 
             -- NOBODY TO ASK: the weights, off your own bags
             local pick = WT.Pick(EA.Bag(), WT.Likes("SHAMAN", 3))
-            ok(ids(pick) == "13444 20520 20747 249870 250341 250333 13511", "a healer's row, in the order you use it: potion, rune, oil, food, elixirs, flask", ids(pick))
+            ok(ids(pick) == "13444 20520 20747 249870 250341 250333 13452 13511", "a healer's row, in the order you use it: potion, rune, oil, food, elixirs, flask", ids(pick))
             ok(ids(WT.Pick(EA.Bag(), WT.Likes("WARRIOR", 2))) == "13442 13452", "the same bags for a warrior", ids(WT.Pick(EA.Bag(), WT.Likes("WARRIOR", 2))))
             ok(ids(WT.Pick(EA.Bag(), WT.Likes("ROGUE", 2))) == "13452", "a rage potion is no rogue's, whatever strength it gives", ids(WT.Pick(EA.Bag(), WT.Likes("ROGUE", 2))))
             LVL = 45

@@ -299,7 +299,7 @@ put{ keys = { "kicks" }, name = "Interrupt button", tip = "On the box of whoever
 put{ keys = { "cast" }, name = "Enemy cast bars", tip = "Grey when it cannot be stopped.", also = "castbar" }
 at("combat", "When your heal fails")
 put{ key = "sight", keys = { "alerts" }, heal = true, name = "Out of sight, out of reach", tip = "Where it says so when your heal did not go off.", also = "los line of range flash",
-    pick = { { true, "Over the frames" }, { false, "On their box" } }, get = function() return RD.Sw("alerts") end, set = function(v) RD.SetSw("alerts", v) end }
+    pick = { { true, "In the bar under it" }, { false, "On the health" } }, get = function() return RD.Sw("alerts") end, set = function(v) RD.SetSw("alerts", v) end }
 put{ opt = "overword", heal = true, name = "Too much healing", tip = "Says OVER when this much of your heal would be wasted.", also = "over waste",
     pick = { { 2, "Any of it" }, { 3, "More than half" }, { 4, "Three quarters" }, { 1, "Never" } }, get = optGet("overword"), set = optSet("overword") }
 put{ opt = "overbutton", heal = true, sub = true, rare = true, name = "Judge this click while I point", tip = "A click always judges the button you pressed.", also = "mouse",

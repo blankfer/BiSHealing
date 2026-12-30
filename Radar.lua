@@ -1840,7 +1840,7 @@ RD.SW = {
     { key = "kicks",  group = "THE FIGHT", name = "Kick buttons",             tip = "Your interrupt on a box when their target casts." },
     { key = "cures",  group = "THE FIGHT", name = "Cure chips",               tip = "A chip when they carry something you can remove." },
     { key = "cast",   group = "THE FIGHT", name = "Mini cast bars",           tip = "A red line under whoever a caster targets; grey when you cannot kick it." },
-    { key = "alerts", group = "THE FIGHT", name = "LOS / RANGE / OVER boxes", tip = "Three boxes on top for a failed heal or a big overheal. Off: the word shows on the box itself." },
+    { key = "alerts", group = "THE FIGHT", name = "LOS / RNG / OVH words", tip = "Out of sight, out of range, too much healing: said in the bar under that person's health. Off: on the health itself." },
     { key = "cc",     group = "THE FIGHT", name = "Loss of control box",      tip = "A fourth box on top: how long you are stunned, silenced, feared or locked out of a school, counting down." },
     -- 5 Dec 2026 (Arn: "a smart announcement only says it once per trigger"): Engineer.lua EN.LossSay
     { key = "ccsay",  group = "THE FIGHT", name = "Say when I'm locked out",  off = true,
@@ -2849,7 +2849,7 @@ RD.GTAG = { size = 12, col = { 0.56, 0.84, 0.69, 1 } }   -- art
 RD.MATE_WASH = { 1, 1, 1, 0.10 }
 --- THE ROW UNDER THE HEALTH, bottom to top: the resource bar (pip + 1), the signs (Signs.lua), then from here the enemy's
 --- cast, the kick and the cures. A sign never hides what you must press (27 Dec 2026, the notification row).
-RD.ROW_UP = 40
+RD.ROW_UP = 41
 --- One icon size for the whole deck: scaled with the smallest box (`minW`), never under 16 or over 22 px.
 function RD.IconPx(minW)
     if type(minW) ~= "number" then return RD.ICON_MAX end

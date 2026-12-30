@@ -40,7 +40,7 @@ FI.STEPS = {
       words = function() return "The time left on your " .. (FI.Timed() or "heal") .. "?" end, tip = "Yellow: cast now, it still counts." },
     { key = "edge", sw = { "edges", "shield" }, words = function() return "A red edge when somebody is about to die?" end, tip = "Amber comes first." },
     { key = "target", sw = { "target" }, words = function() return "Your target, and who it is hitting?" end, tip = "Beside your tank, on top." },
-    { key = "me", sw = { "fuel", "mana", "alerts", "cc" }, words = function() return "Your own mana on top?" end, tip = "In a fight, against the boss's health." },
+    { key = "me", sw = { "fuel", "mana", "cc" }, words = function() return "Your own mana on top?" end, tip = "In a fight, against the boss's health." },
     { key = "arr" },
     { key = "mini", sw = { "tools", "totems", "timers", "ctimers", "cbtns" }, can = function() return FI.HasBars() end,
       words = function() return "Mini action bars, for what you press in a fight?" end, tip = "Under the deck, from your own spells." },
