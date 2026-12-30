@@ -15,11 +15,11 @@ local _, NS = ...
 local GF, RD, FU, CR, RU = {}, NS.RD, NS.FU, NS.CR, NS.RU
 NS.GF = GF
 
--- one rank each, ten minutes long; `needs` = what the classic spell uses up (words for the tooltip only)
+-- one rank each, ten minutes long; `needs`, `item` = what one cast uses up
 GF.LIST = {
-    { key = "walk", name = "Water Walking", ids = { 546 }, learn = { 28 }, dur = 600, who = "all", needs = "Fish Oil" },
+    { key = "walk", name = "Water Walking", ids = { 546 }, learn = { 28 }, dur = 600, who = "all", needs = "Fish Oil", item = 17058 },
     { key = "breath", name = "Unending Breath", ids = { 5697 }, learn = { 16 }, dur = 600, who = "all" },
-    { key = "air", name = "Water Breathing", ids = { 131 }, learn = { 22 }, dur = 600, who = "all", needs = "Shiny Fish Scales" },
+    { key = "air", name = "Water Breathing", ids = { 131 }, learn = { 22 }, dur = 600, who = "all", needs = "Shiny Fish Scales", item = 17057 },
 }
 GF.LEFT = 60                                          -- under a minute left counts as not having it
 GF.WAIT = 2                                           -- a change heard: looked at once this much later
@@ -140,6 +140,17 @@ function GF.Can(fam)
     return not (ok and NS.Plain(can) == false)
 end
 
+--- What it uses up, in your bags: a number, nil = it uses nothing or the game does not say. THIS is the number on its button (29 Dec 2026,
+--- Arn: "says i have 20 on both i have 0" - it was how many people could use it; every other number on the bars is what you carry).
+GF.RED = { 1, 0.251, 0.220 }                          -- art
+function GF.Stock(fam)
+    local get = C_Item and C_Item.GetItemCount or GetItemCount
+    if not (fam.item and get) then return nil end
+    local ok, n = pcall(get, fam.item)
+    n = ok and NS.Plain(n)
+    return type(n) == "number" and n or nil
+end
+
 --- The next press, as a macro: "" = it does nothing. Second answer: who.
 function GF.Macro(fam)
     local unit = GF.Next(fam)
@@ -178,14 +189,22 @@ function GF.Aim(b, press)
     if press then return true end                         -- (a press asks no more than it must)
     b.many = GF.Count(fam)
     b.face:SetAlpha((unit or b.many > 0) and GF.Can(fam) and 1 or (RD.Faded and RD.Faded() or 0.2))
-    if b.many ~= b.manyWas then
-        b.manyWas = b.many
-        if b.manyText then b.manyText:SetText(b.many > 0 and b.many or "") b.manyBack:SetShown(b.many > 0) end
+    local says = GF.Stock(fam)
+    if says == nil and not fam.item and b.many > 0 then says = b.many end        -- (it uses nothing up: how many could use it)
+    says = says or ""
+    if says ~= b.manyWas then
+        b.manyWas = says
+        if b.manyText then
+            local c = says == 0 and GF.RED or RU.INK
+            b.manyText:SetTextColor(c[1], c[2], c[3], 1)
+            b.manyText:SetText(says)
+            b.manyBack:SetShown(says ~= "")
+        end
     end
     return true
 end
 
---- Its dress on the bars: how many still need it, bottom right, on solid ground.
+--- Its dress on the bars: the number bottom right, on solid ground.
 function GF.Dress(b, M)
     if not b.manyText then
         b.manyBack = b.face:CreateTexture(nil, "OVERLAY", nil, 1)
@@ -206,8 +225,10 @@ function GF.Tip(b)
     NS.RD.TipAt(b, "ANCHOR_TOP")
     GameTooltip:AddLine(fam.name:upper())
     if combat() then GameTooltip:AddLine("Not in a fight.", 1, 1, 1, true)
-    elseif not GF.Can(fam) then GameTooltip:AddLine("You cannot cast it now: mana" .. (fam.needs and (", or no " .. fam.needs) or "") .. ".", 1, 1, 1, true)
+    elseif GF.Stock(fam) == 0 then GameTooltip:AddLine("You have no " .. fam.needs .. ". Each cast uses one.", 1, 1, 1, true)
+    elseif not GF.Can(fam) then GameTooltip:AddLine("You cannot cast it right now.", 1, 1, 1, true)
     else GameTooltip:AddLine("Keep pressing: each press goes to the next player near you who does not have it.", 1, 1, 1, true) end
+    if fam.item and (b.many or 0) > 0 and not combat() then GameTooltip:AddLine(b.many .. " near you could use it.", 0.8, 0.8, 0.8, true) end
     GameTooltip:Show()
 end
 
@@ -239,6 +260,8 @@ function FU.OnTarget(...)                             -- another target: aimed a
 end
 GF.events = CreateFrame("Frame")
 GF.events:RegisterEvent("PLAYER_REGEN_DISABLED")
-GF.events:SetScript("OnEvent", function()
+GF.events:RegisterEvent("BAG_UPDATE_DELAYED")          -- (bought or used up: the number says so)
+GF.events:SetScript("OnEvent", function(_, e)
+    if e == "BAG_UPDATE_DELAYED" then GF.Soon() return end
     if GF.live then shown(function(b) b.face:SetAlpha(RD.Faded and RD.Faded() or 0.2) end) end
 end)

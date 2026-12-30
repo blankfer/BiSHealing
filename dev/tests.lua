@@ -20310,6 +20310,30 @@ do
             HAS.target = nil
             usable = false FU.Forget("target")
             ok(press() == "", "no mana or no reagent: nothing happens, nobody is walked past", press())
+            do      -- OUT OF FISH OIL (29 Dec, his picture: "20" on the button, none in the bags)
+                local kC, have = C_Item.GetItemCount, 0
+                C_Item.GetItemCount = function(id) if id == 17058 then return have end return 0 end
+                GF.Aim(b)
+                ok(b.manyText.__text == 0 and b.manyText.__color[2] < 0.3 and b.manyBack:IsShown(), "none left: a red 0, not how many could use it (Arn: \"says i have 20 on both i have 0\")", tostring(b.manyText.__text))
+                GF.Tip(b)
+                ok(table.concat(TIP.lines, " "):find("You have no Fish Oil", 1, true), "and its words say what is missing", TIP.lines[2])
+                have = 5
+                GF.Tip(b)
+                ok(not table.concat(TIP.lines, " "):find("Fish Oil", 1, true) and TIP.lines[2]:find("cannot cast", 1, true), "you have some: another reason", TIP.lines[2])
+                usable = true
+                local kT, later = rawget(_G, "C_Timer"), nil
+                _G.C_Timer = { After = function(_, f) later = f end }
+                GF.armed = nil
+                fire(GF.events, "BAG_UPDATE_DELAYED")
+                ok(later, "bought some: looked at again a moment later")
+                if later then later() end
+                _G.C_Timer = kT
+                ok(b.manyText.__text == 5 and b.manyText.__color[2] == NS.RU.INK[2], "what you carry, in white", tostring(b.manyText.__text))
+                have = secretNumber(3)
+                GF.Aim(b)
+                ok(GF.Stock(walk) == nil and GF.Stock(GF.LIST[2]) == nil and b.manyText.__text == "" and not b.manyBack:IsShown(), "the game hides the count: no number, never a wrong one", tostring(b.manyText.__text))
+                C_Item.GetItemCount = kC
+            end
             usable = true
             -- how many near you still need it
             local P = {}
@@ -20318,7 +20342,12 @@ do
             _G.C_NamePlate = { GetNamePlates = function() return P end }
             local calls = dofile("../_bisdev/dev/cost.lua").Count(function() GF.Aim(b) end)
             print(("   cost: one look at 12 name plates and the group = %d calls (every two seconds at most, out of a fight)"):format(calls))
-            ok(b.many == GF.PLATES - 1 and b.manyText.__text == GF.PLATES - 1, "the number on it: who still needs it, by their name plates", b.many)
+            ok(b.many == GF.PLATES - 1, "how many could use it, by their name plates", b.many)
+            local free = setmetatable({ def = { fam = GF.LIST[2] } }, { __index = b })
+            GF.Aim(free)
+            ok(free.many > 0 and b.manyText.__text == free.many, "a spell that uses nothing up: that is its number", tostring(b.manyText.__text))
+            GF.Tip(b)
+            ok(table.concat(TIP.lines, " "):find((GF.PLATES - 1) .. " near you", 1, true), "the others say it under the mouse", TIP.lines[#TIP.lines])
             ok(calls <= 420, "a full town square: in its budget", calls)
             HAS.nameplate1 = nil
             GF.Aim(b)
