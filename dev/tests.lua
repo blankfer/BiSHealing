@@ -394,10 +394,12 @@ local function newFrame(kind, name, parent)
     -- options' preview) died here on "index a nil value" - a mock harsher than the client is a lie too.
     function f:CreateLine()
         local l = autoMethods({ __shown = true })
-        function l:SetStartPoint(_, _, x, y) self.from = { x, y } end
-        function l:SetEndPoint(_, _, x, y) self.to = { x, y } end
+        function l:SetStartPoint(p, on, x, y) self.from, self.fromAt = { x, y }, { p, on } end
+        function l:SetEndPoint(p, on, x, y) self.to, self.toAt = { x, y }, { p, on } end
         function l:SetVertexColor(r, g, b, a) self.color = { r, g, b, a } end
         function l:SetThickness(w) self.thick = w end
+        self.__lines = self.__lines or {}
+        self.__lines[#self.__lines + 1] = l
         -- and its alpha, as the client's does (10 Nov 2026: the radar's view button shows one sign or the other)
         function l:SetAlpha(a) self.__alpha = a end
         function l:GetAlpha() return self.__alpha end
@@ -26533,7 +26535,7 @@ end)()
     --- A line by its key or its name; a press on it (`i` = one of its keys).
     local function line(page, key) for _, l in ipairs(TB.Lines(page)) do if l.key == key or l.name == key then return l end end end
     local function press(key, i) return TB.Act(assert(line(TB.page, key), "no line " .. key .. " on " .. TB.page), i) end
-    ok(#TB.PAGES == 9, "nine pages", #TB.PAGES)
+    ok(#TB.PAGES == 10, "ten pages", #TB.PAGES)
 
     -- your frames
     TB.Show("frames")
@@ -26549,7 +26551,7 @@ end)()
     press("num=off")
     ok(YO.Get("num") == nil, "Off")
     ok(line("frames", "ring") == nil, "what is rare is not shown at first")
-    press("More (6)")
+    press("More settings (6)")
     press("ring")
     ok(line("frames", "num=off") == nil, "one line open at a time")
     press("ring=target")
@@ -26632,8 +26634,7 @@ end)()
     local kSeed = d.bindsSeeded
     d.binds, d.bindsSeeded = { ["alt-middle"] = "Purge" }, nil                -- (an empty mouse is filled with the class's own again)
     TB.Show("clicks")
-    ok(#TB.Lines("clicks") == 1 and TB.got == nil, "one click set, none picked")
-    ok(TB.Bind("Healing Wave") == false, "first the click, then what it does")
+    ok(#TB.Lines("clicks") == 1 and TB.got[1] == "" and TB.got[2] == "left", "one click set; it starts on the left button, never on nothing")
     local q, kShift, kCtrl, kAlt = TB.f.pages.clicks, _G.IsShiftKeyDown, _G.IsControlKeyDown, _G.IsAltKeyDown
     local down = {}
     _G.IsShiftKeyDown, _G.IsControlKeyDown, _G.IsAltKeyDown = function() return down.s end, function() return down.c end, function() return down.a end
@@ -26671,6 +26672,123 @@ end)()
     ok(TB.Bind(nil) == false and FM.Get("shift-", "left") == "Chain Heal", "nothing is written in a fight")
     STATE.inCombat = false
     ok(TB.Bind(nil) and FM.Get("shift-", "left") == nil and #TB.Lines("clicks") == 1, "Take it off")
+    -- THE PAGE TELLS WHAT TO DO (Arn, 30 Dec: "I saw the vision for the keybind but that was because I know how to work them"): every button by name, its spells beside it
+    do
+        d.binds = { left = "Healing Wave", ["shift-wheelup"] = "Chain Heal" }
+        TB.Show("layout") TB.Show("clicks")
+        ok(#q.rows == 7 and q.rows[1].label:GetText() == "Left click" and q.rows[7].label:GetText() == "Thumb 2", "all seven of a mouse, by name", #q.rows)
+        for _, s in ipairs(FM.SLOTS) do local n = 0 for _, b in ipairs(q.rows) do if b.slot == s.key then n = n + 1 end end ok(n == 1, "each once: " .. s.key, n) end
+        ok(q.rows[1].word:GetText():find("Healing Wave", 1, true) and q.rows[1].stay and q.rows[1].kind == "fill" and q.rows[2].word:GetText() == "Nothing" and not q.rows[2].stay, "what each does; the left one is looked at", q.rows[1].word:GetText())
+        ok(q.mods[1].word:GetText() == "No key (1)" and q.mods[2].word:GetText() == "Shift (1)" and q.mods[4].word:GetText() == "Alt", "how many stand under each key", q.mods[1].word:GetText(), q.mods[2].word:GetText())
+        local pk = TB.f.pick
+        ok(pk:IsShown() and not TB.f.stage:IsShown() and pk.title:GetText() == "Left click", "beside it, in place of the pretend people: what it may do", pk.title:GetText())
+        local function pick(name) for _, b in ipairs(pk.rows) do if b:IsShown() and b.x.name == name then return b end end end
+        ok(pick("Nothing") and pick("Healing Wave") and pick("Healing Wave").stay and not pick("Nothing").stay, "by name, and the one that is on it stays down")
+        q.mods[2]:GetScript("OnClick")(q.mods[2])
+        ok(TB.got[1] == "shift-" and TB.got[2] == "left" and q.rows[1].word:GetText() == "Nothing" and pick("Nothing").stay and pk.title:GetText() == "Shift + left click", "with Shift: another seven", pk.title:GetText())
+        pick("Chain Heal"):GetScript("OnClick")(pick("Chain Heal"))
+        ok(FM.Get("shift-", "left") == TB.Choices()[1].cast or FM.Get("shift-", "left"):find("Chain Heal", 1, true), "pressed: it does that", tostring(FM.Get("shift-", "left")))
+        ok(q.rows[1].word:GetText():find("Chain Heal", 1, true) and q.mods[2].word:GetText() == "Shift (2)", "and the line says so at once", q.rows[1].word:GetText())
+        pick("Nothing"):GetScript("OnClick")(pick("Nothing"))
+        ok(FM.Get("shift-", "left") == nil, "Nothing takes it off")
+        q.rows[4]:GetScript("OnClick")(q.rows[4])
+        ok(TB.got[1] == "shift-" and TB.got[2] == "wheelup" and pick("Chain Heal").stay, "another line of it")
+        -- a key held down turns the page to it, and it stays when you let go
+        down = { a = true }
+        q.ear:GetScript("OnEvent")(q.ear, "MODIFIER_STATE_CHANGED", "LALT", 1)
+        ok(TB.got[1] == "alt-" and TB.got[2] == "wheelup" and q.mods[4].stay, "Alt held: its seven", TB.got[1])
+        down = {}
+        q.ear:GetScript("OnEvent")(q.ear, "MODIFIER_STATE_CHANGED", "LALT", 0)
+        ok(TB.got[1] == "alt-", "let go: it stays, so you can pick")
+        TB.Close() down = { s = true }
+        ok(TB.Held() == false, "not while the window is away")
+        TB.Show("layout") ok(TB.Held() == false and TB.got == nil and TB.f.stage:IsShown() and not pk:IsShown(), "nor on another page; the pretend people are back")
+        down = {}
+        TB.Show("clicks")
+        q.who[2]:GetScript("OnClick")(q.who[2])
+        ok(TB.side == "harm:" and q.who[2].stay and not q.who[1].stay and pk.now:GetText() == "on an enemy does:" and q.rows[1].word:GetText() == "Nothing", "an enemy: its own seven", pk.now:GetText())
+        q.who[1]:GetScript("OnClick")(q.who[1])
+        FM.CursorSpell = function() return "Chain Heal" end
+        q.rows[3]:GetScript("OnReceiveDrag")(q.rows[3])
+        ok(FM.Get("", "middle") == "Chain Heal" and TB.got[2] == "middle", "a spell dropped on a line of the page", tostring(FM.Get("", "middle")))
+        FM.CursorSpell = kCur
+        -- more to pick than fits: the wheel, with an end
+        local kCh = TB.Choices
+        TB.Choices = function() local t = {} for i = 1, 20 do t[i] = { cast = "S" .. i, name = "S" .. i, icon = 1 } end return t end
+        for _ = 1, 30 do pk:GetScript("OnMouseWheel")(pk, -1) end
+        ok(pk.at == 21 - pk.n and pk.rows[pk.n].x.name == "S20" and pk.grip:IsShown(), "down to the last one", pk.at)
+        for _ = 1, 30 do pk:GetScript("OnMouseWheel")(pk, 1) end
+        ok(pk.at == 0 and pk.rows[1].x.name == "Nothing", "and up again")
+        TB.Choices = kCh
+        TB.Paint()
+        d.binds = { ["alt-middle"] = "Purge" }
+    end
+    -- KEYS: what stands up can be pressed, what lies deep only tells you something
+    do
+        TB.Show("frames")
+        local L = TB.f.pages.frames.list
+        TB.open, TB.more, L.at = nil, {}, 0
+        TB.Paint()
+        local function at(key) for i = 1, L.n do local b = L.rows[i] if b and b:IsShown() and b.line.key == key then return b end end end
+        local b = at("num")
+        ok(b.cap:IsShown() and b.cap.word:GetText() == "Off" and b.cap.way == "down" and b.says:GetText() == "", "a line that opens carries a key with what it is now, and an arrow down", b.cap.way)
+        local function top() return b.cap.face.points[1][5] end
+        ok(top() == 0 and b.cap.light:IsShown(), "it stands up")
+        b:GetScript("OnMouseDown")(b)
+        ok(top() == -TB.PUSH and not b.cap.light:IsShown(), "a press anywhere on the line takes it down", top())
+        b:GetScript("OnMouseUp")(b)
+        ok(top() == 0, "and let go it comes up")
+        b.cap:GetScript("OnMouseDown")(b.cap) b.cap:Hide() b.cap:GetScript("OnHide")(b.cap) b.cap:Show()
+        ok(top() == 0, "gone while it was held: up again next time")
+        b.cap:GetScript("OnClick")(b.cap)
+        b = at("num")
+        ok(TB.open == "num" and b.cap.stay and top() == -TB.PUSH and b.cap.way == "up", "open: it stays down, the arrow up")
+        local o1, o2 = at("num=off"), at("num=lost")
+        ok(o1.big:IsShown() and o1.big.stay and o1.big.kind == "fill" and not o2.big.stay and o2.big.kind == "card", "one of several: the one that is on is down and lit")
+        ok(o1.tray:IsShown() and o1.lip:IsShown() and o2.tray:IsShown() and not o2.lip:IsShown() and not b.tray:IsShown(), "they lie in a tray of their own under it")
+        o2.big:GetScript("OnClick")(o2.big)
+        ok(YO.Get("num") == "lost" and at("num=lost").big.stay and not at("num=off").big.stay, "another one: the first comes up")
+        YO.Set("num", nil) TB.open = nil L.at = 0 TB.Paint()
+        b = at("dim")
+        ok(b.keys[3]:IsShown() and b.keys[4]:IsShown() and b.hole:IsShown() and b.hole.word:GetText():find("%%$") and not (b.cap and b.cap:IsShown()), "a number lies in a hole between its two keys", b.hole.word:GetText())
+        b = at("names")
+        ok(b.hold:IsShown() and not (b.cap and b.cap:IsShown()) and not (b.hole and b.hole:IsShown()), "a plain switch has only its knob")
+        ok(TB.f.note:GetText() ~= "" , "nothing pointed at: the foot says what to do")
+        -- new lines come in, the old ones do not move; off with "Animations"
+        local kRoll, came = TB.RollIn, {}
+        TB.RollIn = function(f) came[#came + 1] = f.line.key return true end
+        press("num")
+        ok(table.concat(came, " ") == "num=off num=lost num=pct", "only what is new comes in", table.concat(came, " "))
+        came = {} TB.Paint() ok(#came == 0, "once") press("num") ok(#came == 0, "closing brings nothing")
+        TB.RollIn = kRoll
+        local f = CreateFrame("Frame")
+        local kSwR = RD.Sw("roll")
+        RD.SetSw("roll", false) ok(TB.RollIn(f, 1) == false and not f.come, "Animations off: they just stand there")
+        RD.SetSw("roll", true) ok(TB.RollIn(f, 1) and TB.RollIn(f, 2) and f.come, "on: they come in")
+        RD.SetSw("roll", kSwR)
+        -- the grip: as far as it is pulled, never past the ends
+        TB.more = { frames = true } TB.Paint()
+        local most = #L.lines - L.n
+        ok(L.rail:IsShown() and most > 0, "more than fits: a groove with a grip")
+        L.at = 0 L:Slide(0, L:GetHeight()) ok(L.at == most, "pulled down: the last line", L.at, most)
+        L:Slide(most, -L:GetHeight()) ok(L.at == 0, "and up: the first", L.at)
+        L:Slide(0, (L:GetHeight() - L.thumb:GetHeight()) / 2) ok(math.abs(L.at - most / 2) <= 1, "half way: the middle", L.at)
+        local kCP = _G.GetCursorPosition
+        _G.GetCursorPosition = function() return 0, 500 end
+        L.thumb:GetScript("OnMouseDown")(L.thumb) ok(L.thumb:GetScript("OnUpdate"), "held: it follows")
+        L.thumb:GetScript("OnMouseUp")(L.thumb) ok(not L.thumb:GetScript("OnUpdate"), "let go: nothing runs")
+        _G.GetCursorPosition = kCP
+        TB.more = {} L.at = 0 TB.Show("controls") ok(not TB.f.pages.controls.list.rail:IsShown(), "a short page has none")
+        -- by day and by night a key is told from what it stands on, and from what lies deep
+        local G2, kRgb = BiSTheme.Glass, BiSTheme.Glass.rgb
+        for name, c in pairs({ night = { ground = { 0, 0, 0 }, ink = { 1, 1, 1 }, fill = { 0.04, 0.44, 0.88 } }, day = { ground = { 0.96, 0.96, 0.98 }, ink = { 0.1, 0.08, 0.15 }, fill = { 0.04, 0.44, 0.88 } } }) do
+            G2.rgb = function(n) return unpack(c[n]) end
+            local function sum(part) local r, g, b2 = TB.Shade(part) return r + g + b2 end
+            ok(sum("cap") - sum("foot") > 0.2 and sum("cap") - sum("well") > 0.2 and sum("light") >= sum("cap") and sum("shade") < sum("well") + 0.001 and sum("over") ~= sum("cap"), name .. ": up is light, deep is dark", sum("cap"), sum("foot"), sum("well"))
+            ok(sum("filllight") > sum("fill") and sum("fillfoot") < sum("fill"), name .. ": the lit one too")
+        end
+        G2.rgb = kRgb
+    end
     _G.IsShiftKeyDown, _G.IsControlKeyDown, _G.IsAltKeyDown = kShift, kCtrl, kAlt
 
     -- THE SETTINGS, SORTED (Arn, 29 Dec 2026): one list, each thing once, none lost
@@ -26725,7 +26843,7 @@ end)()
             local few, seen, rare = TB.Lines(p.key), {}, 0
             for _, e in ipairs(TB.CAT) do if e.page == p.key and e.rare and TB.For(e) then rare = rare + 1 ok(line(p.key, e.key) == nil, "rare: " .. e.key) end end
             local l = few[#few]
-            ok((l.kind == "more") == (rare > 0) and (rare == 0 or l.name == "More (" .. rare .. ")"), "how many more: " .. p.key, l.name)
+            if p.key ~= "clicks" then ok((l.kind == "more") == (rare > 0) and (rare == 0 or l.name == "More settings (" .. rare .. ")"), "how many more: " .. p.key, l.name) end
             TB.Show(p.key)
             if rare > 0 then TB.Act(l) end
             for _, q in ipairs(TB.Lines(p.key)) do
@@ -26733,8 +26851,17 @@ end)()
                 ok(q.kind ~= "switch" or type(TB.IsOn(q)) == "boolean", "on or off, nothing between: " .. tostring(q.key))
                 ok(q.kind ~= "choice" or q.says, "it says what it is now: " .. tostring(q.key))
             end
-            for _, e in ipairs(TB.CAT) do if e.page == p.key and TB.For(e) then ok(seen[e.key], "it stands there: " .. e.key) end end
-            if rare > 0 then press("Fewer") ok(#TB.Lines(p.key) == #few, "Fewer: as before") end
+            for _, e in ipairs(TB.CAT) do if e.page == p.key and p.key ~= "clicks" and TB.For(e) then ok(seen[e.key], "it stands there: " .. e.key) end end
+            -- (30 Dec, Arn: "when I click more I imagine it's going to show me something at the bottoms but what it does is show stuff on the previous stuff up top")
+            if rare > 0 then
+                local all, moved = TB.Lines(p.key), nil
+                for i = 1, #few - 1 do if (all[i].key or all[i].name) ~= (few[i].key or few[i].name) then moved = all[i].name end end
+                ok(not moved and all[#few].kind == "more" and #all > #few, "More opens under itself, nothing over it moves: " .. p.key, moved)
+                for i = 1, #few do ok(not (TB.BY[all[i].key or ""] and TB.BY[all[i].key].rare), "no rare one over the key: " .. p.key, all[i].name) end
+                local list = TB.f.pages[p.key].list
+                ok(list.at <= #few - 1 and list.at + list.n > #few and list.rows[#few - list.at].line.kind == "more", "the key stays in sight, with what it opened under it: " .. p.key, list.at, #few)
+            end
+            if rare > 0 then press("Fewer settings") ok(#TB.Lines(p.key) == #few, "Fewer: as before") end
         end
 
         -- a switch turns what it stands for, all of it, and reads on while any is
@@ -26966,12 +27093,12 @@ end)()
         TB.Mine = function(k) return k ~= "timers" and kMine(k) end
         ok(line("bars", "timers") == nil and line("bars", "totemorder") == nil, "no totem times, no order of them")
         TB.Mine = kMine
-        for key, home in pairs({ clicks = "controls", share = "general" }) do
+        for key, home in pairs({ share = "general" }) do
             TB.Show(key)
             local kinds, real = {}, {}
             for i, b in ipairs(TB.f.nav) do real[i] = b.Kind b.Kind = function(_, k) kinds[i] = k end end
             TB.Paint()
-            for i, p in ipairs(TB.PAGES) do TB.f.nav[i].Kind = real[i] ok((kinds[i] == "card") == (p.key == home), key .. " stands behind " .. home, p.key, kinds[i]) end
+            for i, p in ipairs(TB.PAGES) do TB.f.nav[i].Kind = real[i] ok((kinds[i] == "fill") == (p.key == home) and (TB.f.nav[i].stay or false) == (p.key == home), key .. " stands behind " .. home, p.key, kinds[i]) end
             TB.Paint()
             ok(TB.f.back:IsShown(), "with a way back")
         end
@@ -27107,7 +27234,7 @@ end)()
             local a, b = z.Say()
             ok(type(a) == "string" and type(b) == "string", "and says what it found: " .. z.id, tostring(a), tostring(b))
             -- (live, the first run: both hints of the clicks page ended in dots. 374 wide holds 50 letters of the one, 58 of the other)
-            if TB.f.pages.clicks and z.title == "clicks" then local q = TB.f.pages.clicks ok(#q.head:GetText() <= 56 and #q.ask:GetText() <= 50, "the hints fit their line: " .. z.id, q.head:GetText(), q.ask:GetText()) end
+            if TB.f.pages.clicks and z.title == "clicks" then local q = TB.f.pick ok(#q.title:GetText() <= 26 and #q.now:GetText() <= 34, "the words fit their line: " .. z.id, q.title:GetText(), q.now:GetText()) end
             ok(#TB.f.party.boxes == 5 and TB.f.party.boxes[5].name:GetText() ~= nil and TB.f.party.boxes[5].hp.__w ~= nil, "the whole pretend party stands: " .. z.id)
             z.Clear()
             ok(not TB.f:IsShown() and TB.got == nil, "and goes again: " .. z.id)

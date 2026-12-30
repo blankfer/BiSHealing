@@ -1,8 +1,9 @@
 --[[ THE TABLET (28 Dec 2026): ONE WINDOW FOR EVERYTHING IN HEALING. Arn: "people are sticklers about their frames so we make a whole thing where they can customize
   colors and all that stuff when we make a new options window and a new binds window"; his picks of https://claude.ai/artifact/Fyq7SKp9QZZEg8z7NG6PGu: words at the
   side, a click is set by pressing it on a box. Mine where he left it open: the pretend party stands in the window, a few good looks come first.
-    Nine pages (29 Dec 2026, sorted the way the game sorts its own options), a search on top, what is rare under "More". WHAT stands on them is one list: Pages.lua.
-    Your clicks     a page behind Controls: press the box the way you want to click, then pick what it does (Mouse.lua's binds)
+    Ten pages (29 Dec 2026, sorted the way the game sorts its own options), a search on top, what is rare under "More", BELOW it (30 Dec: it opened above the key and nobody
+                    saw what came). What can be pressed stands up as a key, what only tells you something lies deep (TB.Key, well). WHAT stands on them is one list: Pages.lua.
+    Your clicks     every button of the mouse by name, what it may do beside it; or press the box the way you want to click (Mouse.lua's binds)
     Share           a page behind General: the line that carries how yours is set
   It keeps nothing of its own but its place: every press goes through the setters the old windows use. They stay until this one was seen working.
   Look, keys and letters are the family's (Libs\BiSKit\Glass.lua). NOTHING SECURE IN HERE. Never in a fight: it goes when one starts and does not open in one.
@@ -13,12 +14,12 @@ NS.TB = TB
 
 TB.W, TB.H, TB.NAV, TB.SIDE = 800, 560, 146, 252                 -- 1.43 to 1
 TB.FIND = 150                                                     -- the search box
-TB.ROW, TB.ROWS = 28, 15                                          -- a line of a list; how many stand on a page
-TB.PAGES = { { key = "frames", word = "Frames" }, { key = "layout", word = "Layout" }, { key = "controls", word = "Controls" }, { key = "bars", word = "Action bars" },
+TB.ROW, TB.ROWS = 30, 14                                          -- a line of a list; how many stand on a page
+TB.PAGES = { { key = "frames", word = "Frames" }, { key = "layout", word = "Layout" }, { key = "clicks", word = "Your clicks" }, { key = "controls", word = "Controls" }, { key = "bars", word = "Action bars" },
              { key = "buffs", word = "Buffs and debuffs" }, { key = "combat", word = "Combat" }, { key = "sound", word = "Sound" }, { key = "connected", word = "Connected" },
              { key = "general", word = "General" } }
 --- Pages behind one of them: the word on top, and whose key at the side stays lit.
-TB.BEHINDS = { clicks = { "Your clicks", "controls" }, share = { "Share", "general" }, find = { "Search" } }
+TB.BEHINDS = { share = { "Share", "general" }, find = { "Search" } }
 --- What the older words open: the page, and what stands open on it.
 TB.DOORS = { trinkets = { "bars", "trinket13" }, cues = { "buffs" }, buffs = { "buffs", "watch" } }
 TB.more = {}                                                      -- the pages whose rare settings are shown
@@ -207,7 +208,10 @@ end
 --- A press on a line. `i` = which of its keys (an order's word, 3 and 4 = a number's - and +), `row` = the line on the screen.
 function TB.Act(l, i, row)
     local why
-    local was = TB.open
+    local was, more = TB.open, TB.more[TB.page or ""]
+    local p = TB.f and TB.f.pages[TB.page or ""]
+    local stood = {}
+    for _, q in ipairs(p and p.list and p.list.lines or {}) do stood[q.key or q.name] = true end
     TB.lit = nil
     if l.kind == "bind" then
         if not TB.Drop(l.mod, l.slot) then TB.got = { l.mod, l.slot } end
@@ -219,17 +223,20 @@ function TB.Act(l, i, row)
         why = quiet(l.by, i == 3 and -1 or 1)
     elseif l.act then why = quiet(l.act, row)
     else return false end
-    if TB.open ~= was then TB.Reveal() end
+    if TB.open ~= was then TB.Reveal() elseif TB.more[TB.page or ""] and not more then TB.Reveal("more") end
+    TB.was = (TB.open ~= was or TB.more[TB.page or ""] ~= more) and stood or nil                     -- (what is new on the page rolls in, once)
     TB.Paint()
+    TB.was = nil
     if type(why) == "string" then TB.Say(why) end
     return true
 end
 
 -- ------------------------------------------------------------------ the window
 local G
+TB.HINT = { "Point at a setting to read what it does.", clicks = "Pick a click, then a spell beside it.", share = "" }
 function TB.Say(text)
     local f = TB.f
-    if f then f.note:SetText(text and text ~= "" and text or "") end
+    if f then f.note:SetText(text and text ~= "" and text or TB.HINT[TB.page] or TB.HINT[1]) end
 end
 local function text(p, size, name, x, y, w, o)
     local s = G.Text(p, size, name, o or { how = "LEFT" })
@@ -242,121 +249,342 @@ local function tells(b, tip)
     b:HookScript("OnEnter", function(self) TB.Say(type(tip) == "function" and tip(self) or tip) end)
     b:HookScript("OnLeave", function() TB.Say("") end)
 end
---- A row of keys, one of them on: { { value, word }, ... }.
-local function seg(p, y, title, list, get, set)
-    local s = { keys = {} }
-    s.title = text(p, 13, "dim", 0, y, nil, { how = "LEFT", text = title })
-    local x = 0
-    for i, v in ipairs(list) do
-        local b = G.Key(p, { word = v[2], h = 26, w = 56, fit = true, fn = function() set(v[1]) TB.Paint() end })
-        if i == 1 then b:SetPoint("TOPLEFT", p, "TOPLEFT", 0, y - 18) else b:SetPoint("LEFT", s.keys[i - 1], "RIGHT", 6, 0) end
-        s.keys[i] = b
+-- ------------------------------------------------------------------ KEYS YOU CAN PRESS (30 Dec 2026)
+-- Arn: "the button making it feel more tactile is made it like 10 times better. For the setting think of it the same way, the look and feel".
+-- The deck's rule (RU.Key) in this window: WHAT STANDS UP CAN BE PRESSED, WHAT LIES DEEP ONLY TELLS YOU SOMETHING. A key is a cap on a dark foot; pressed it goes
+-- down, and what is picked or open stays down. Nothing secure here, so the cap really moves. The colours are mixed from the look that is on, by day and by night.
+TB.FOOT, TB.PUSH = 3, 2                                            -- how high a cap stands, how far a press takes it
+local WORN = setmetatable({}, { __mode = "k" })
+local function mix(a, b, t) return a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t end
+local BLACK, WHITE = { 0, 0, 0 }, { 1, 1, 1 }                      -- art
+--- The colour of a part: "cap", "over" (the mouse on it), "foot", "light" (its upper edge), "well", "shade" (a well's upper edge), and the picked key's four.
+function TB.Shade(part)
+    local g, ink, fill = { G.rgb("ground") }, { G.rgb("ink") }, { G.rgb("fill") }
+    local day = g[1] + g[2] + g[3] > 1.5
+    if part == "cap" then if day then return 1, 1, 1 end return mix(g, ink, 0.17)
+    elseif part == "over" then return mix(g, ink, day and 0.04 or 0.25)
+    elseif part == "foot" then return mix(g, ink, day and 0.30 or 0.08)
+    elseif part == "light" then if day then return 1, 1, 1 end return mix(g, ink, 0.36)
+    elseif part == "well" then return mix(g, ink, day and 0.08 or 0.065)
+    elseif part == "shade" then if day then return mix(g, ink, 0.22) end return mix(g, BLACK, 0.6)
+    elseif part == "fill" then return fill[1], fill[2], fill[3]
+    elseif part == "fillover" then return mix(fill, WHITE, 0.12)
+    elseif part == "fillfoot" then return mix(fill, BLACK, 0.45)
+    elseif part == "filllight" then return mix(fill, WHITE, 0.35) end
+end
+local function wear(o, part)
+    WORN[o] = part
+    local r, g, b = TB.Shade(part)
+    o:SetColorTexture(r, g, b, 1)
+    return o
+end
+--- Another look, or the day turned to night: all of them again.
+function TB.Dress() for o, part in pairs(WORN) do wear(o, part) end end
+--- A place that lies deep: `r` = its corner (nil = square).
+local function well(f, r)
+    f.well = wear(r and G.Rounded(f, "BACKGROUND", r) or f:CreateTexture(nil, "BACKGROUND"), "well")
+    f.well:SetAllPoints(f)
+    f.lip = wear(f:CreateTexture(nil, "BORDER"), "shade")
+    f.lip:SetPoint("TOPLEFT", f, "TOPLEFT", r or 0, 0) f.lip:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(r or 0), 0) f.lip:SetHeight(1)
+    return f
+end
+local CHEV = { down = { { -4, 2, 0, -2 }, { 0, -2, 4, 2 } }, up = { { -4, -2, 0, 2 }, { 0, 2, 4, -2 } }, next = { { -2, 4, 2, 0 }, { 2, 0, -2, -4 } } }
+--- A key. o = { word, w, h, size, fit = as wide as its word, left = the word at its left, kind = "card" or "fill", fn }.
+function TB.Key(parent, o)
+    local b = CreateFrame("Button", nil, parent)
+    local r = 7
+    b:SetSize(o.w or 80, o.h or 28)
+    b.foot = G.Rounded(b, "BACKGROUND", r)
+    local face = CreateFrame("Frame", nil, b)
+    b.face = face
+    if face.EnableMouse then face:EnableMouse(false) end
+    b.ground = G.Rounded(face, "BACKGROUND", r)
+    b.light = face:CreateTexture(nil, "ARTWORK")
+    b.light:SetPoint("TOPLEFT", face, "TOPLEFT", r - 2, 0) b.light:SetPoint("TOPRIGHT", face, "TOPRIGHT", 2 - r, 0) b.light:SetHeight(1)
+    b.word = G.Text(face, o.size or 13, "ink", { how = o.left and "LEFT" or "CENTER" })
+    b.word:SetPoint(o.left and "LEFT" or "CENTER", face, o.left and "LEFT" or "CENTER", o.left and 10 or 0, 0)
+    local function place()
+        local down = b.stay or b.down
+        local at = down and TB.PUSH or 0
+        face:ClearAllPoints()
+        face:SetPoint("TOPLEFT", b, "TOPLEFT", 0, -at) face:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, TB.FOOT - at)
+        b.light:SetShown(not down)
     end
-    function s:Paint() for i, v in ipairs(list) do self.keys[i]:Kind(get() == v[1] and "fill" or "card") end end
-    return s
+    local function colour()
+        local f = b.kind == "fill"
+        wear(b.ground, f and (b.over and "fillover" or "fill") or b.over and "over" or "cap")
+        wear(b.foot, f and "fillfoot" or "foot") wear(b.light, f and "filllight" or "light")
+        G.Wear(b.word, "ink", f and "onFill" or b.dull and "dim" or "ink")
+        for _, l in ipairs(b.lines or {}) do G.Wear(l, "tint", f and "onFill" or "ink") end
+    end
+    --- "fill" = the one that is picked; `dull` = its word says that there is nothing.
+    function b:Kind(kind, dull)
+        kind = kind == "fill" and "fill" or "card"
+        if self.kind == kind and self.dull == (dull or nil) then return end
+        self.kind, self.dull = kind, dull or nil
+        colour()
+    end
+    --- It stays down: picked, or what it opens is open.
+    function b:Stay(on) if (self.stay or false) ~= (on and true or false) then self.stay = on and true or nil place() end end
+    function b:Press(on)
+        if (self.down or false) == (on and true or false) then return end
+        self.down = on and true or nil
+        place()
+        if on and NS.PS and NS.PS.Click then NS.PS.Click() end
+    end
+    function b:Say(word)
+        if self.said == word then return end
+        self.said = word
+        self.word:SetText(word)
+        if o.fit then G.fits[self] = o.w or 0 self:Room() end
+    end
+    function b:Room() self:SetWidth(math.max(o.w or 0, math.ceil(self.word:GetStringWidth() or 0) + 24)) end
+    --- A small arrow at its right: "down" (it opens under it), "up" (it is open), "next" (it goes to another page), nil.
+    function b:Chev(way)
+        if self.way == way then return end
+        self.way = way
+        self.lines = self.lines or {}
+        for i = 1, 2 do
+            local l = self.lines[i]
+            if not l and way then
+                l = face:CreateLine(nil, "OVERLAY")
+                l:SetTexture(G.WHITE) l:SetThickness(1.5)
+                self.lines[i] = l
+            end
+            if l then l:SetShown(way ~= nil) end
+            if way then local p = CHEV[way][i] l:SetStartPoint("RIGHT", face, p[1] - 14, p[2]) l:SetEndPoint("RIGHT", face, p[3] - 14, p[4]) end
+        end
+        colour()
+    end
+    b:SetScript("OnEnter", function(self) self.over = true colour() end)
+    b:SetScript("OnLeave", function(self) self.over = nil colour() end)
+    b:SetScript("OnMouseDown", function(self) self:Press(true) end)
+    b:SetScript("OnMouseUp", function(self) self:Press(false) end)
+    b:SetScript("OnHide", function(self) self.over = nil self:Press(false) colour() end)
+    if o.fn then b:SetScript("OnClick", o.fn) end
+    b:Kind(o.kind)
+    b:Say(o.word or "")
+    place()
+    return b
+end
+--- What just came is brought in: from a little under its place, one line after the other. Off with "Animations".
+function TB.RollIn(f, i)
+    if not (RD.Sw("roll") and f.CreateAnimationGroup) then return false end
+    if not f.come then
+        local ok, g = pcall(f.CreateAnimationGroup, f)
+        if not (ok and g) then return false end
+        local under, up, a = g:CreateAnimation("Translation"), g:CreateAnimation("Translation"), g:CreateAnimation("Alpha")
+        under:SetOffset(0, -8) under:SetDuration(0) under:SetOrder(1)
+        up:SetOffset(0, 8) up:SetOrder(2)
+        a:SetFromAlpha(0) a:SetToAlpha(1) a:SetOrder(2)
+        f.come, f.comeUp, f.comeIn = g, up, a
+    end
+    f.come:Stop()
+    local secs = 0.12 + math.min(i or 0, 8) * 0.02
+    f.comeUp:SetDuration(secs) f.comeIn:SetDuration(secs)
+    f.come:Play()
+    return true
 end
 TB.BUILD = {}
 TB.PAINT = {}
 
---- A list that rolls with the wheel: `rows` lines of TB.Lines(page), the rest under them.
+--- A list that rolls with the wheel or by its grip: `rows` lines of TB.Lines(page), the rest under them.
 local function list(p, page, y, rows, w)
     local L = CreateFrame("Frame", nil, p)
     L:SetPoint("TOPLEFT", p, "TOPLEFT", 0, y) L:SetSize(w, rows * TB.ROW)
     L.at, L.rows, L.n, L.page = 0, {}, rows, page
     L:EnableMouseWheel(true)
     L:SetScript("OnMouseWheel", function(self, d) self.at = self.at - d * 3 self:Paint() end)
-    L.thumb = G.Wear(L:CreateTexture(nil, "OVERLAY"), "ground", "dim", 0.6)
-    L.thumb:SetWidth(3)
+    -- how much more there is: a groove with a grip in it
+    local rail = CreateFrame("Frame", nil, L)
+    L.rail = well(rail, 4)
+    rail:SetPoint("TOPRIGHT", L, "TOPRIGHT", 2, 0) rail:SetPoint("BOTTOMRIGHT", L, "BOTTOMRIGHT", 2, 0) rail:SetWidth(10)
+    L.thumb = TB.Key(rail, { w = 10, h = 40 })
+    --- The grip `far` points lower (or higher) than it was taken at.
+    function L:Slide(from, far)
+        local most, free = math.max(0, #self.lines - self.n), self:GetHeight() - self.thumb:GetHeight()
+        if most == 0 or free <= 0 then return end
+        self.at = math.floor(from + far * most / free + 0.5)
+        self:Paint()
+    end
+    local function cursor() local _, cy = GetCursorPosition() return cy / math.max(0.01, L:GetEffectiveScale()) end
+    L.thumb:HookScript("OnMouseDown", function(self)
+        local y0, at0 = cursor(), L.at
+        self:SetScript("OnUpdate", function() L:Slide(at0, y0 - cursor()) end)                     -- cost: only while the grip is held
+    end)
+    for _, s in ipairs({ "OnMouseUp", "OnHide" }) do L.thumb:HookScript(s, function(self) self:SetScript("OnUpdate", nil) end) end
     local function row(i)
         local b = CreateFrame("Button", nil, L)
-        b:SetPoint("TOPLEFT", L, "TOPLEFT", 0, -(i - 1) * TB.ROW) b:SetSize(w - 12, TB.ROW)
+        b:SetPoint("TOPLEFT", L, "TOPLEFT", 0, -(i - 1) * TB.ROW) b:SetSize(w - 14, TB.ROW)
+        b.tray = wear(b:CreateTexture(nil, "BACKGROUND", nil, -2), "well")
+        b.tray:SetPoint("TOPLEFT", b, "TOPLEFT", 14, 0) b.tray:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
+        b.lip = wear(b:CreateTexture(nil, "BORDER"), "shade")
+        b.lip:SetPoint("TOPLEFT", b, "TOPLEFT", 14, 0) b.lip:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0) b.lip:SetHeight(1)
         b.wash = G.Wear(G.Rounded(b, "BACKGROUND", 8), "ground", "ink", 0.10) b.wash:Hide()
-        b.icon = b:CreateTexture(nil, "ARTWORK") b.icon:SetSize(20, 20) b.icon:SetPoint("LEFT", b, "LEFT", 6, 0)
+        b.rule = G.Wear(b:CreateTexture(nil, "ARTWORK"), "ground", "ink", 0.14) b.rule:SetHeight(1)
+        b.icon = b:CreateTexture(nil, "ARTWORK") b.icon:SetSize(20, 20)
         b.name = G.Text(b, 14, "ink", { how = "LEFT" })
-        b.says = G.Text(b, 14, "accent", { how = "RIGHT" }) b.says:SetPoint("RIGHT", b, "RIGHT", -8, 0)
-        b.hold = CreateFrame("Button", nil, b) b.hold:SetSize(32, 16) b.hold:SetPoint("RIGHT", b, "RIGHT", -8, 0)
-        b.hold:SetScript("OnClick", function() if b.line then TB.Flip(b.line) end end)
-        b.track = G.Rounded(b.hold, "ARTWORK", 8)
-        b.knobAt = CreateFrame("Frame", nil, b.hold) b.knobAt:SetSize(12, 12)
-        b.knob = G.Rounded(b.knobAt, "OVERLAY", 6)
-        b.chips = {}
-        for k = 1, 4 do
-            b.chips[k] = b:CreateTexture(nil, "OVERLAY")
-            b.chips[k]:SetSize(12, 12) b.chips[k]:SetPoint("RIGHT", b, "RIGHT", -36 - (4 - k) * 14, 0)
-        end
-        b.keys = {}
-        for k = 1, 4 do
-            local q = G.Key(b, { word = "", w = 52, h = 22, size = 13, fn = function() TB.Act(b.line, k) end })
-            q:SetPoint("RIGHT", b, "RIGHT", -8 - (4 - k) * 56, 0)
-            tells(q, function() return b.line and b.line.tip end)
-            b.keys[k] = q
-        end
-        b.up = G.Key(b, { word = "Up", w = 36, h = 22, size = 13, fn = function()
-            if fight() then TB.Say("After the fight.") return end
-            local why = b.line and b.line.up and b.line.up()
-            TB.Paint()
-            if type(why) == "string" then TB.Say(why) end
-        end })
-        b.up:SetPoint("RIGHT", b.hold, "LEFT", -8, 0)
-        b:SetScript("OnClick", function(self) if self.line and self.line.kind ~= "order" then TB.Act(self.line, nil, self) end end)
-        b:SetScript("OnReceiveDrag", function(self) if self.line and self.line.kind == "bind" then TB.Drop(self.line.mod, self.line.slot) end end)
+        b.says = G.Text(b, 13, "dim", { how = "RIGHT" })
+        b.keys, b.chips = {}, {}
         local function over(on)
             local l = b.line
             if not on or not l or l.kind == "head" or l.kind == "note" then b.wash:SetShown(l and l.lit or false) TB.Say("") if GameTooltip then GameTooltip:Hide() end return end
-            b.wash:Fit() b.wash:Show() TB.Say(l.tip)
+            b.wash:Fit() b.wash:SetShown(not l.whole) TB.Say(l.tip)
             if l.item and GameTooltip and GameTooltip.SetHyperlink then
                 GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
                 if pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. l.item) then GameTooltip:Show() end
             end
         end
-        for _, q in ipairs({ b, b.hold }) do q:SetScript("OnEnter", function() over(true) end) q:SetScript("OnLeave", function() over(false) end) end
+        local function points(q) q:HookScript("OnEnter", function() over(true) end) q:HookScript("OnLeave", function() over(false) end) return q end
+        -- made when a line first wants one: most rows never carry a number or an order
+        --- The key at the right of the line: what it is now, or what it does.
+        function b:Cap()
+            if not self.cap then self.cap = points(TB.Key(self, { h = 24, fn = function() if b.line then TB.Act(b.line, nil, b) end end })) end
+            return self.cap
+        end
+        --- The whole line one key: one of several, or More.
+        function b:Whole()
+            if not self.big then self.big = points(TB.Key(self, { h = TB.ROW - 4, size = 14, left = true, fn = function() if b.line then TB.Act(b.line, nil, b) end end })) end
+            return self.big
+        end
+        function b:Small(k)
+            if not self.keys[k] then
+                self.keys[k] = points(TB.Key(self, { w = 34, h = 24, fn = function() TB.Act(b.line, k) end }))
+            end
+            return self.keys[k]
+        end
+        --- The hole a number stands in, between its keys.
+        function b:Hole()
+            if not self.hole then self.hole = well(CreateFrame("Frame", nil, self), 6) self.hole:SetSize(64, 22) self.hole.word = G.Text(self.hole, 14, "ink", { how = "CENTER" }) self.hole.word:SetPoint("CENTER", self.hole, "CENTER", 0, 0) end
+            return self.hole
+        end
+        b.hold = CreateFrame("Button", nil, b) b.hold:SetSize(38, 20) b.hold:SetPoint("RIGHT", b, "RIGHT", -8, 0)
+        b.hold:SetScript("OnClick", function() if b.line then TB.Flip(b.line) end end)
+        b.track = G.Rounded(b.hold, "BACKGROUND", 10)
+        b.knobAt = CreateFrame("Frame", nil, b.hold) b.knobAt:SetSize(16, 16)
+        if b.knobAt.EnableMouse then b.knobAt:EnableMouse(false) end
+        local drop = CreateFrame("Frame", nil, b.hold) drop:SetPoint("TOPLEFT", b.knobAt, "TOPLEFT", 0, -2) drop:SetPoint("BOTTOMRIGHT", b.knobAt, "BOTTOMRIGHT", 0, -2)
+        G.Rounded(drop, "BORDER", 8):SetColorTexture(0, 0, 0, 0.45)                                  -- art (the knob's shadow: it stands up too)
+        b.knobAt:SetFrameLevel(drop:GetFrameLevel() + 1)
+        b.knob = G.Rounded(b.knobAt, "OVERLAY", 8)
+        points(b.hold)
+        function b:Up()
+            if not self.up then
+                self.up = points(TB.Key(self, { word = "Up", w = 38, h = 24, fn = function()
+                    if fight() then TB.Say("After the fight.") return end
+                    local why = b.line and b.line.up and b.line.up()
+                    TB.Paint()
+                    if type(why) == "string" then TB.Say(why) end
+                end }))
+                self.up:SetPoint("RIGHT", self.hold, "LEFT", -8, -1)
+            end
+            return self.up
+        end
+        b:SetScript("OnClick", function(self) if self.line and self.line.kind ~= "order" then TB.Act(self.line, nil, self) end end)
+        -- a press anywhere on the line takes its key down with it
+        b:SetScript("OnMouseDown", function(self) if self.cap and self.cap:IsShown() then self.cap:Press(true) end end)
+        b:SetScript("OnMouseUp", function(self) if self.cap then self.cap:Press(false) end end)
+        points(b)
         L.rows[i] = b
         return b
     end
     function L:Dress(b, l)
         local kind = l.kind
         b.line = l
-        local low, sw, at = kind == "head", kind == "switch", 8
-        local chips = l.chips
-        local tex = l.icon or kind == "bind" and TB.Icon(l.cast)
-        if tex then at = 34 elseif kind == "option" then at = l.sub and 60 or 44 elseif l.sub then at = 24 end
+        local low, sw, step, order = kind == "head", kind == "switch", kind == "step", kind == "order"
+        l.whole = kind == "option" or kind == "more"
+        local wide = self:GetWidth() - 14
+        local at = (l.tray and 24 or 8) + (l.sub and not l.tray and 16 or 0)
+        b.tray:SetShown(l.tray or false) b.lip:SetShown(l.tray == "first")
+        -- the whole line one key
+        if l.whole then
+            local q = b:Whole()
+            q:ClearAllPoints() q:SetPoint("LEFT", b, "LEFT", l.tray and 22 or 8, 0) q:SetWidth(wide - (l.tray and 30 or 16))
+            q:Say(l.name) q:Kind(l.on and "fill" or "card") q:Stay(l.on or kind == "more" and l.open)
+            q:Chev(kind == "more" and (l.open and "up" or "down") or nil)
+        end
+        if b.big then b.big:SetShown(l.whole) end
+        for k = 1, math.max(#b.chips, l.chips and #l.chips or 0) do
+            local c, t = l.chips and l.chips[k], b.chips[k]
+            if c and not t then
+                t = b:Whole().face:CreateTexture(nil, "OVERLAY") t:SetSize(12, 12)
+                t.rim = b.big.face:CreateTexture(nil, "ARTWORK", nil, 2) t.rim:SetColorTexture(0, 0, 0, 0.55)                -- art (blue on the blue key is still a drop of colour)
+                t.rim:SetPoint("TOPLEFT", t, "TOPLEFT", -1, 1) t.rim:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", 1, -1)
+                b.chips[k] = t
+            end
+            if t then t:SetShown(c and true or false) t.rim:SetShown(c and true or false) end
+            if c then t:ClearAllPoints() t:SetPoint("RIGHT", b.big.face, "RIGHT", -10 - (#l.chips - k) * 16, 0) t:SetColorTexture(c[1], c[2], c[3], 1) end
+        end
+        -- the name, with a picture before it
+        if l.icon then
+            b.icon:ClearAllPoints() b.icon:SetPoint("LEFT", b, "LEFT", at, 0)
+            b.icon:SetTexture(l.icon) b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+            at = at + 28
+        end
+        b.icon:SetShown(l.icon and true or false)
+        b.name:SetShown(not l.whole)
         b.name:ClearAllPoints()
-        b.name:SetPoint(low and "BOTTOMLEFT" or "LEFT", b, low and "BOTTOMLEFT" or "LEFT", at, low and 4 or 0)
-        G.Wear(b.name, "ink", (low or kind == "note" or l.item and not TB.IsOn(l)) and "dim" or (l.open or kind == "more" or kind == "option" and l.on) and "accent" or "ink")
+        b.name:SetPoint(low and "BOTTOMLEFT" or "LEFT", b, low and "BOTTOMLEFT" or "LEFT", at, low and 5 or 0)
+        G.Wear(b.name, "ink", (low or kind == "note" or l.item and not TB.IsOn(l)) and "dim" or "ink")
         G.Size(b.name, low and 12 or 14)
         b.name:SetText(l.name)
-        b.icon:SetShown(tex and true or false)
-        if tex then b.icon:SetTexture(tex) b.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
-        -- the right side: the knob (and Up), the word, or a number between its keys. The name has the rest
-        local wide = self:GetWidth() - 12
-        local right = sw and 48 + (l.up and 44 or 0) or kind == "order" and 232 or kind == "step" and 120 or 8
-        local says = kind == "option" and (l.on and "on" or "") or l.says or ""
-        b.says:ClearAllPoints() b.says:SetPoint("RIGHT", b, "RIGHT", -right, 0)
-        b.says:SetWidth(0)
-        b.says:SetText(says)
-        local most = kind == "bind" and wide - 178 or 190                                    -- (the word takes what it needs, the name has the rest)
-        local room = says == "" and 0 or math.min(most, math.ceil(b.says:GetStringWidth()) + 2)
-        b.says:SetWidth(math.max(1, room))
-        if chips then right = right + 84 end
-        for k, t in ipairs(b.chips) do
-            local c = chips and chips[k - 4 + #chips]
-            t:SetShown(c and true or false)
-            if c then t:SetColorTexture(c[1], c[2], c[3], 1) end
-        end
-        b.name:SetWidth(math.max(40, wide - at - right - room - (room > 0 and 8 or 0)))
+        -- the right side, from the edge inwards
+        local right = 8
         b.hold:SetShown(sw)
-        b.up:SetShown(sw and l.up ~= nil)
         if sw then
             local on = TB.IsOn(l)
             b.on = on
             -- (off = a quarter of the letters' colour: "line2" is white in some colours, and the white knob was gone in it, live 29 Dec 2026)
             G.Wear(b.track, "ground", on and "fill" or "ink", on and 1 or 0.25)
             G.Wear(b.knob, "ground", on and "onFill" or "ink")
-            b.knobAt:ClearAllPoints() b.knobAt:SetPoint("LEFT", b.hold, "LEFT", on and 18 or 2, 0)
+            b.knobAt:ClearAllPoints() b.knobAt:SetPoint("LEFT", b.hold, "LEFT", on and 20 or 2, 0)
+            right = right + 46
         end
-        for k, q in ipairs(b.keys) do
-            q:SetShown(kind == "order" or kind == "step" and k > 2)
-            if kind == "order" then q:Say(l.words[k].word) elseif kind == "step" and k > 2 then q:Say(k == 3 and "-" or "+") end
+        if sw and l.up then b:Up():Show() right = right + 46 elseif b.up then b.up:Hide() end
+        for k = 1, 4 do
+            local on = order or step and k > 2
+            local q = on and b:Small(k) or b.keys[k]
+            if q then q:SetShown(on) end
+            if on then
+                q:SetWidth(order and 52 or 34)
+                q:ClearAllPoints() q:SetPoint("RIGHT", b, "RIGHT", -8 - (order and (4 - k) * 56 or k == 3 and 106 or 0), -1)
+                q:Say(order and l.words[k].word or k == 3 and "-" or "+")
+            end
+        end
+        if step then b:Hole():ClearAllPoints() b.hole:SetPoint("RIGHT", b, "RIGHT", -46, 0) b.hole.word:SetText(l.says or "") end
+        if b.hole then b.hole:SetShown(step) end
+        if step then right = right + 142 elseif order then right = right + 228 end
+        -- what it is now: on a key when a press does something, plain when it only says so
+        local press = l.act and not l.whole and not low
+        local says = l.says or ""
+        b.says:ClearAllPoints() b.says:SetWidth(0)
+        b.says:SetText((press or step or l.whole) and "" or says)
+        if press then
+            local q = b:Cap()
+            q:Say(says)
+            q:Chev(l.next and "next" or l.open ~= nil and (l.open and "up" or "down") or nil)
+            q:Stay(l.open)
+            q.word:ClearAllPoints()
+            local arrow = q.way and 18 or 0
+            q.word:SetPoint("LEFT", q.face, "LEFT", 11, 0)
+            q.word:SetWidth(0)
+            local room = math.min(wide - at - right - 100, math.ceil(q.word:GetStringWidth() or 0) + 2)
+            q.word:SetWidth(math.max(1, room))
+            q:SetWidth(room + 22 + arrow)
+            q:ClearAllPoints() q:SetPoint("RIGHT", b, "RIGHT", -right, -1)
+            right = right + room + 30 + arrow
+        elseif says ~= "" and not (l.whole or step) then
+            b.says:SetPoint("RIGHT", b, "RIGHT", -right, 0) b.says:SetJustifyH("RIGHT") G.Wear(b.says, "ink", "dim")
+            local room = math.min(190, math.ceil(b.says:GetStringWidth() or 0) + 2)
+            b.says:SetWidth(math.max(1, room))
+            right = right + room + 8
+        end
+        if b.cap then b.cap:SetShown(press and true or false) end
+        b.name:SetWidth(math.max(40, wide - at - right))
+        b.rule:SetShown(low)
+        if low then
+            b.name:SetWidth(math.ceil(b.name:GetStringWidth() or 0) + 2)
+            b.rule:ClearAllPoints() b.rule:SetPoint("LEFT", b.name, "RIGHT", 10, 0) b.rule:SetPoint("RIGHT", b, "RIGHT", -8, 0) b.rule:SetPoint("BOTTOM", b, "BOTTOM", 0, 11)
         end
         if l.lit then b.wash:Fit() b.wash:Show() else b.wash:Hide() end
     end
@@ -364,7 +592,8 @@ local function list(p, page, y, rows, w)
     function L:See(key, under)
         for i, l in ipairs(TB.Lines(self.page)) do
             if l.key == key then
-                if i <= self.at + 1 or i > self.at + self.n - (under and 7 or 1) then self.at = math.max(0, i - (under and 3 or 4)) end
+                if l.kind == "more" then self.at = math.max(0, i - 2)                             -- (what it opened stands under it, and nothing else took its place)
+                elseif i <= self.at + 1 or i > self.at + self.n - (under and 7 or 1) then self.at = math.max(0, i - (under and 3 or 4)) end
                 return true
             end
         end
@@ -375,32 +604,89 @@ local function list(p, page, y, rows, w)
         self.lines = lines
         local most = math.max(0, #lines - self.n)
         self.at = math.max(0, math.min(most, self.at))
+        local new = 0
         for i = 1, math.max(self.n, #self.rows) do
             local l = i <= self.n and lines[self.at + i] or nil
             if l and i == self.n and l.kind == "head" and self.at < most then l = nil end          -- (a heading with nothing under it yet)
             local b = self.rows[i] or l and row(i)
-            if b then b:SetShown(l and true or false) if l then self:Dress(b, l) end end
+            if b then
+                b:SetShown(l and true or false)
+                if l then self:Dress(b, l) end
+                if l and TB.was and not TB.was[l.key or l.name] then new = new + 1 TB.RollIn(b, new) end
+            end
         end
-        self.thumb:SetShown(most > 0)
+        self.rail:SetShown(most > 0)
         if most > 0 then
             local h = self.n * TB.ROW
-            local t = math.max(24, h * self.n / #lines)
+            local t = math.max(28, h * self.n / #lines)
             self.thumb:SetHeight(t) self.thumb:ClearAllPoints()
-            self.thumb:SetPoint("TOPRIGHT", self, "TOPRIGHT", 0, -(h - t) * self.at / most)
+            self.thumb:SetPoint("TOPRIGHT", self.rail, "TOPRIGHT", 0, -(h - t) * self.at / most)
         end
     end
     return L
 end
 
+-- ------------------------------------------------------------------ the page of your clicks
+-- Until 30 Dec 2026 it was a box to press and small pictures without a word, behind a page called Controls; Arn: "I saw the vision for the keybind but that was because
+-- I know how to work them". Now every button of the mouse stands there by name with what it does, and what it may do stands beside it, by name. The box stays: pressing it
+-- the way you want picks the same line.
+TB.CLICK = 36                                                     -- a line of it
+--- Which click is looked at: there is always one.
+function TB.Got() TB.got = TB.got or { "", "left" } return TB.got[1], TB.got[2] end
+--- How many clicks do something with that key held.
+function TB.Count(mod)
+    local n = 0
+    for _, s in ipairs(NS.FM.SLOTS) do if NS.FM.Get(TB.side .. mod, s.key) then n = n + 1 end end
+    return n
+end
+--- A key held down while you look at the page: it turns to it by itself.
+function TB.Held()
+    if TB.page ~= "clicks" or not (TB.f and TB.f:IsShown()) or TB.query ~= "" then return false end
+    local mod, _, slot = TB.Mod(), TB.Got()
+    if mod == "" or mod == TB.got[1] then return false end
+    TB.got = { mod, slot }
+    TB.Paint()
+    return true
+end
 function TB.BUILD.clicks(p, w)
-    p.who = seg(p, 18, "", { { "", "A friend" }, { "harm:", "An enemy" } }, function() return TB.side end, function(v) TB.side, TB.got, p.list.at = v, nil, 0 end)
+    text(p, 14, "ink", 0, -6, 90, { how = "LEFT", text = "Click on" })
+    text(p, 14, "ink", 0, -42, 90, { how = "LEFT", text = "Holding" })
+    p.who, p.mods, p.rows = {}, {}, {}
+    for i, v in ipairs({ { "", "A friend" }, { "harm:", "An enemy" } }) do
+        local b = TB.Key(p, { word = v[2], w = 90, h = 28, fn = function() TB.side = v[1] TB.Paint() end })
+        b:SetPoint("TOPLEFT", p, "TOPLEFT", 72 + (i - 1) * 98, 0)
+        b.side = v[1]
+        p.who[i] = b
+    end
+    local wide = (w - 72 - 3 * 6) / 4
+    for i, m in ipairs(NS.FM.MODS) do
+        local b = TB.Key(p, { w = wide, h = 28, fn = function() local _, slot = TB.Got() TB.got = { m.key, slot } TB.Paint() end })
+        b:SetPoint("TOPLEFT", p, "TOPLEFT", 72 + (i - 1) * (wide + 6), -36)
+        tells(b, "Or hold the key down: this turns by itself.")
+        b.mod, b.short = m.key, m.key == "" and "No key" or first(m.label)
+        p.mods[i] = b
+    end
+    for i, s in ipairs({ "left", "right", "middle", "wheelup", "wheeldown", "button4", "button5" }) do
+        local y = -84 - (i - 1) * TB.CLICK
+        local t = text(p, 14, "ink", 0, y - 8, 92, { how = "LEFT", text = first(TB.SAYS[s]) })
+        local b = TB.Key(p, { w = w - 98, h = TB.CLICK - 6, size = 14, left = true, fn = function()
+            local mod = TB.Got()
+            if not TB.Drop(mod, s) then TB.got = { mod, s } TB.Paint() end
+        end })
+        b:SetPoint("TOPLEFT", p, "TOPLEFT", 98, y)
+        b:SetScript("OnReceiveDrag", function() TB.Drop((TB.Got()), s) end)
+        tells(b, "Press it, then pick a spell at the right. Or drop a spell or a macro on it.")
+        b.pic = b.face:CreateTexture(nil, "ARTWORK") b.pic:SetSize(20, 20) b.pic:SetPoint("LEFT", b.face, "LEFT", 6, 0)
+        b.slot, b.label = s, t
+        p.rows[i] = b
+    end
     local b = CreateFrame("Button", nil, p)
     p.box = b
-    b:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -36) b:SetSize(w, 78)
+    b:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -84 - 7 * TB.CLICK - 6) b:SetSize(w, 56)
     b.lost = b:CreateTexture(nil, "BACKGROUND") b.lost:SetAllPoints(b)
     b.bar = b:CreateTexture(nil, "BORDER") b.bar:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0) b.bar:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0) b.bar:SetWidth(w * 0.72)
     b.tag = b:CreateTexture(nil, "ARTWORK") b.tag:SetColorTexture(RU.GROUND[1], RU.GROUND[2], RU.GROUND[3], 1)
-    b.word = G.Text(b, 15, "ink", { how = "CENTER", night = true })
+    b.word = G.Text(b, 14, "ink", { how = "CENTER", night = true, text = "Or click here the way you want to" })
     b.word:SetPoint("CENTER", b, "CENTER", 0, 0)
     b.tag:SetPoint("TOPLEFT", b.word, "TOPLEFT", -10, 7) b.tag:SetPoint("BOTTOMRIGHT", b.word, "BOTTOMRIGHT", 10, -7)
     b:SetScript("OnMouseDown", function(_, button) if not (GetCursorInfo and GetCursorInfo()) then TB.Press(NS.FM.PRESS[button]) end end)
@@ -408,72 +694,108 @@ function TB.BUILD.clicks(p, w)
     b:SetScript("OnMouseUp", function() if GetCursorInfo and GetCursorInfo() then TB.Drop() end end)
     b:EnableMouseWheel(true)
     b:SetScript("OnMouseWheel", function(_, d) TB.Press(d > 0 and "wheelup" or "wheeldown") end)
-    p.ask = text(p, 15, "ink", 0, -124, w)
-    p.pics = {}
-    p.off = G.Key(p, { word = "Take it off", w = 90, h = 26, fn = function() TB.Bind(nil) end })
-    p.rank = G.Key(p, { word = "Rank", w = 76, h = 26, fit = true, fn = function() TB.Rank() end })
-    tells(p.rank, "Press for the next rank you know.")
-    p.head = text(p, 12, "dim", 8, -252, w)
-    p.list = list(p, "clicks", 0, 5, w)
+    tells(b, "Any button, the wheel too, with Shift, Ctrl or Alt held.")
+    -- only while the page is open: which key is held
+    p.ear = CreateFrame("Frame", nil, p)
+    p.ear:RegisterEvent("MODIFIER_STATE_CHANGED")
+    p.ear:SetScript("OnEvent", function() TB.Held() end)
+    TB.BuildPick()
 end
 function TB.PAINT.clicks(p)
-    p.who:Paint()
-    local FM, g, b = NS.FM, TB.got, p.box
-    local c = TB.side == "" and { 0.00, 0.44, 0.87 } or { 0.63, 0.17, 0.14 }                    -- art
-    b.lost:SetColorTexture(RU.LOST[1], RU.LOST[2], RU.LOST[3], 1) b.bar:SetColorTexture(c[1], c[2], c[3], 1)
-    b.word:SetText(g and "Or click another way" or "Click here the way you want to click")
-    local cast = g and FM.Get(TB.side .. g[1], g[2])
-    p.ask:SetText(g and TB.Words(g[1], g[2]) .. (cast and ": " .. FM.CallWords(cast, { attr = true }) or " does what?") or "With Shift, Ctrl, Alt or the wheel, too.")
-    local all = g and TB.Choices() or {}
-    for i = 1, math.max(#all, #p.pics) do
-        local q, x = p.pics[i], all[i]
-        if x and not q then
-            q = CreateFrame("Button", nil, p)
-            q:SetSize(34, 34)
-            q:SetPoint("TOPLEFT", p, "TOPLEFT", (i - 1) % 9 * 40, -148 - math.floor((i - 1) / 9) * 38)
-            q.pic = q:CreateTexture(nil, "ARTWORK") q.pic:SetAllPoints(q)
-            q.hl = q:CreateTexture(nil, "HIGHLIGHT") q.hl:SetAllPoints(q) q.hl:SetColorTexture(1, 1, 1, 0.22)      -- art
-            q:SetScript("OnClick", function(self) TB.Bind(self.x.cast) end)
-            q:SetScript("OnEnter", function(self) TB.Say(self.x.name) end)
-            q:SetScript("OnLeave", function() TB.Say("") end)
-            p.pics[i] = q
-        end
-        if q then
-            q.x = x
-            q:SetShown(x and true or false)
-            if x and x.atlas and q.pic.SetAtlas then q.pic:SetAtlas(x.atlas) elseif x then q.pic:SetTexture(x.icon) q.pic:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
-        end
+    local FM = NS.FM
+    local mod, slot = TB.Got()
+    for _, b in ipairs(p.who) do local on = b.side == TB.side b:Kind(on and "fill" or "card") b:Stay(on) end
+    for _, b in ipairs(p.mods) do
+        local on, n = b.mod == mod, TB.Count(b.mod)
+        b:Say(b.short .. (n > 0 and " (" .. n .. ")" or "")) b:Kind(on and "fill" or "card") b:Stay(on)
     end
-    local y = -148 - math.ceil(#all / 9) * 38
-    p.off:ClearAllPoints() p.off:SetPoint("TOPLEFT", p, "TOPLEFT", 0, y)
-    p.off:SetShown(cast and true or false)
+    for _, b in ipairs(p.rows) do
+        local cast, on = FM.Get(TB.side .. mod, b.slot), b.slot == slot
+        local tex = cast and TB.Icon(cast)
+        b.pic:SetShown(tex and true or false)
+        if tex then b.pic:SetTexture(tex) b.pic:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
+        b.word:ClearAllPoints() b.word:SetPoint("LEFT", b.face, "LEFT", tex and 34 or 10, 0) b.word:SetWidth(b:GetWidth() - (tex and 34 or 10) - 24)
+        b:Say(cast and FM.CallWords(cast, { attr = true }) or "Nothing") b:Kind(on and "fill" or "card", not cast) b:Stay(on) b:Chev(on and "next" or nil)
+    end
+    local b, c = p.box, TB.side == "" and { 0.00, 0.44, 0.87 } or { 0.63, 0.17, 0.14 }                -- art
+    b.lost:SetColorTexture(RU.LOST[1], RU.LOST[2], RU.LOST[3], 1) b.bar:SetColorTexture(c[1], c[2], c[3], 1)
+    TB.PaintPick()
+end
+--- Beside it, where the pretend people stand on the other pages: what that click may do.
+TB.PICKS = 11                                                     -- how many of them stand there
+function TB.BuildPick()
+    local side = TB.f.side
+    local f = well(CreateFrame("Frame", nil, side), 14)
+    TB.f.pick = f
+    f:SetAllPoints(side)
+    local w = TB.SIDE - 10
+    f.title = text(f, 17, "ink", 14, -14, w - 28)
+    f.now = text(f, 13, "dim", 14, -38, w - 28)
+    f.at, f.rows, f.n = 0, {}, TB.PICKS
+    for i = 1, f.n do
+        local b = TB.Key(f, { w = w - 32, h = 30, size = 14, left = true, fn = function(self) TB.Bind(self.x.cast) end })
+        b:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -64 - (i - 1) * 34)
+        b.pic = b.face:CreateTexture(nil, "ARTWORK") b.pic:SetSize(20, 20) b.pic:SetPoint("LEFT", b.face, "LEFT", 6, 0)
+        f.rows[i] = b
+    end
+    f:EnableMouseWheel(true)
+    f:SetScript("OnMouseWheel", function(_, d) f.at = f.at - d * 2 TB.PaintPick() end)
+    f.grip = wear(f:CreateTexture(nil, "ARTWORK"), "light") f.grip:SetWidth(4)
+    f.rank = TB.Key(f, { w = 100, h = 28, fit = true, fn = function() TB.Rank() end })
+    f.rank:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 50)
+    tells(f.rank, "Press for the next rank you know.")
+    f.foot = text(f, 12, "dim", 0, 0, w - 28, { how = "LEFT", wrap = true })
+    f.foot:ClearAllPoints() f.foot:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 12)
+end
+function TB.PaintPick()
+    local f, FM = TB.f and TB.f.pick, NS.FM
+    if not f then return end
+    local mod, slot = TB.Got()
+    local cast = FM.Get(TB.side .. mod, slot)
+    f.title:SetText(TB.Words(mod, slot))
+    f.now:SetText(TB.side == "" and "on a friend does:" or "on an enemy does:")
+    local all = TB.Choices()
+    table.insert(all, 1, { name = "Nothing" })
+    f.at = math.max(0, math.min(#all - f.n, f.at))
     local _, _, heal = FM.Front(cast)
     local name, rank = FM.Split(heal or cast)
+    for i, b in ipairs(f.rows) do
+        local x = all[f.at + i]
+        b:SetShown(x and true or false)
+        if x then
+            b.x = x
+            local on = x.cast == cast or cast ~= nil and x.icon ~= nil and x.name == name
+            local pic = x.atlas and b.pic.SetAtlas or x.icon
+            b.pic:SetShown(pic and true or false)
+            if x.atlas and b.pic.SetAtlas then b.pic:SetTexCoord(0, 1, 0, 1) b.pic:SetAtlas(x.atlas) elseif x.icon then b.pic:SetTexture(x.icon) b.pic:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
+            b.word:ClearAllPoints() b.word:SetPoint("LEFT", b.face, "LEFT", pic and 34 or 10, 0) b.word:SetWidth(b:GetWidth() - (pic and 40 or 16))
+            b:Say(x.name) b:Kind(on and "fill" or "card") b:Stay(on)
+        end
+    end
+    local h = f.n * 34 - 4
+    f.grip:SetShown(#all > f.n)
+    if #all > f.n then
+        local t = h * f.n / #all
+        f.grip:SetHeight(t) f.grip:ClearAllPoints() f.grip:SetPoint("TOPRIGHT", f, "TOPRIGHT", -5, -64 - (h - t) * f.at / (#all - f.n))
+    end
     local ranks = cast and name and FM.Ranks(name) or {}
-    p.rank:ClearAllPoints() p.rank:SetPoint("LEFT", p.off, "RIGHT", 8, 0)
-    p.rank:SetShown(#ranks > 1)
-    if #ranks > 1 then p.rank:Say(rank or "Highest rank") end
-    -- the list has the rest of the page
-    y = g and y - (cast and 36 or 8) or -156
-    p.head:ClearAllPoints() p.head:SetPoint("TOPLEFT", p, "TOPLEFT", 8, y)
-    p.list:ClearAllPoints() p.list:SetPoint("TOPLEFT", p, "TOPLEFT", 0, y - 18)
-    p.list.n = math.max(3, math.floor((TB.H - G.HEAD - 96 + y - 18) / TB.ROW))
-    p.list:SetHeight(p.list.n * TB.ROW)
-    p.list:Paint()
+    f.rank:SetShown(#ranks > 1)
+    if #ranks > 1 then f.rank:Say(rank or "Highest rank") end
     local n = FM.SpecGroups and FM.SpecGroups() or 1
-    p.head:SetText(FM.CliqueOn and FM.CliqueOn() and "Clique has your clicks. This waits until it is off." or #p.list.lines == 0 and "Nothing is set yet."
-        or "Your clicks now" .. (n > 1 and FM.SpecGroup() and " (talents " .. FM.SpecGroup() .. ")" or "") .. ". Drag a spell or a macro onto one.")
+    f.foot:SetText(FM.CliqueOn and FM.CliqueOn() and "Clique has your clicks. This waits until it is off."
+        or (n > 1 and FM.SpecGroup() and "For talents " .. FM.SpecGroup() .. ". " or "") .. "Another spell or a macro: drag it onto a click.")
 end
 local function lists(key)
+    if TB.BUILD[key] then return end                                                                -- (a page of its own making)
     TB.BUILD[key] = function(p, w) p.list = list(p, key, 0, TB.ROWS, w) end
     TB.PAINT[key] = function(p) p.list:Paint() end
 end
 for _, page in ipairs(TB.PAGES) do lists(page.key) end
 lists("find")
 --- What was opened comes into sight with what is under it.
-function TB.Reveal()
+function TB.Reveal(key)
     local p = TB.f and TB.f.pages[TB.page or ""]
-    local key = TB.open and TB.open:match("[^/]*$")
+    key = key or TB.open and TB.open:match("[^/]*$")
     if p and p.list and key then p.list:See(key, true) end
 end
 
@@ -483,7 +805,7 @@ function TB.BUILD.share(p, w)
     local box = CreateFrame("Frame", nil, p)
     p.well = box
     box:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -64) box:SetSize(w, 220)
-    G.Wear(G.Rounded(box, "BACKGROUND", 10), "ground", "sunken")
+    well(box, 10)
     local roll = CreateFrame("ScrollFrame", nil, box)
     roll:SetPoint("TOPLEFT", box, "TOPLEFT", 10, -10) roll:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -10, 10)
     local e = CreateFrame("EditBox", nil, roll)
@@ -495,7 +817,7 @@ function TB.BUILD.share(p, w)
     roll:EnableMouseWheel(true)
     roll:SetScript("OnMouseWheel", function(self, d) self:SetVerticalScroll(math.max(0, math.min(self:GetVerticalScrollRange(), self:GetVerticalScroll() - d * 40))) end)
     box:EnableMouse(true) box:SetScript("OnMouseDown", function() e:SetFocus() end)
-    p.go = G.Key(p, { word = "Use it", w = 110, h = 32, kind = "fill", fn = function() TB.Paste(e:GetText()) end })
+    p.go = TB.Key(p, { word = "Use it", w = 110, h = 32, kind = "fill", fn = function() TB.Paste(e:GetText()) end })
     p.go:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -14)
 end
 function TB.PAINT.share(p)
@@ -635,24 +957,22 @@ function TB.Build()
     if _G.UISpecialFrames then table.insert(_G.UISpecialFrames, "BiSHealingTablet") end
     f.nav = {}
     for i, page in ipairs(TB.PAGES) do
-        local b = G.Key(f.body, { word = page.word, w = TB.NAV - 16, h = 34, size = 14, kind = "quiet", fn = function() TB.Show(page.key) end })
+        local b = TB.Key(f.body, { word = page.word, w = TB.NAV - 16, h = 34, size = 14, left = true, fn = function() TB.Show(page.key) end })
         b:SetPoint("TOPLEFT", f.body, "TOPLEFT", 10, -10 - (i - 1) * 38)
-        b.word:ClearAllPoints() b.word:SetPoint("LEFT", b, "LEFT", 10, 0) b.word:SetJustifyH("LEFT")
         f.nav[i] = b
     end
     local w = TB.W - TB.NAV - TB.SIDE - 28
     f.pages, f.pageW = {}, w
     f.title2 = G.Text(f.body, 20, "ink", { how = "LEFT" })
     f.title2:SetPoint("TOPLEFT", f.body, "TOPLEFT", TB.NAV + 14, -12)
-    f.back = G.Key(f.body, { word = "Back", w = 52, h = 26, fit = true, fn = function() TB.Show(TB.BEHINDS[TB.page] and TB.BEHINDS[TB.page][2] or TB.before) end })
+    f.back = TB.Key(f.body, { word = "Back", w = 52, h = 26, fit = true, fn = function() TB.Show(TB.BEHINDS[TB.page] and TB.BEHINDS[TB.page][2] or TB.before) end })
     f.back:SetPoint("LEFT", f.title2, "RIGHT", 12, 0)
     -- the search: what you type is looked for on every page
-    local well = CreateFrame("Frame", nil, f.body)
-    well:SetPoint("TOPLEFT", f.body, "TOPLEFT", TB.NAV + 14 + w - 12 - TB.FIND, -10) well:SetSize(TB.FIND, 28)
-    G.Wear(G.Rounded(well, "BACKGROUND", 8), "ground", "sunken")
-    local e = CreateFrame("EditBox", nil, well)
+    local hole = well(CreateFrame("Frame", nil, f.body), 8)
+    hole:SetPoint("TOPLEFT", f.body, "TOPLEFT", TB.NAV + 14 + w - 12 - TB.FIND, -10) hole:SetSize(TB.FIND, 28)
+    local e = CreateFrame("EditBox", nil, hole)
     f.find = e
-    e:SetPoint("TOPLEFT", well, "TOPLEFT", 0, 0) e:SetPoint("BOTTOMRIGHT", well, "BOTTOMRIGHT", 0, 0)
+    e:SetPoint("TOPLEFT", hole, "TOPLEFT", 0, 0) e:SetPoint("BOTTOMRIGHT", hole, "BOTTOMRIGHT", 0, 0)
     e:SetAutoFocus(false) e:SetMaxLetters(40) e:SetTextInsets(10, 10, 0, 0)
     G.Size(e, 14) G.Wear(e, "ink", "ink")
     e.hint = G.Text(e, 14, "dim", { how = "LEFT", text = "Find a setting" }) e.hint:SetPoint("LEFT", e, "LEFT", 10, 0)
@@ -676,6 +996,7 @@ function TB.Build()
     f.sideWord:SetPoint("BOTTOMLEFT", f.stage, "TOPLEFT", 0, 14)
     f.party = buildParty(f.stage, TB.SIDE - 38)
     f:HookScript("OnHide", TB.Away)
+    G.OnLook(TB.Dress)
     return f
 end
 --- What stands in the search box: the page of what fits it, and back to where you were when it is empty.
@@ -695,7 +1016,10 @@ function TB.Paint(see)
     local f = TB.f
     if not (f and TB.page and f.pages[TB.page]) then return false end
     local home = TB.BEHINDS[TB.page] and TB.BEHINDS[TB.page][2] or TB.page
-    for i, page in ipairs(TB.PAGES) do f.nav[i]:Kind(page.key == home and "card" or "quiet") end
+    for i, page in ipairs(TB.PAGES) do local on = page.key == home f.nav[i]:Kind(on and "fill" or "card") f.nav[i]:Stay(on) end
+    local clicks = TB.page == "clicks"
+    f.stage:SetShown(not clicks) f.side.pane:SetShown(not clicks)
+    if f.pick then f.pick:SetShown(clicks) end
     f.title2:SetText(TB.PageWord(TB.page))
     f.back:SetShown(TB.BEHINDS[TB.page] ~= nil)
     if see and f.pages[TB.page].list then f.pages[TB.page].list:See(see) end

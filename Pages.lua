@@ -3,12 +3,12 @@
   thought of". The sketch he clicked: https://claude.ai/artifact/9biLspmAfpP7nzzuzQPCiF (all sounds on one page; Heal / Damage / Tank follows the spec).
 
   ONE LIST, TB.CAT: a setting is ONE entry there, with its page, its heading, a name people would look for, a line that says what it does, other words they might type.
-  The nine pages, the search, "Copy my settings" and the suite's "nothing is lost, nothing stands twice" all read it. A new setting = one entry; a new kind of thing =
+  The ten pages, the search, "Copy my settings" and the suite's "nothing is lost, nothing stands twice" all read it. A new setting = one entry; a new kind of thing =
   one heading. What is not built yet is not in it: the window never shows a thing that does nothing.
       keys = { ... }   a switch; the deck's switches (RD.SW) and cues (CU.BY) it turns, all together. Not for your class: not shown
       get, set         a switch of another kind        pick = list or function, get, set   one of several: { value, word, tip, chips }
       step = { least, most, by }, get, set, show       a number        act, says     a button        lines(out), says   opens to lines of its own
-      rare             under "More"      sub   belongs to the one over it      both   for classic too (else only on the deck)      own   stays out of the copied line
+      rare             below the key "More settings"      sub   belongs to the one over it      both   for classic too (else only on the deck)      own   stays out of the copied line
       heal             only for who heals (TB.Role)     opt   the row of the options window it is (its words are searched too)
   Nothing is kept here: every entry reads and sets through the functions that were there (RD.Sw, CU.*, RI.*, TR.*, YO.*, the options window's own rows). ]]
 local _, NS = ...
@@ -188,9 +188,10 @@ put{ keys = { "foejump" }, name = "Enemies on a friend", tip = "A red number fro
 put{ keys = { "foeall" }, sub = true, name = "In dungeons and raids too", tip = "These three, not only in battlegrounds.", also = "pve everywhere" }
 put{ keys = { "pvpmvp" }, name = "Our best players in gold", tip = "Our side's best healer and best killer. BiS>OS reads the scoreboard.", also = "mvp pvp healer killer" }
 
-at("controls", "Mouse")
-put{ opt = "mouse", both = true, name = "Your clicks", says = "Set", tip = "Press the box the way you want to click, then pick the spell.", also = "binds keybinds keybindings button macro mouseover shift", act = function() TB.Show("clicks") end }
-put{ opt = "clique", both = true, own = true, rare = true, name = "Clique has my clicks", tip = "Ours step aside.", also = "addon", get = optGet("clique"), set = optSet("clique") }
+at("clicks", "Mouse")                                             -- (its page is built by hand: this entry is for the search)
+put{ opt = "mouse", both = true, name = "What your clicks do", says = "Set", tip = "Every button of your mouse, with Shift, Ctrl or Alt too.", also = "binds keybinds keybindings button macro mouseover shift" }
+at("controls", "Clique")
+put{ opt = "clique", both = true, own = true, name = "Clique has my clicks", tip = "Ours step aside.", also = "addon", get = optGet("clique"), set = optSet("clique") }
 at("controls", "Controller")
 put{ opt = "pad", both = true, own = true, name = "Play with a controller", tip = "The D-pad picks a person; A, B, X and Y cast.", also = "gamepad xbox playstation", get = optGet("pad"), set = optSet("pad") }
 at("controls", "Help me choose")
@@ -271,7 +272,7 @@ put{ key = "missing", keys = { "toprow", "rollin", "shieldalarm" }, both = true,
         if v ~= "none" and not RD.Sw("buffwatch") then RD.SetSw("buffwatch", true) end
         RI.Build() RI.Listen()
     end }
-put{ keys = { "toptall" }, sub = true, rare = true, name = "Bigger button", tip = "Easier to hit in a fight.", also = "taller" }
+put{ keys = { "toptall" }, sub = true, rare = true, name = "Bigger button on top", tip = "Easier to hit in a fight.", also = "taller" }
 put{ key = "bighow", both = true, own = true, sub = true, rare = true, name = "How the big warning looks", also = "flash bar words picture", tip = "Bar, words or picture. Stand still or keep flashing.",
     says = function() return RD.Sw("rollin") and "Set" or "It is off" end,
     lines = function(out)
@@ -473,7 +474,7 @@ end
 local function picks(e) return type(e.pick) == "function" and e.pick() or e.pick end
 --- An entry as lines of the page: itself, and what is open under it.
 local function add(out, e)
-    local l = { key = e.key, name = e.name, tip = e.tip, sub = e.sub, lit = TB.lit == e.key }
+    local l = { key = e.key, name = e.name, tip = e.tip, sub = e.sub and not e.rare or nil, lit = TB.lit == e.key }
     out[#out + 1] = l
     local under
     if e.pick then
@@ -513,25 +514,31 @@ local function add(out, e)
         l.kind, l.says = "choice", type(e.says) == "function" and e.says() or e.says
         if e.lines then opens(e.key, l) under = function() e.lines(out) end else l.act = e.act end
     end
-    if under and l.open then under() end
+    if under and l.open then
+        local from = #out + 1
+        under()
+        for i = from, #out do out[i].tray = i == from and "first" or true end                       -- (what came out lies deep, under the line that opened it)
+    end
 end
---- The lines of a page, in order: by heading, what is rare only under "More".
+--- The lines of a page, in order: by heading; what is rare UNDER the key "More settings", never between the lines you had.
 function TB.Lines(page)
     if page == "clicks" then return TB.Binds() end
     if page == "find" then return TB.Found(TB.query) end
-    local out, was, rare = {}, nil, 0
+    local out, was, rare = {}, nil, {}
+    local function stand(e)
+        if e.head ~= was then out[#out + 1] = head(e.head) was = e.head end
+        add(out, e)
+    end
     for _, e in ipairs(TB.CAT) do
-        if e.page == page and TB.For(e) then
-            if e.rare then rare = rare + 1 end
-            if not e.rare or TB.more[page] then
-                if e.head ~= was then out[#out + 1] = head(e.head) was = e.head end
-                add(out, e)
-            end
-        end
+        if e.page == page and TB.For(e) then if e.rare then rare[#rare + 1] = e else stand(e) end end
     end
     if page == "frames" and not RD.Picked() then TB.Classic(out) end
-    if rare > 0 then
-        out[#out + 1] = { kind = "more", name = TB.more[page] and "Fewer" or "More (" .. rare .. ")", tip = "Settings few people touch.", act = function() TB.more[page] = not TB.more[page] or nil TB.open = nil end }
+    if #rare > 0 then
+        local open = TB.more[page] and true or false
+        out[#out + 1] = { kind = "more", key = "more", open = open, name = open and "Fewer settings" or "More settings (" .. #rare .. ")", tip = "Settings few people touch.",
+                          act = function() TB.more[page] = not TB.more[page] or nil TB.open = nil end }
+        was = nil
+        for _, e in ipairs(open and rare or {}) do stand(e) end
     end
     if #out == 0 then out[1] = { kind = "note", name = "This page is for the new frames." } out[2] = { kind = "note", name = "Pick Simple, Normal or Everything under Frames." } end
     return out
@@ -575,7 +582,7 @@ end
 function TB.Found(typed)
     local out = {}
     for i, f in ipairs(TB.Find(typed)) do
-        out[i] = { kind = "choice", key = f.e.key, name = f.e.name, says = TB.PageWord(f.e.page), tip = f.e.tip, act = function() TB.Go(f.e) end }
+        out[i] = { kind = "choice", key = f.e.key, name = f.e.name, next = true, says = TB.PageWord(f.e.page), tip = f.e.tip, act = function() TB.Go(f.e) end }
     end
     if #out == 0 then out[1] = { kind = "note", name = "Nothing found. Try another word." } end
     return out

@@ -105,9 +105,26 @@ function SHOOT(name, zoom, note)
                         if L and ga > 0.01 and R > L and B > T then
                             local tex, h = tostring(g.__texture or ""), nil
                             if g.__color then h = "<i style='background:" .. css(g.__color, ga) .. "'></i>"
-                            elseif tex:lower():find("white") or tex:find("TempPortraitAlphaMask") then h = "<i style='background:" .. css(g.__vertex, ga) .. "'></i>"
+                            elseif tex:find("TempPortraitAlphaMask") then                       -- (a quarter of a disc: the round corner it is)
+                                local c = g.points and g.points[1] and g.points[1][1]
+                                local at = ({ TOPLEFT = "top-left", TOPRIGHT = "top-right", BOTTOMLEFT = "bottom-left", BOTTOMRIGHT = "bottom-right" })[c]
+                                h = "<i style='background:" .. css(g.__vertex, ga) .. (at and ";border-" .. at .. "-radius:100%" or "") .. "'></i>"
+                            elseif tex:lower():find("white") then h = "<i style='background:" .. css(g.__vertex, ga) .. "'></i>"
                             else h = ("<i title='%s' style='opacity:%.2f;background:%s;filter:%s;box-shadow:inset 0 0 0 1px #0008'></i>"):format(tex:gsub("'", ""), ga, ICON[tex] or "linear-gradient(135deg,#7b93c8,#5b4a86 55%,#c08a4a)", (g.__desat and "grayscale(1) " or "") .. ("brightness(%.2f)"):format(g.__vertex and num(g.__vertex[1], 1) or 1)) end
                             put(g, fr, g.__layer, num(g.__sublevel, 0), h, L, T, R, B)
+                        end
+                    end
+                end
+                for _, l in ipairs(fr.__lines or {}) do
+                    if l.__shown ~= false and l.from and l.fromAt and type(l.fromAt[2]) == "table" then
+                        local L, T, R, B = rect(l.fromAt[2])
+                        if L then
+                            local k, p = fr:GetEffectiveScale() / UIParent:GetEffectiveScale(), l.fromAt[1]
+                            local x = p:find("LEFT") and L or p:find("RIGHT") and R or (L + R) / 2
+                            local y = p:find("TOP") and T or p:find("BOTTOM") and B or (T + B) / 2
+                            local c = css(l.color, a * num(l.__alpha, 1))
+                            put(l, fr, "OVERLAY", 6, ("<svg width=40 height=40 style='position:absolute;left:0;top:0'><line x1=%.2f y1=%.2f x2=%.2f y2=%.2f stroke='%s' stroke-width=%.2f stroke-linecap=round /></svg>"):format(
+                                20 + l.from[1] * k, 20 - l.from[2] * k, 20 + l.to[1] * k, 20 - l.to[2] * k, c, (l.thick or 1) * k), x - 20, y - 20, x + 20, y + 20)
                         end
                     end
                 end
@@ -536,10 +553,10 @@ local function opened(page, key, more)
             NSX.TB.open = key
             if NSX.TB.BY[key].look then NSX.TB.cue = key end
             NSX.TB.Reveal() NSX.TB.Paint()
-        elseif more then local l = NSX.TB.f.pages[page].list l.at = 999 NSX.TB.Paint() end
+        elseif more then NSX.TB.more = {} NSX.TB.Paint() local ls = NSX.TB.Lines(page) NSX.TB.Act(ls[#ls]) end
     end
 end
-for _, z in ipairs({ { "frames" }, { "frames", "colour" }, { "frames", "colours", true }, { "layout" }, { "controls" }, { "bars" }, { "buffs" }, { "buffs", "watch" }, { "buffs", "rip" }, { "buffs", nil, true },
+for _, z in ipairs({ { "frames" }, { "frames", "colour" }, { "frames", "colours", true }, { "layout" }, { "controls" }, { "bars" }, { "bars", nil, true }, { "bars", "trinknames" }, { "buffs" }, { "buffs", "watch" }, { "buffs", "rip" }, { "buffs", nil, true },
                      { "combat" }, { "combat", nil, true }, { "sound" }, { "sound", "cuesound" }, { "connected" }, { "general" }, { "general", "reset" } }) do
     SC[#SC + 1] = { "tab-" .. z[1] .. (z[2] and "-" .. z[2] or "") .. (z[3] and "-more" or ""), opened(z[1], z[2], z[3]), 2 }
 end
