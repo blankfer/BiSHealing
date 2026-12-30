@@ -26403,7 +26403,7 @@ end)()
         local kAnchor = FG2.anchor
         FG2.anchor = kAnchor or CreateFrame("Frame")               -- (this section alone never built the cells)
         local list = _G.BiSHealingAPI.StudioShots("probe")
-        ok(type(list) == "table" and #list == 10 and #_G.BiSHealingAPI.StudioShots() == #ST.SHOTS, "ten scenes for the probe, none of them in the gallery's list")
+        ok(type(list) == "table" and #list == 13 and #_G.BiSHealingAPI.StudioShots() == #ST.SHOTS, "thirteen scenes for the probe, none of them in the gallery's list")
         local real = { FG2.KickSpell, NS.FA.Cures, RO.Draw, RO.SECS, RO.SAY, RD.Roster, RD.Sw, RD.Look }
         local want = { ["lit-kick"] = { 0, true }, ["lit-cure"] = { 1, false }, ["lit-half"] = { 1, true }, ["lit-two"] = { 1, true }, ["lit-raid"] = { 1, true } }
         for _, z in ipairs(list) do
@@ -26427,6 +26427,8 @@ end)()
                 local rows, gold, red, n = (said or ""):match("^(%d+) enemies in the rows, (%d+) in gold, (%d+) red numbers, the line says (%d+)$")
                 rows, gold, red, n = tonumber(rows), tonumber(gold), tonumber(red), tonumber(n)
                 ok(rows and rows > 3 and red == 2 and gold == n and (n > 1) == (z.id ~= "whom-spread"), z.id .. ": everybody's enemy, the one most are on", said)
+            elseif z.id:find("^tempo") then
+                ok(said == "the line stands, the green mark stands, the face " .. (z.id == "tempo-swing" and "is off" or "stands"), z.id .. ": the line, the mark, the face", said)
             else
                 local a, b, n = (said or ""):match("^boxes rolling (%d+), after a second layout (%d+), numbers (%d+)$")
                 a, b, n = tonumber(a), tonumber(b), tonumber(n)
@@ -27619,6 +27621,167 @@ end)()
     go(nil)
     for _, n2 in ipairs(G) do _G[n2] = kg[n2] end
     d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.units, STATE.classes, STATE.instance, STATE.roles, d.radar.deckW = unpack(kd, 1, 10)
+    RD.Apply()
+end)()
+
+-- TEMPO: who gets hit next and when to press (Arn, 30 Dec 2026)
+;(function()
+    local TE, WH, RU, RD, EN, FM = NS.TE, NS.WH, NS.RU, NS.RD, NS.EN, NS.FM
+    local d = NS.DB()
+    d.radar = d.radar or {}
+    local G = { "UnitCanAttack", "UnitExists", "UnitIsBossMob", "UnitThreatSituation", "UnitCastingDuration", "UnitCastingInfo", "SetPortraitTexture", "IsInRaid", "GetNumGroupMembers", "GetRaidRosterInfo", "UnitIsUnit", "GetTime", "C_Timer", "GetNetStats" }
+    local kg = {} for _, n in ipairs(G) do kg[n] = _G[n] end
+    local kd = { d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.units, STATE.classes, STATE.instance, STATE.roles, d.radar.deckW, d.tempo, d.binds, FM.timed }
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.roles, d.tempo = "radar", false, nil, false, nil, nil, nil
+    local now, on, tank, cast, veil, plates = 1000, {}, "raid2", nil, false, {}
+    _G.GetTime = function() return now end
+    _G.GetNetStats = function() return 0, 0, 0, 0 end
+    _G.UnitExists = function(u) return u == "raid4target" or u:match("^raid%d+$") ~= nil and tonumber(u:match("%d+")) <= 10 or u == "player" or plates[u] == true end
+    _G.UnitCanAttack = function(_, u) return u == "raid4target" or plates[u] == true end
+    _G.UnitIsBossMob = function(u) if veil == "boss" then return secretMeta.yesno() end return u == "raid4target" end
+    _G.UnitThreatSituation = function(u, b) if veil == "threat" then return secretNumber() end return (b == "raid4target" or plates[b]) and u == tank and 3 or 0 end
+    _G.UnitCastingDuration = function(u) return u == "raid4target" and cast or nil end
+    _G.UnitCastingInfo = function(u) if u == "raid4target" and cast then return secretString(), secretString(), secretNumber() end end
+    local faces = 0
+    _G.SetPortraitTexture = function(_, u) faces = faces + 1 assert(u == "raid4target") end
+    _G.UnitIsUnit = function(a, b) return a == b or (a == "raid1" and b == "player") or (b == "raid1" and a == "player") end
+    _G.IsInRaid, _G.GetNumGroupMembers = function() return true end, function() return 10 end
+    _G.GetRaidRosterInfo = function(i) if i <= 10 then return "n" .. i, 0, math.ceil(i / 5) end end
+    _G.C_Timer = { After = function() end, NewTicker = function() return { Cancel = function() end } end }
+    STATE.units, STATE.classes = { player = true }, { player = "SHAMAN" }
+    for i = 1, 10 do STATE.units["raid" .. i] = true end
+    local function go(kind) STATE.instance = kind fire(WH.ev, "PLAYER_ENTERING_WORLD") fire(TE.ev, "PLAYER_ENTERING_WORLD") RD.Arm() end
+    local function near(a, b) return type(a) == "number" and math.abs(a - b) < 0.011 end
+    local function run(secs) for _ = 1, math.floor(secs * 20 + 0.5) do now = now + 0.05 TE.drive.__scripts.OnUpdate(TE.drive, 0.05) end end
+    local function hit(u, what, school) fire(TE.ev, "UNIT_COMBAT", u, what or "WOUND", "", secretNumber(), school or 1) end
+
+    -- the sums
+    ok(near(TE.Mark(2.4, 1.5), 1.0 / 2.4), "a 2.4 s swing, a 1.5 s heal: press a second in", TE.Mark(2.4, 1.5))
+    ok(near(TE.Mark(2.0, 2.5), 1.6 / 2), "a heal longer than the swing: for the one after", TE.Mark(2.0, 2.5))
+    ok(near(TE.Mark(3.7, 1.5, true), 2.3 / 3.7) and TE.Mark(2, 3, true) == 0, "a spell: once, and at the very start when it is too short", TE.Mark(3.7, 1.5, true))
+    ok(TE.Mark(nil, 1.5) == nil and TE.Mark(2, nil) == nil and TE.Mark(0, 1) == nil, "nothing known: no line")
+
+    -- its room
+    go(nil) RD.Apply()
+    local _, t0, _, b0 = RU.StripAt(RU.sizes)
+    ok(not TE.stands and not (TE.bar and TE.bar:IsShown()), "out in the world: no line")
+    go("pvp") ok(not TE.stands and WH.line and WH.line:IsShown(), "a battleground: the line there is the enemy most of us are on")
+    go("raid")
+    local _, t1, _, b1 = RU.StripAt(RU.sizes)
+    ok(TE.stands and TE.bar:IsShown() and t1 < t0 and b1 < b0, "a raid: the line stands, the mana went up for it", t0, t1)
+    ok(near((t0 - t1), TE.High(RU.sizes) + RU.sizes.gap), "by its own height and one gap", t0 - t1)
+    local foot = -(TE.bar.points[1][5]) / RU.sizes.u + TE.bar.__h / RU.sizes.u
+    ok(foot <= RU.at.top and near(foot, b0), "under the mana, over the boxes", foot, RU.at.top)
+    ok(TE.bar.word.__size * RU.Per() >= RU.LEAST - 0.01, "its letters are readable", TE.bar.word.__size)
+    ok(not TE.bar.__mouse and not TE.bar.__secure and not TE.drive:IsShown(), "it takes no click, and it rests outside a fight")
+    ok(TE.bar.word.__text == "Boss's next hit" and not TE.bar.mark:IsShown(), "at rest it says what it is for, no green line")
+
+    RD.SetSw("foeall", true) RD.Arm()
+    ok(WH.line:IsShown() and not TE.stands and not TE.bar:IsShown(), "the battleground's line asked for in raids too: one line, never two on one place")
+    RD.SetSw("foeall", false) RD.Arm() ok(TE.stands and TE.bar:IsShown(), "and back")
+    do
+        local turned
+        local kc, kb = _G.CreateFrame, TE.bar
+        _G.CreateFrame = function(...) local f = kc(...) if (...) == "StatusBar" then f.SetReverseFill = function(_, v) turned = v end end return f end
+        TE.bar = nil TE.Lay() _G.CreateFrame = kc
+        ok(turned == true, "the cover shrinks to the right: the bar runs from the left")
+        TE.bar:Hide() TE.bar = kb TE.Lay()
+    end
+    -- your heal: the click you picked
+    d.binds = { left = "Chain Heal", right = "Riptide", middle = "!ping:assist" }
+    FM.timed = { ["Chain Heal"] = { secs = 1.5 }, ["Riptide"] = { secs = 0 }, ["!ping:assist"] = { secs = 1 } }
+    ok(near(TE.Heal(), 1.5) and select(2, TE.Heal()) == "Chain Heal", "left click by itself", TE.Heal())
+    ok(TE.SetClick("middle") == "middle" and TE.Heal() == nil, "a ping is no heal") ok(TE.SetClick("nonsense") == "left", "an unknown click = left")
+    TE.SetClick("right") ok(TE.Heal() == 0, "an instant: press when it lands") TE.SetClick("left")
+    ok(d.radar.tempoclick == nil, "left is not written down")
+    _G.GetNetStats = function() return 0, 0, 0, 100 end ok(near(TE.Heal(), 1.6), "your lag is in it") _G.GetNetStats = function() return 0, 0, 0, 0 end
+
+    -- a steady boss, found through what somebody has targeted
+    STATE.inCombat = true
+    fire(TE.ev, "PLAYER_REGEN_DISABLED") fire(TE.ev, "ENCOUNTER_START", 1084, "Onyxia")
+    ok(TE.drive:IsShown(), "a fight: it runs")
+    run(0.2)
+    ok(TE.tok == "raid4target" and TE.who == "raid2", "no boss1: found through a raid member's target, by threat", TE.tok, TE.who)
+    hit("raid2") run(2.4) hit("raid2", "DODGE") hit("raid5") run(2.4) hit("raid2", "PARRY") run(2.4) hit("raid2") run(0.1)
+    ok(near(TE.gap, 2.4) and not TE.sure and TE.bar.word.__text == "Listening" and not TE.bar.mark:IsShown(), "three gaps: a guess, but no green line yet", TE.gap)
+    for _ = 1, 4 do run(2.3) hit("raid2") run(0.1) end
+    ok(TE.sure and TE.bar.word.__text == "Next hit" and TE.bar.mark:IsShown(), "right four times: the green line stands")
+    ok(near(TE.bar.mark.points[1][4], TE.bar.w * 1.0 / 2.4), "where a 1.5 s heal lands right behind the blow", TE.bar.mark.points[1][4], TE.bar.w)
+    ok(near(TE.bar.cover.__value, 2.3), "the seconds left run in the cover", TE.bar.cover.__value)
+    run(0.9) ok(near(TE.bar.cover.__value, 1.4), "and run down", TE.bar.cover.__value)
+    ok(d.tempo == nil, "a swing writes nothing down")
+    hit("raid2", "HEAL") hit("raid2", "WOUND", 4) ok(near(now - TE.last, 1.0), "a heal and a fire hit are no swing", now - TE.last)
+    fire(TE.ev, "UNIT_COMBAT", secretString(), "WOUND", "", 1, 1) fire(TE.ev, "UNIT_COMBAT", "raid2", secretString(), "", 1, 1) fire(TE.ev, "UNIT_COMBAT", "raid2", "WOUND", "", 1, secretNumber())
+    ok(near(now - TE.last, 1.0), "a hidden name, kind or school: left alone")
+    hit("raid5") ok(near(now - TE.last, 1.0), "somebody else is hit: not her swing", now - TE.last)
+    -- a mess: whelps on the tank
+    for _, g in ipairs({ 0.4, 0.9, 0.3, 1.7, 0.6, 1.1, 0.2, 1.3 }) do run(g) hit("raid2") end run(0.1)
+    ok(not TE.sure and not TE.bar.mark:IsShown(), "whelps on the tank: it stops guessing")
+    run(6) ok(TE.bar.word.__text == "Boss's next hit", "nobody is hit for long: at rest again", TE.bar.word.__text)
+
+    -- she turns to somebody and casts
+    tank = "raid7"
+    cast = { GetRemainingDuration = function() return secretNumber() end }
+    run(0.2)
+    ok(TE.who == "raid7" and TE.cast and TE.cast.kind == "far" and TE.face and TE.face:IsShown() and TE.face.sp.unit == "raid7", "she casts: her face on whoever has her", TE.who)
+    ok(TE.bar.mark:IsShown() and near(TE.bar.mark.points[1][4], TE.bar.w * TE.Mark(4.5, 1.5, true)), "never seen before: the green line stands all the same", TE.bar.mark.points[1][4])
+    ok(NS.Secret(TE.bar.cover.__value) and NS.Secret(TE.face.run.__value) and faces == 1, "her seconds are handed on unread, her face is asked once", faces)
+    local c = TE.face.sp.ru
+    local fl = TE.face.points[1][4] / RU.sizes.u
+    ok(fl >= c.l and fl + TE.face.__w / RU.sizes.u <= c.l + c.w * 2 / 3 + 1, "never on the right third of the health", fl - c.l, c.w)
+    do
+        local slim = {} for k, v in pairs(TE.face.sp) do slim[k] = v end
+        slim.ru = {} for k, v in pairs(c) do slim.ru[k] = v end
+        slim.ru.w = 50
+        TE.Face(slim, "raid4target")
+        local x = TE.face.points[1][4] / RU.sizes.u - c.l
+        ok(x == 2 or x + TE.face.__w / RU.sizes.u <= 50 * 2 / 3 + 1, "nor on a narrow box", x)
+        TE.Face(TE.sp, "raid4target")
+    end
+    ok(not TE.face.__mouse and not TE.face.run.__mouse, "and it takes no click") 
+    run(2.8) cast = nil run(0.7) hit("raid9", "WOUND", 4) ok(TE.cast and TE.cast.stop, "in the air: somebody beside is burnt, not yet")
+    hit("raid7", "WOUND", 4)
+    ok(not TE.cast and not TE.face:IsShown(), "it landed: the face goes")
+    local bk = d.tempo and d.tempo[1084] and d.tempo[1084].far
+    ok(bk and bk.n == 1 and bk.hit == 1 and math.abs(bk.secs - 2.95) < 0.11 and math.abs(bk.fly - 0.65) < 0.11, "learned: how long it casts, how long it flies", bk and bk.secs, bk and bk.fly)
+    cast = { GetRemainingDuration = function() return secretNumber() end } run(0.2)
+    ok(near(TE.cast.secs, bk.secs) and near(TE.cast.fly, bk.fly), "the next one uses it")
+    tank = "raid3" run(0.2) ok(TE.face.sp.unit == "raid3", "she turns in the middle of it: the face follows")
+    -- a roar: hits nobody it was for
+    for _ = 1, 9 do cast = nil run(3) cast = { GetRemainingDuration = function() return secretNumber() end } run(0.2) end
+    ok(not TE.Hits("far") and not TE.face:IsShown() and not TE.bar.mark:IsShown(), "it never hits the one she looks at: no face, no line any more", bk.n, bk.hit)
+    cast = nil run(3) d.tempo = nil
+    -- hidden threat: silence
+    veil = "threat" cast = { GetRemainingDuration = function() return secretNumber() end } run(0.3)
+    ok(TE.who == nil and not TE.face:IsShown(), "threat hidden: nobody is named") veil = false
+    cast = { GetRemainingDuration = function() error("refused") end } run(0.3) ok(TE.cast ~= nil, "a cast that will not tell: no error") cast = nil run(3)
+    local kept = TE.tok veil = "boss" run(0.3) ok(TE.tok == nil, "a boss we cannot tell is none", kept) veil = false
+
+    -- what it costs
+    local Cost = dofile("../_bisdev/dev/cost.lua")
+    run(1)
+    local look1 = Cost.Count(function() TE.Look(now) end)
+    cast = { GetRemainingDuration = function() return 1 end } run(0.2)
+    local frame = Cost.Count(function() TE.Paint(now) end)
+    print(("   cost: who gets hit next = %d calls ten times a second, %d a frame while she casts"):format(look1, frame))
+    ok(look1 <= 60, "a look stays cheap", look1) ok(frame <= 8, "a frame hardly costs anything", frame)
+    cast = nil
+
+    fire(TE.ev, "ENCOUNTER_END", 1084) STATE.inCombat = false fire(TE.ev, "PLAYER_REGEN_ENABLED")
+    ok(not TE.drive:IsShown() and not TE.face:IsShown() and TE.bar:IsShown() and TE.bar.word.__text == "Boss's next hit", "the fight is over: it rests, the line keeps its place")
+    -- the switches
+    RD.SetSw("tempo", false) RD.Arm()
+    ok(not TE.stands and not TE.bar:IsShown() and select(2, RU.StripAt(RU.sizes)) == t0, "off: its room is gone")
+    STATE.inCombat = true fire(TE.ev, "PLAYER_REGEN_DISABLED") cast = { GetRemainingDuration = function() return 1 end } run(0.2)
+    ok(TE.face:IsShown(), "without the line the face still comes") cast = nil
+    fire(TE.ev, "PLAYER_REGEN_ENABLED") STATE.inCombat = false
+    RD.SetSw("incoming", false) ok(not TE.Go(), "both off: it does not even run")
+    RD.SetSw("tempo", true) STATE.inCombat = true fire(TE.ev, "PLAYER_REGEN_DISABLED") cast = { GetRemainingDuration = function() return 1 end } run(0.2)
+    ok(TE.cast and not TE.face:IsShown(), "only the line: no face") cast = nil fire(TE.ev, "PLAYER_REGEN_ENABLED") STATE.inCombat = false
+
+    go(nil)
+    for _, n2 in ipairs(G) do _G[n2] = kg[n2] end
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.units, STATE.classes, STATE.instance, STATE.roles, d.radar.deckW, d.tempo, d.binds, FM.timed = unpack(kd, 1, 13)
     RD.Apply()
 end)()
 

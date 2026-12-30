@@ -59,7 +59,7 @@ end
 
 -- how much is on it ------------------------------------------------
 --- What "Simple" turns off besides the preset: what the presets leave alone, seen on the boxes or under them (First.lua's own list, and the newer ones).
-TB.SEEN = { "resbar", "shield", "timeline", "hotrow", "dotrow", "toprow", "eats", "handout", "shieldalarm", "rollin", "foerow", "foetop", "foejump" }
+TB.SEEN = { "resbar", "shield", "timeline", "hotrow", "dotrow", "toprow", "eats", "handout", "shieldalarm", "rollin", "foerow", "foetop", "foejump", "tempo", "incoming" }
 --- "classic", "bare", "lean", "full", or nil = a mix of yours.
 function TB.HowMuch()
     if not RD.Picked() then return "classic" end
@@ -324,6 +324,10 @@ put{ keys = { "ccsay" }, sub = true, name = "Tell my group", tip = "Once, when y
 at("combat", "Bosses")
 put{ keys = { "bosswarn" }, name = "Boss warnings on the box", tip = "Lights up whoever the game's own warning names.", also = "timer alert" }
 put{ keys = { "bosstimes" }, name = "What the boss does next", tip = "A few seconds before. Learned from raid logs.", also = "timer bar dbm" }
+put{ keys = { "tempo" }, name = "The boss's next hit", tip = "A line under your mana. Press your heal at the green mark and it lands right after the hit.", also = "swing timer attack speed tempo rhythm green line fireball" }
+put{ key = "tempoclick", own = true, sub = true, heal = true, name = "The heal you press", tip = "The green mark goes by this click's cast time.", also = "left right click cast time swing",
+    pick = function() local out = {} for i, s in ipairs(NS.FM.SLOTS) do out[i] = { s.key, s.label } end return out end, get = NS.TE.Click, set = NS.TE.SetClick }
+put{ keys = { "incoming" }, name = "Who a boss's spell is for", tip = "The boss's face and the spell on their health while it is cast.", also = "fireball target face portrait incoming" }
 at("combat", "Mana")
 put{ keys = { "fuel" }, heal = true, name = "Your mana against the boss", tip = "Which of you two runs out first.", also = "oom" }
 put{ keys = { "mana" }, heal = true, name = "The group's mana", tip = "Everybody who drops under half.", also = "healers party" }

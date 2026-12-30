@@ -119,6 +119,8 @@ Eats.lua
 Ask.lua
 # battlegrounds: the enemy each teammate is on, the one most of us are on, who is being jumped (29 Dec)
 Whom.lua
+# who gets hit next and when to press: the line under your mana, the boss's face on the health (30 Dec)
+Tempo.lua
 # BiS Studio's shot list (BiSHealingAPI.StudioShots): the deck and the cells staged with a pretend group, shown never saved
 Studio.lua
 # the first time: names and health, and then one question at a time on a pretend party

@@ -907,6 +907,7 @@ function ST.Clear()
     ST.bolt = nil
     for _, w in pairs(ST.words or {}) do w:Hide() end
     if NS.BW and NS.BW.ClearAll then pcall(NS.BW.ClearAll) end
+    if NS.TE then NS.TE.Unface() if NS.TE.bar and NS.TE.stands then NS.TE.Idle() end end
     if ST.crop then ST.crop:Hide() end
     if ST.cardOpened and NS.CU and NS.CU.Close then
         pcall(NS.CU.Close)
@@ -1163,6 +1164,44 @@ function ST.Whom(kind, spread)
     return f
 end
 
+--- Who gets hit next (Tempo.lua): the first tank has the boss. "swing" = a steady beat near its end, "spell" = a cast at somebody.
+ST.TEMPO = { gap = 2.4, heal = 1.5, secs = 3, fly = 0.7 }
+function ST.Tempo(kind, what)
+    local TE, T = NS.TE, ST.TEMPO
+    if fight() then return nil, "in a fight" end
+    swap(TE, "Here", function() return true end)
+    swap(TE, "Heal", function() return T.heal, "Chain Heal" end)
+    local f, why = ST.Deck(kind, { tempo = true, incoming = true, foetop = false, resbar = true })
+    if not f then return nil, why end
+    local tank, far
+    for _, sp in ipairs(NS.RD.spokes or {}) do
+        local p = sp.ru and not sp.pair and ST.by and ST.by[sp.unit]
+        if p and p.role == "tank" then tank = tank or sp elseif p and p.status ~= "DEAD" and (p.hp or 100) > 50 then far = sp end
+    end
+    if not (TE.bar and TE.stands and tank and far) then return nil, "no line, or nobody to stand it on" end
+    local now = GetTime()
+    swap(TE, "heal", T.heal)
+    swap(TE, "who", tank.unit) swap(TE, "sp", tank)
+    if what == "spell" then
+        local c = { at = now - 1.9, kind = "far", secs = T.secs, fly = T.fly, tok = "target", sp = far }
+        swap(TE, "cast", c)
+        TE.Scale(c)
+        TE.Dress("Fireball", T.secs + T.fly, TE.Mark(T.secs + T.fly, T.heal, true), true)
+        TE.bar.cover:SetValue(1.1)
+        TE.Face(far, "player")
+        if TE.face then
+            TE.face.pic:SetTexture(NS.SpellPic and NS.SpellPic("Fireball") or "Interface\\Icons\\Spell_Fire_FlameBolt")
+            TE.face.run:SetMinMaxValues(-T.fly, T.secs) TE.face.run:SetValue(1.1)
+        end
+    else
+        TE.bar.cover:SetMinMaxValues(0, T.gap)
+        TE.Dress(what == "listen" and "Listening" or "Next hit", T.gap, what ~= "listen" and TE.Mark(T.gap, T.heal) or nil, what ~= "listen")
+        TE.bar.cover:SetValue(T.gap * 0.72)
+    end
+    ST.said = { ("the line %s, the green mark %s, the face %s"):format(TE.bar:IsShown() and "stands" or "is missing",
+        TE.bar.mark:IsShown() and "stands" or "is off", TE.face and TE.face:IsShown() and "stands" or "is off") }
+    return f
+end
 --- What the game makes of the first lit cast bar (28 Dec, live: it was nowhere to be seen).
 function ST.StripSays()
     for _, sp in ipairs(NS.RD.spokes or {}) do
@@ -1520,6 +1559,9 @@ ST.PROBES = {
     { id = "whom", title = "A battleground: who everybody is on", Stage = function() return ST.Whom("raid") end },
     { id = "whom-spread", title = "The same, the team spread out", Stage = function() return ST.Whom("raid", true) end },
     { id = "whom-party", title = "The same with five", Stage = function() return ST.Whom("party") end },
+    { id = "tempo-swing", title = "The boss's next hit, with a green line", Stage = function() return ST.Tempo("raid", "swing") end },
+    { id = "tempo-spell", title = "A fireball on its way to somebody", Stage = function() return ST.Tempo("raid", "spell") end },
+    { id = "tempo-party", title = "The same with five", Stage = function() return ST.Tempo("party", "spell") end },
     { id = "roll-half", title = "A new order, halfway through the roll", wait = 1.5, Stage = function() return ST.Rolled(8) end },
     { id = "roll-said", title = "A new order, the numbers after it", wait = 1.5, Stage = function() return ST.Rolled() end },
 }
