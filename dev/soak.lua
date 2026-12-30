@@ -47,6 +47,7 @@ if CLASS ~= "SHAMAN" and BOOKS then
     for k, v in pairs(BOOKS) do i = i + 1 BOOK[i] = { name = type(v) == "string" and v or type(k) == "string" and k or type(v) == "table" and (v.name or v[1]) or "Attack", rank = "Rank 1" } end
     STATE.learnTotems(CLASS == "SHAMAN")
 end
+if CLASS == "SHAMAN" then for i, n in ipairs({ "Cure Poison", "Cure Disease", "Earth Shock" }) do BOOK[480 + i] = { name = n, rank = "Rank 1" } end NSX.FM.BookChanged() end
 STATE.instance = %q
 for _, k in ipairs({ "eats", "rollboxes", "rollbars", "hotrow", "dotrow", "rollin", "gtag", "barwords", "tanktgt", "smart" }) do if RD.SwOn or true then pcall(RD.SetSw, k, true) end end
 RD.Active = function() return true end
@@ -87,6 +88,15 @@ trap("grid", function() if NSX.FG.Build then NSX.FG.Build() end if NSX.FG.Layout
 BLOCKED = {}
 trap("Arm", RD.Arm)
 RD.frame:Show()
+do      -- two trinkets on, nine in the bags, one or two of them cooling
+    STATE.worn = { [13] = 501, [14] = 503 }
+    local TR = NSX.TR
+    TR.IsTrinket = function(id) return type(id) == "number" and id > 500 and id < 520 end
+    TR.Name = function(id) return R(20) > 1 and "Trinket number " .. id or nil end
+    TR.Owned = function() local t = {} for i = 501, 511 do t[#t + 1] = i end return t end
+    TR.Places = function() local t = {} for i = 501, 511 do t[i] = { 0, i - 500 } end return t end
+    TR.Left = function(id) return id %% 4 == 0 and R(90) or 0 end
+end
 local UNITS = { "player", "target", "targettarget", "pet", "nameplate1", "nameplate2", "focus" }
 for i = 1, N do UNITS[#UNITS + 1] = (N > 5 and "raid" .. i) or (i < 5 and "party" .. i) or "player" end
 local plain = { h = UnitHealth, p = UnitPower, hp = UnitHealthPercent, n = GetUnitName }
@@ -243,6 +253,36 @@ for step = 1, STEPS do
             for _, k in ipairs({ "OnEnter", "OnLeave" }) do local h = f.__scripts[k] if h then trap(k .. " " .. tostring(f.__name), h, f) end end
         end
     end
+    -- A KEY HELD AND LET GO (30 Dec 2026: a press on a cure threw 25 times in an evening and no practice raid had ever pressed one), secure ones
+    -- too: only what WE hung on the press runs here, never the cast
+    if R(2) == 1 then
+        KEYS = KEYS or {}
+        if #KEYS == 0 or R(40) == 1 then KEYS = {} for _, f in ipairs(FRAMES) do if f.__scripts and f.__scripts.OnMouseDown and f.__scripts.OnMouseUp then KEYS[#KEYS + 1] = f end end end
+        local cure = {}
+        for _, sp in ipairs(RD.spokes or {}) do for _, q in ipairs(sp.cures or {}) do if q.box and q.box.__scripts.OnMouseDown then cure[#cure + 1] = q.box end end end
+        local f = #cure > 0 and R(3) == 1 and cure[R(#cure)] or KEYS[R(math.max(1, #KEYS))]
+        if f then
+            PRESSED, CURED = (PRESSED or 0) + 1, (CURED or 0) + (#cure > 0 and f == cure[1] and 1 or 0)
+            trap("press " .. tostring(f.__name) .. (fight and " (fight)" or ""), f.__scripts.OnMouseDown, f, "LeftButton")
+            trap("let go " .. tostring(f.__name) .. (fight and " (fight)" or ""), R(6) == 1 and f.__scripts.OnHide or f.__scripts.OnMouseUp, f, "LeftButton")
+        end
+    end
+    -- Shift over a trinket: the menu, a row of it, the other button, the mouse away
+    if R(5) == 1 then
+        local TR, chip = NSX.TR, RD["trink" .. R(2)]
+        if chip and chip:IsShown() then
+            trap("trinket menu" .. (fight and " (fight)" or ""), function()
+                TR.flyOver = chip
+                if TR.OpenFly(chip) then
+                    MENUS, NAMED = (MENUS or 0) + 1, (NAMED or 0) + (TR.col.named and 1 or 0)
+                    local b = TR.col.b[R(TR.col.count)]
+                    b.__scripts.OnEnter(b)
+                    if R(2) == 1 then b.__scripts.OnClick(b, ({ "LeftButton", "RightButton" })[R(2)]) else b.__scripts.OnLeave(b) end
+                end
+                TR.flyOver = nil
+            end)
+        end
+    end
     -- a command typed, a button of ours clicked (never a secure one), in a fight or out of one
     if R(12) == 1 then
         COMMANDS = COMMANDS or (function() local l = {} for k, f in pairs(NSX.DO) do if type(f) == "function" then l[#l + 1] = k end end table.sort(l) return l end)()
@@ -275,6 +315,7 @@ end
 if fight then world(false) all("PLAYER_REGEN_ENABLED") end
 do local a, b, ev, t = 0, 0, 0, {} for _, f in ipairs(FRAMES) do if f.__scripts and f.__scripts.OnUpdate then a = a + 1 if f.__shown then b = b + 1 end end if f.__events and next(f.__events) then ev = ev + 1 end end
 print("WORLD deck", tostring(NSX.RU.On()), "look", tostring(NSX.FG.Look()), "OnUpdate frames", a, "shown", b, "listeners", ev, "eats", #NSX.EA.list, "spokes", #RD.spokes, "driver", tostring(NSX.FG.anchor), "active", tostring(RD.Active()), "frame", tostring(RD.frame:IsShown()), "ticker", tostring(RD.ticker), "timers", TIMERS, "waiting", #QUEUE, "protected", PROTN, "commands", SAID, "clicks", CLICKED, "back to the deck", CLASSIC) end
+print("WORLD keys held", PRESSED, "a first cure", CURED, "trinket menus", MENUS, "with names", NAMED)
 if PLACE == "pvp" then print("WORLD battleground: steps on", WHO, "rows shown", WHOROW, "red numbers", WHORED) end
 print(("SOAK %%s %%d seed %%d: %%d events, %%d fights, %%d updates, %%d frames, %%d kinds of error"):format(CLASS, N, SEED, fired, fights, updates, #FRAMES, #order))
 for k, n in pairs(BLOCKED) do print("BLOCK x" .. n .. " " .. k) end
