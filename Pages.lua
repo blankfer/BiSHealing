@@ -149,7 +149,17 @@ at("frames", "Attention")
 put{ keys = { "edges" }, name = "Edge turns red when low", tip = "Amber when low, red when very low.", also = "warning border health" }
 put{ key = "hover", opt = "hover", rare = true, name = "Light up under the mouse", tip = "The box of whoever your mouse is on, anywhere on the screen.", also = "crosshair mouseover highlight",
     get = function() return YO.Get("hover") == true end, set = function(on) YO.Set("hover", on or nil) end }
-put{ keys = { "roll", "rollkick", "trail", "rollbars", "press" }, name = "Animations", tip = "Boxes change places, a hit drains away, buttons roll in and press in.", also = "motion movement effects" }
+put{ keys = { "roll", "rollkick", "trail", "rollbars" }, name = "Animations", tip = "Boxes change places, a hit drains away, buttons roll in.", also = "motion movement effects" }
+
+at("frames", "Feel")
+put{ keys = { "press" }, name = "Buttons press in", tip = "The button on top and the mini action bars.", also = "tactile keys raised click 3d" }
+put{ keys = { "pressbox" }, name = "People press in", tip = "Their health boxes feel like keys. Pressed they never go darker, so it cannot look like lost health.", also = "tactile keys raised box 3d" }
+put{ keys = { "pressrow" }, name = "Buttons in the row stand out", tip = "Your interrupt and your cleanse come up out of the bar under the health when you can press them.", also = "tactile raised" }
+put{ keys = { "groove" }, name = "Bars are sunk in", tip = "Mana and the bar under each health: what lies deep only tells you something.", also = "tactile groove inset flat" }
+put{ keys = { "bump" }, heal = true, name = "Bump when your heal lands", tip = "A short pale rim round whoever got it.", also = "tactile hit feedback landed" }
+put{ key = "depth", rare = true, name = "How deep the keys are", tip = "The lines round everything you can press.", also = "tactile raised edge thick", pick = { { "low", "Light" }, { "mid", "Medium" }, { "deep", "Deep" } },
+    get = function() return YO.Get("depth") or "mid" end, set = function(v) YO.Set("depth", v) YO.Relay() end }
+put{ keys = { "clicksound" }, rare = true, name = "Soft click sound", tip = "At every press.", also = "tactile noise audio" }
 
 at("layout", "Order")
 put{ key = "sort", name = "Sort people", tip = "Set before a fight. In a fight nobody moves.", also = "order arrange pyramid tank",

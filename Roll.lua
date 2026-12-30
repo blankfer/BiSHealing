@@ -29,7 +29,7 @@ table.insert(RD.SW, (at or #RD.SW) + 4, { key = "trail", group = "LOOK", name = 
 table.insert(RD.SW, (at or #RD.SW) + 5, { key = "notches", group = "LOOK", name = "Lines on your mana", layout = true, off = true,
     tip = "One line for each big heal your mana still holds. Off: one smooth bar." })
 table.insert(RD.SW, (at or #RD.SW) + 6, { key = "press", group = "LOOK", name = "Buttons press in", layout = true,
-    tip = "The mini action bars feel like keys: a raised edge, lit under your mouse, they sink when you press them and flash when you let go." })
+    tip = "The button on top and the mini action bars feel like keys: a raised edge, lit under your mouse, they sink when you press them and flash when you let go." })
 RD.SW_OFF = RD.SW_OFF or {}
 RD.SW_OFF.notches = true
 

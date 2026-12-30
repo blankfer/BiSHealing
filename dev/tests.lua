@@ -20307,6 +20307,118 @@ do
             NS.FG.KickSpell, _G.C_Spell.GetSpellCooldownDuration, _G.C_Timer, _G.Enum.StatusBarTimerDirection = kKick, kDur, kC, kEnum
             RD.Arm()
         end)()
+        -- A DECK YOU CAN PRESS: raised = press it, sunk in = it only tells you something (29 Dec 2026)
+        ;(function()
+            local PS, RU, YO, kC, kSp, kSound = NS.PS, NS.RU, NS.YO, _G.C_Timer, _G.C_Spell.GetSpellName, _G.PlaySound
+            local KEYS = { "press", "pressbox", "pressrow", "groove", "bump" }
+            RD.Arm()
+            local M, a, b2 = RU.sizes, spOf("party1"), spOf("party2")
+            local h = a.heal
+            local k = h.ruKey
+            ok(k and k:IsShown() and not k.__mouse and k.__w == nil, "a person's box is a key that takes no click away")
+            ok(not k.wash.__color or (k.wash.__color[4] or 0) == 0, "nothing lies over their health")
+            ok(a.foot.psGroove:IsShown() and not a.foot.psGroove.__mouse, "the row under it is a groove")
+            local lvl = a.foot.psGroove:GetFrameLevel()
+            ok(lvl > a.foot:GetFrameLevel() and lvl < h:GetFrameLevel() + RD.ROW_UP + 1, "over what the row says, under the interrupt and the cures", lvl)
+            ok(RU.strip.psGroove:IsShown(), "your mana too")
+            ok(RD.viewBtn.ruKey and RD.viewBtn.ruKey:IsShown(), "the way into the settings is a key")
+            -- pressed, in a fight
+            STATE.inCombat = true
+            local light = k.top.__color[1]
+            h.__scripts.OnMouseDown(h, "LeftButton")
+            ok(k.down and k.top.__color[1] < light and k.top.__h == k.z and k.low.__h == k.a, "pressed in a fight: the lines swap, the deep one on top")
+            ok(not k.wash.__color or (k.wash.__color[4] or 0) == 0, "and their health is no darker")
+            h.__scripts.OnMouseUp(h, "LeftButton")
+            ok(not k.down and k.top.__color[1] == light and k.top.__h == k.a and k.low.__h == k.z, "let go: out again")
+            STATE.inCombat = false
+            -- a wheel turn or a bound key
+            local later = {}
+            _G.C_Timer = { After = function(_, fn) later[#later + 1] = fn end }
+            h.__scripts.PostClick(h, "MOUSEWHEELUP", true)
+            ok(k.down and #later == 1, "a wheel turn presses it too") later[1]() ok(not k.down, "and lets go")
+            -- how deep
+            YO.Set("depth", "deep") RD.Arm()
+            ok(k.a == 2 * RU.sizes.u and k.z == 3 * RU.sizes.u, "deep: thicker lines", k.z)
+            YO.Set("depth", "low") RD.Arm() ok(k.a == RU.sizes.u and k.z == RU.sizes.u, "light: thin ones")
+            YO.Set("depth", "nonsense") RD.Arm() ok(YO.Get("depth") == nil and k.z == 2 * RU.sizes.u, "anything else: medium")
+            -- the interrupt and a cure
+            local kKick = NS.FG.KickSpell
+            NS.FG.KickSpell = function() return "Earth Shock" end
+            RU.KickDress(a.bogey, M, 60)
+            local lit = a.bogey.face.lit
+            local r = PS.Rim(lit, M)
+            ok(r.top.__shown and r.top.__color[1] > 0.5, "the interrupt stands out")
+            ok(PS.RimPress(lit, true) and r.top.__color[1] < 0.5 and not PS.RimPress(lit, true) and PS.RimPress(lit, false) and r.top.__color[1] > 0.5, "and goes in when you press it")
+            RD.SetSw("pressrow", false) RD.Arm() ok(not r.top.__shown and not PS.RimPress(lit, true), "off: flat")
+            RD.SetSw("pressrow", true) RD.Arm() ok(r.top.__shown, "on: back, a face dressed long ago too")
+            local host = CreateFrame("Frame") RU.FaceDress(host, M, 60, "Cure Poison", "Poison")
+            ok(host.psRim and host.psRim.low.__shown, "a cure's face too")
+            RD.SetSw("pressrow", false) RD.Arm() ok(not host.psRim.low.__shown, "off: flat, though the game dresses it only once")
+            RD.SetSw("pressrow", true) RD.Arm() ok(host.psRim.low.__shown, "on: out again")
+            RD.SetSw("pressbox", false) RD.Arm() ok(not k:IsShown() and RD.viewBtn.ruKey:IsShown(), "people flat, the buttons still keys")
+            RD.SetSw("pressbox", true) RD.SetSw("press", false) RD.Arm() ok(k:IsShown() and not RD.viewBtn.ruKey:IsShown(), "and the other way round")
+            RD.SetSw("press", true) RD.Arm()
+            a.bogey.deckWord, a.bogey.wait, a.bogey.blind = nil, nil, nil
+            NS.FG.KickSpell = kKick
+            -- the bump: whom it is for is settled when it is sent
+            local names = { [71] = "Healing Wave", [72] = "Chain Heal", [73] = "Lightning Bolt", [74] = "Prayer of Healing" }
+            _G.C_Spell.GetSpellName = function(id) return names[id] or kSp(id) end
+            local got = {}
+            local function pops(sp) sp.psBump.pop = { Stop = function() end, Play = function() got[#got + 1] = sp.unit end } end
+            for _, sp in ipairs({ a, b2 }) do ok(sp.psBump and sp.psBump.__alpha == 0, "a rim nobody sees yet") pops(sp) end
+            local over = RD.over
+            RD.over = nil
+            local function press(sp) sp.heal.__scripts.PreClick(sp.heal, "LeftButton") end
+            local function sent(id, guid, who) fire(PS.events, "UNIT_SPELLCAST_SENT", "player", who, guid, id) end
+            local function land(guid) fire(PS.events, "UNIT_SPELLCAST_SUCCEEDED", "player", guid, 71) end
+            press(a) sent(71, "c1", secretString()) ok(#got == 0, "sent: nothing yet")
+            press(b2) sent(71, "c2", secretString())
+            land("c1") ok(got[1] == "party1" and #got == 1, "landed: the box it was sent to, though you pressed another since", got[1])
+            land("c2") ok(got[2] == "party2", "then that one")
+            land("c2") land("never") land(secretString()) ok(#got == 2, "each cast once; a hidden or unknown one never")
+            press(a) sent(73, "c3", secretString()) land("c3") press(a) sent(74, "c4", secretString()) land("c4") ok(#got == 2, "no heal for one person: no bump")
+            local kT = _G.GetTime
+            _G.GetTime = function() return kT() + 5 end
+            sent(71, "c5", secretString()) land("c5") ok(#got == 2, "an old press is no aim")
+            _G.GetTime = kT
+            PS.press = nil
+            RD.over = b2 sent(71, "c6", secretString()) land("c6") ok(got[3] == "party2", "the box under your mouse is")
+            local kGet = _G.GetUnitName
+            _G.GetUnitName = function(u) return u == "party1" and "Mirela Ashdown" or "Other " .. u end
+            sent(71, "c7", "Mirela Ashdown") land("c7") ok(got[4] == "party1", "a name the game tells goes over the mouse", got[4])
+            sent(71, "c8", "Nobody Here") land("c8") ok(#got == 4, "somebody without a box: none")
+            _G.GetUnitName = kGet
+            RD.over = nil
+            press(a) sent(71, "c9", secretString()) local ku = a.unit a.unit = "party4" land("c9") a.unit = ku ok(#got == 4, "somebody else in that place since: none")
+            -- Chain Heal: the boxes its path found, one after the other
+            later = {}
+            press(a) sent(72, "c10", secretString())
+            ok(PS.Landed("c10") == (RD.BounceOn() and "path" or true), "Chain Heal waits for its path")
+            local n = #got
+            PS.Path({ b2, a }) ok(#got == n + 1 and got[#got] == "party2" and #later == 1, "the first at once") later[1]() ok(got[#got] == "party1", "the next a moment later")
+            PS.chain = a PS.Path({}) ok(got[#got] == "party1" and PS.chain == nil, "no path found: whom it was sent to")
+            n = #got
+            RD.SetSw("bump", false) RD.Arm() pops(a) press(a) sent(71, "c11", secretString()) land("c11") PS.Path({ a }) ok(#got == n and next(PS.aims) == nil, "off: nothing is even kept")
+            RD.SetSw("bump", true)
+            RD.over = over
+            -- the sound: off until you want it
+            local sounds = 0
+            _G.PlaySound = function() sounds = sounds + 1 end
+            RU.KeyPress(h, true) RU.KeyPress(h, false) ok(sounds == 0, "no sound as it comes")
+            RD.SetSw("clicksound", true) RU.KeyPress(h, true) RU.KeyPress(h, false) ok(sounds == 1, "on: one for a press", sounds)
+            RD.SetSw("clicksound", false)
+            -- each its own switch
+            for _, w in ipairs(KEYS) do RD.SetSw(w, false) end
+            RD.Arm()
+            ok(not k:IsShown() and not a.foot.psGroove:IsShown() and not RU.strip.psGroove:IsShown() and not RD.viewBtn.ruKey:IsShown(), "all off: flat as before")
+            h.__scripts.OnMouseDown(h, "LeftButton") ok(not k.down, "and nothing sinks") h.__scripts.OnMouseUp(h, "LeftButton")
+            for _, w in ipairs(KEYS) do RD.SetSw(w, true) end
+            RD.Arm()
+            ok(k:IsShown() and a.foot.psGroove:IsShown(), "and back")
+            _G.C_Timer, _G.C_Spell.GetSpellName, _G.PlaySound = kC, kSp, kSound
+            for _, sp in ipairs({ a, b2 }) do sp.psBump = nil end
+            RD.Arm()
+        end)()
         -- BACK FROM THE DEAD (29 Dec 2026, raid pictures): the revive picture hid the word DEAD, its black patch and the dead's grey stayed for good
         ;(function()
             local DM, RU, EN = NS.DM, NS.RU, NS.EN
@@ -26304,7 +26416,7 @@ end)()
     press("num=off")
     ok(YO.Get("num") == nil, "Off")
     ok(line("frames", "ring") == nil, "what is rare is not shown at first")
-    press("More (4)")
+    press("More (6)")
     press("ring")
     ok(line("frames", "num=off") == nil, "one line open at a time")
     press("ring=target")
@@ -26498,7 +26610,7 @@ end)()
         press("edges") ok(RD.Sw("edges") == not was, "a press turns it")
         STATE.inCombat = true ok(press("edges") == false and RD.Sw("edges") == not was, "not in a fight") STATE.inCombat = false
         RD.SetSw("edges", was)
-        for _, k in ipairs({ "roll", "rollkick", "trail", "rollbars", "press" }) do RD.SetSw(k, false) end
+        for _, k in ipairs({ "roll", "rollkick", "trail", "rollbars", "press", "pressbox", "pressrow", "groove", "bump" }) do RD.SetSw(k, false) end
         ok(not TB.IsOn(line("frames", "roll")), "all off: off")
         RD.SetSw("trail", true)
         ok(TB.IsOn(line("frames", "roll")), "one of them on: on")

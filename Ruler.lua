@@ -437,6 +437,7 @@ function RU.FaceDress(host, M, w, name, kind)
     out.word, size = RU.FaceWord(M, w, name, RU.FACE_SHORT[kind or ""])
     RU.Letters(out.text, M, size or RU.FaceSize(M))
     out.text:SetText(out.word or "")
+    if NS.PS then NS.PS.Rim(host, M) end                    -- (it stands out of the row: press it)
     return out
 end
 
@@ -558,6 +559,7 @@ function RU.CureMark(sp, n, q)
                     RU.FaceDress(b, M, want.w, name, first)
                     if b.EnableMouse then pcall(b.EnableMouse, b, false) end
                     if b.SetMouseClickEnabled then pcall(b.SetMouseClickEnabled, b, false) end
+                    rec.face = b                                              -- (its lines press in with the button over it: Press.lua)
                     if not rec.sweep then rec.sweep = RU.Slide(b, "line", M) end
                     if q.container == c then q.sweep = rec.sweep end
                 end, { want.w * M.u, M.foot * M.u }, "CENTER", c, 0, 0),

@@ -7616,6 +7616,7 @@ function RD.BounceJudge()
     for _, h in ipairs(hits) do add(h.sp, h.crit) end
     b.armedAt = nil
     while #path > 3 do table.remove(path) end
+    if NS.PS then NS.PS.Path(path) end                -- each box it found gives a small bump (Press.lua)
     local crits = 0
     for _, sp in ipairs(path) do if crit[sp] then crits = crits + 1 end end
     b.last = { n = #path, crits = crits, at = at }

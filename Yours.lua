@@ -14,7 +14,7 @@ NS.YO = YO
 
 YO.GOLD = { 1, 0.820, 0.290 }                         -- art
 YO.WASH = { 1, 1, 1, 0.16 }
-YO.OK = { num = { lost = true, pct = true }, colour = { health = true, own = true }, ring = { me = true, target = true }, hover = { [true] = true } }
+YO.OK = { num = { lost = true, pct = true }, colour = { health = true, own = true }, ring = { me = true, target = true }, hover = { [true] = true }, depth = { low = true, deep = true } }
 YO.READS = 0.55                                       -- how light a letter on the tag must be
 YO.WIDE = { lost = 2.9, pct = 2.3 }                   -- the number's room, in letters' heights
 

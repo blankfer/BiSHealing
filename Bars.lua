@@ -411,19 +411,46 @@ end
   one plain frame of ours over the button, its colours and the pictures' cut: nothing of the button itself moves, so a fight allows it. ]]
 RU.SINK, RU.TAP = 2, 0.12                                          -- how many screen pixels a picture sinks; a bound key's press, in seconds
 local function sink(b, M, down)
-    local d = down and 0.84 * RU.SINK * M.u / math.max(8, b:GetHeight()) or 0
+    local d = down and 0.84 * select(3, RU.KeyDepth()) * M.u / math.max(8, b:GetHeight()) or 0
     for _, t in ipairs({ b.ruBase or false, b.pic or false, b.food or false, b.shieldIcon or false, b.base or false, b.icon or false }) do
         if t and t.SetTexCoord then t:SetTexCoord(0.08, 0.92, 0.08 - d, 0.92 - d) end
     end
 end
-local function keyLook(k)
+--- How deep a key is, in screen pixels: its light line, its dark line, how far a picture sinks ("Light", "Medium", "Deep").
+RU.DEPTH = { low = { 1, 1, 1 }, mid = { 1, 2, RU.SINK }, deep = { 2, 3, 3 } }
+function RU.KeyDepth()
+    local d = RU.DEPTH[NS.YO and NS.YO.Get("depth") or "mid"]
+    return d[1], d[2], d[3]
+end
+--- Four lines on `k` (its .top .left .low .right), standing out or pressed in; `host` = the frame that carries them, when it is not `k`.
+--- Shared with the row's keys (Press.lua).
+function RU.KeyLines(k, M, inn, host)
+    local a, z = RU.KeyDepth()
+    local u, on = M.u, host or k
+    for _, side in ipairs({ "top", "left", "low", "right" }) do
+        if not k[side] then k[side] = on:CreateTexture(nil, "OVERLAY", nil, 5) end
+        k[side]:ClearAllPoints()
+    end
+    local i = (inn or 0) * u
+    k.a, k.z = a * u, z * u
+    k.top:SetPoint("TOPLEFT", on, "TOPLEFT", i, -i) k.top:SetPoint("TOPRIGHT", on, "TOPRIGHT", -i, -i) k.top:SetHeight(a * u)
+    k.low:SetPoint("BOTTOMLEFT", on, "BOTTOMLEFT", i, i) k.low:SetPoint("BOTTOMRIGHT", on, "BOTTOMRIGHT", -i, i) k.low:SetHeight(z * u)
+    k.left:SetPoint("TOPLEFT", on, "TOPLEFT", i, -i - a * u) k.left:SetPoint("BOTTOMLEFT", on, "BOTTOMLEFT", i, i + z * u) k.left:SetWidth(a * u)
+    k.right:SetPoint("TOPRIGHT", on, "TOPRIGHT", -i, -i - a * u) k.right:SetPoint("BOTTOMRIGHT", on, "BOTTOMRIGHT", -i, i + z * u) k.right:SetWidth(a * u)
+end
+function RU.KeyLook(k)
     local up = not k.down
     RU.Fill(k.top, up and RU.INK or RU.GROUND, up and (k.over and 0.6 or 0.3) or 0.9)
     RU.Fill(k.left, up and RU.INK or RU.GROUND, up and (k.over and 0.35 or 0.16) or 0.7)
     RU.Fill(k.low, up and RU.GROUND or RU.INK, up and 0.8 or 0.3)
     RU.Fill(k.right, up and RU.GROUND or RU.INK, up and 0.6 or 0.16)
+    if k.what and k.what.bare or not k.wash then                    -- (a health box: nothing over the health may look like lost health; pressed = its lines only, the dark one thick)
+        if k.a then k.top:SetHeight(up and k.a or k.z) k.low:SetHeight(up and k.z or k.a) end
+        return
+    end
     if k.down then RU.Fill(k.wash, RU.GROUND, 0.45) else RU.Fill(k.wash, RU.INK, k.over and 0.16 or 0.06) end      -- (at rest a touch lighter than the ground: a cap, not a hole)
 end
+local keyLook = RU.KeyLook
 function RU.KeyPress(b, down)
     local k, M = b.ruKey, RU.sizes
     if not (k and M and k:IsShown()) or (k.down or false) == (down or false) then return false end
@@ -431,16 +458,20 @@ function RU.KeyPress(b, down)
     keyLook(k)
     sink(b, M, down)
     if k.pop then k.pop:Stop() if not down then k.pop:Play() end end
+    if down and NS.PS then NS.PS.Click() end
     return true
 end
-function RU.Key(b, M)
+--- `what` (nil = a button of the bars) = { sw = its switch, up = how many layers over the button, bare = no wash (a health box), flash }
+function RU.Key(b, M, what)
     local k = b.ruKey
-    if not RD.Sw("press") then
+    if not RD.Sw(what and what.sw or "press") then
         if k then RU.KeyPress(b, false) k:Hide() end
         return nil
     end
     if not k then
+        if what and InCombatLockdown and InCombatLockdown() then return nil end
         k = CreateFrame("Frame", nil, b)
+        k.what = what
         if k.EnableMouse then k:EnableMouse(false) end
         k.wash = k:CreateTexture(nil, "ARTWORK")
         k.wash:SetAllPoints(k)
@@ -450,7 +481,7 @@ function RU.Key(b, M)
         k.flash:SetAlpha(0)
         local light = k.flash:CreateTexture(nil, "ARTWORK")
         light:SetAllPoints(k.flash)
-        RU.Fill(light, RU.INK, 0.45)
+        RU.Fill(light, RU.INK, what and what.flash or 0.45)
         if k.flash.CreateAnimationGroup then
             local ok, g = pcall(k.flash.CreateAnimationGroup, k.flash)
             if ok and g then
@@ -459,7 +490,6 @@ function RU.Key(b, M)
                 k.pop = g
             end
         end
-        for _, side in ipairs({ "top", "left", "low", "right" }) do k[side] = k:CreateTexture(nil, "OVERLAY") end
         b.ruKey = k
         b:HookScript("OnEnter", function() k.over = true keyLook(k) end)
         b:HookScript("OnLeave", function() k.over = nil keyLook(k) end)
@@ -472,18 +502,14 @@ function RU.Key(b, M)
         end)
     end
     if k.SetFrameLevel and b.GetFrameLevel then
-        k:SetFrameLevel(b:GetFrameLevel() + 7)                    -- over the picture, its sweep and its number; under "press me now" (+ 8)
-        k.flash:SetFrameLevel(b:GetFrameLevel() + 7)
+        k:SetFrameLevel(b:GetFrameLevel() + (what and what.up or 7))                    -- over the picture, its sweep and its number; under "press me now" (+ 8)
+        k.flash:SetFrameLevel(b:GetFrameLevel() + (what and what.up or 7))
     end
     local u = M.u
     k:ClearAllPoints()
     k:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
     k:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", (b.more or 0) * u, 0)      -- (a trinket, a totem: its word is the button too)
-    for _, side in ipairs({ "top", "left", "low", "right" }) do k[side]:ClearAllPoints() end
-    k.top:SetPoint("TOPLEFT", k, "TOPLEFT", 0, 0) k.top:SetPoint("TOPRIGHT", k, "TOPRIGHT", 0, 0) k.top:SetHeight(u)
-    k.low:SetPoint("BOTTOMLEFT", k, "BOTTOMLEFT", 0, 0) k.low:SetPoint("BOTTOMRIGHT", k, "BOTTOMRIGHT", 0, 0) k.low:SetHeight(2 * u)
-    k.left:SetPoint("TOPLEFT", k, "TOPLEFT", 0, -u) k.left:SetPoint("BOTTOMLEFT", k, "BOTTOMLEFT", 0, 2 * u) k.left:SetWidth(u)
-    k.right:SetPoint("TOPRIGHT", k, "TOPRIGHT", 0, -u) k.right:SetPoint("BOTTOMRIGHT", k, "BOTTOMRIGHT", 0, 2 * u) k.right:SetWidth(u)
+    RU.KeyLines(k, M)
     keyLook(k)
     k:Show()
     return k

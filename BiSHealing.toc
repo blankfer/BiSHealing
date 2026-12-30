@@ -106,6 +106,8 @@ Beats.lua
 Pump.lua
 # the order changed: the boxes that change roll over like a number (switch "Boxes roll to a new order", 28 Dec)
 Roll.lua
+# raised = you can press it, sunk in = it only tells you something (29 Dec)
+Press.lua
 # Water Walking, Unending Breath: press and press, each press the next player nearby without it (28 Dec)
 Gifts.lua
 # the number, the colours, the gold name and the mouse light on the deck (28 Dec)
