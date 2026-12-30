@@ -20175,6 +20175,62 @@ do
             party()
             RD.Arm()
         end)()
+        -- THE HINT'S PICTURE LEARNS (29 Dec 2026, Arn: "dont fix it make it learn")
+        ;(function()
+            local CU, EN, RU = NS.CU, NS.EN, NS.RU
+            local kRanks, kRips, kLast, kAt, kOver, kSent, kCues = NS.FM.Ranks, RD.rips, RD.lastClick, RD.lastClickAt, RD.over, RD.sentTarget, NS.DB().radar.cues
+            NS.DB().radar.cues = nil
+            NS.FM.Ranks = function(n) if n == "Riptide" or n == "Chain Heal" then return { { rank = "Rank 1", spell = 408521 } } end return {} end
+            local kTex = RD.cueTex
+            RD.cueTex = { ["Chain Heal"] = 136042, Riptide = 252995 }
+            CU.SetOn("rip", true) RD.SetSw("timeline", true) RD.Arm()
+            local a, b = spOf("party1"), spOf("party2")
+            RD.over, RD.sentTarget = nil, nil
+            local function mark(sec) RD.rips = { [RD.RipKey("party1")] = GetTime() + sec } RD.RipMarks() end
+            mark(12)
+            local q = a.cue
+            local heal, buff = RD.SpellTex("Chain Heal"), RD.SpellTex("Riptide")
+            ok(heal and buff and heal ~= buff, "the mock knows both pictures", tostring(heal) .. " " .. tostring(buff))
+            ok(q.icon:IsShown() and q.wore == heal and not q.edge:IsShown(), "a new player: the heal's picture, what the words said")
+            ok(tostring(q.word:GetText()) == "12" and q.word:IsShown() and q.back:IsShown(), "the seconds beside it, nothing else", tostring(q.word:GetText()))
+            local r, u = RU.At(a), RU.sizes.u
+            ok(q.icon.__w == r.pic and r.pic <= a.ru.under * u, "the picture stays under the name, inside the health", q.icon.__w)
+            local t = 0
+            local function cast(name, sp) t = t + 2 RD.lastClick, RD.lastClickAt = sp, GetTime() + t return CU.HintCast(name, GetTime() + t) end
+            RD.rips = { [RD.RipKey("party1")] = GetTime() + 500 }
+            local k, what = cast("Chain Heal", b)
+            ok(k == "rip" and what == "Riptide", "your Chain Heal on somebody else: the mark is only a clock to you", tostring(what))
+            k, what = cast("Riptide", a) ok(what == "Riptide", "renewed on them: the same")
+            ok(cast("Riptide", b) == nil and cast("Healing Wave", a) == nil and cast("Chain Heal", nil) == nil, "a first Riptide on another, another heal, or nobody we know: says nothing")
+            for _ = 1, 3 do cast("Chain Heal", b) end
+            ok(CU.PicName("rip") == "Chain Heal", "five times: too early to say")
+            STATE.inCombat = true
+            cast("Chain Heal", b)
+            ok(CU.PicName("rip") == "Chain Heal", "six, but never in a fight: the picture stays")
+            STATE.inCombat = false
+            ok(CU.PicName("rip") == "Riptide", "after it: Riptide's")
+            mark(12) ok(q.wore == buff, "on the box too")
+            RD.rips = { [RD.RipKey("party1")] = GetTime() + 500 }
+            for _ = 1, 8 do cast("Chain Heal", a) end
+            ok(CU.PicName("rip") == "Riptide", "8 against 6: not sure enough to turn")
+            cast("Chain Heal", a) ok(CU.PicName("rip") == "Chain Heal", "nine: it follows you back")
+            local n = CU.DB().habit.rip
+            for _ = 1, 60 do cast("Chain Heal", b) end
+            ok(n["Chain Heal"] < 5 and n["Riptide"] + n["Chain Heal"] <= CU.HINT_KEEP, "old habits fade", n["Chain Heal"])
+            RD.lastClick, RD.lastClickAt = a, GetTime() + t + 5
+            ok(CU.HintCast("Chain Heal", GetTime() + t + 5) == "rip" and CU.HintCast("Chain Heal", GetTime() + t + 5.4) == nil, "one cast is counted once")
+            CU.SetLook("rip", "heal") ok(CU.PicName("rip") == "Chain Heal", "your own pick always wins")
+            CU.SetLook("rip", "word") mark(12)
+            ok(not q.icon:IsShown() and q.word:IsShown() and tostring(q.word:GetText()):find("^Chain") and tostring(q.word:GetText()):find("12$"), "the words are still there to pick", tostring(q.word:GetText()))
+            CU.SetLook("rip", "learn") mark(12) ok(q.icon:IsShown() and tostring(q.word:GetText()) == "12", "and back")
+            CU.SetLook("rip", "icon") ok(CU.Look("rip") == "buff", "an old pick of the icon stays Riptide's")
+            ok(CU.SetLook("hell", "learn") == nil and CU.SetLook("hell", "word") == "now", "only a hint learns")
+            RD.rips = {} RD.RipMarks() ok(not q.icon:IsShown() and not q.word:IsShown() and not q.back:IsShown(), "the mark gone: nothing left on the box")
+            NS.FM.Ranks, RD.rips, RD.lastClick, RD.lastClickAt, RD.over, RD.sentTarget = kRanks, kRips, kLast, kAt, kOver, kSent
+            NS.DB().radar.cues = kCues
+            CU.sentName, CU.sentAt, RD.cueTex = nil, nil, kTex
+            RD.Arm() RD.RipMarks()
+        end)()
         -- BACK FROM THE DEAD (29 Dec 2026, raid pictures): the revive picture hid the word DEAD, its black patch and the dead's grey stayed for good
         ;(function()
             local DM, RU, EN = NS.DM, NS.RU, NS.EN
@@ -22634,7 +22690,7 @@ do
     ok(CU.On("hell") and CU.On("tap") and not CU.On("rip") and CU.Look("tap") == "icon" and CU.Sound("hell") == "kit:3090"
        and CU.Order()[1] == "tap", "everything as it was: on, look, sound, order")
     local browser = "BiSCues1p:" .. CU.B64('{"v":1,"order":["swift","nonsense"],"on":{"swift":true,"nonsense":true},"look":{"swift":"rocket"},"extra":5}')
-    ok(CU.Import(browser) and CU.On("swift") and not CU.On("hell") and CU.Order()[1] == "swift" and CU.Look("swift") == "word",
+    ok(CU.Import(browser) and CU.On("swift") and not CU.On("hell") and CU.Order()[1] == "swift" and CU.Look("swift") == "learn",
        "a string from elsewhere: unknown cues, looks and fields dropped")
     local n0, w0 = CU.Import("hello")
     ok(n0 == nil and w0:find("BiSCues1"), "not a cue string: refused, with a reason", w0)
@@ -25961,6 +26017,7 @@ end)()
     -- THE CUE THE GAME PAINTS on your target's target in a fight
     do
         book("Riptide", "Chain Heal")
+        NS.CU.SetLook("rip", "word")
     local DH, kGuid, kSU, kEn, kCC, kNew = NS.DH, UnitGUID, C_StringUtil, _G.Enum, C_CurveUtil, CreateColor
     local hide = {}
     _G.UnitGUID = function(u) if hide[u] then return secret() end return u == "targettarget" and "guid-player" or kGuid(u) end
@@ -26004,6 +26061,17 @@ end)()
     b = nil _G.C_StringUtil = {} DH.sig = nil RD.RipMarks()
     for _, s in pairs(tot.hc.row.slots) do b = s end
     ok(b and not b.timeText and b.hc.word.__text:find("^Chain"), "a game without that writer: the word alone")
+    do      -- its picture there too (29 Dec 2026)
+        _G.C_StringUtil = { CreateNumericRuleFormatter = function() return { SetBreakpoints = function(self, p) self.points = p end } end }
+        local function painted() local x for _, s in pairs(tot.hc.row.slots) do x = s end return x end
+        NS.CU.SetLook("rip", "heal") RD.RipMarks()
+        local p, was = painted(), tot.hc
+        ok(p.hc.pic and p.hc.pic:IsShown() and p.timeOpts.textFormatter.points[1].format == "%.0f" and not p.timeOpts.textFormatter.points[2].format:find("%S"), "the game paints the picture and the seconds, no word")
+        ok(p.hc.ground.__w <= NS.RU.At(tot).room + 8 * NS.RU.sizes.u, "inside its room", p.hc.ground.__w)
+        RD.RipMarks() ok(tot.hc == was, "the same picture: not built again")
+        NS.CU.SetLook("rip", "buff") RD.RipMarks() ok(tot.hc ~= was, "another picture: built again")
+        NS.CU.SetLook("rip", "learn")
+    end
         _G.UnitGUID, _G.C_StringUtil, _G.Enum, _G.C_CurveUtil, _G.CreateColor, _G.UnitExists = kGuid, kSU, kEn, kCC, kNew, kExists
         RD.rips = {}
     end
@@ -26420,12 +26488,17 @@ end)()
         for _, k in ipairs(mark.keys) do if TB.Mine(k) then cue = cue or k end end
         local n = #TB.Lines("buffs")
         press(mark.key)
-        ok(TB.cue == cue and #TB.Lines("buffs") == n + #CU.LOOKS and not CU.On(cue), "a press on its name opens its looks, and does not turn it on", TB.cue)
+        ok(TB.cue == cue and #TB.Lines("buffs") == n + #CU.LooksOf(cue) and not CU.On(cue), "a press on its name opens its looks, and does not turn it on", TB.cue)
         TB.Flip(line("buffs", mark.key))
         ok(CU.On(cue) and TB.IsOpen(mark.key), "the knob turns it on")
         press(mark.key .. "=word")
         ok(CU.Look(cue) == "word" and line("buffs", mark.key .. "=word").on and TB.CueShow() == CU.Word(cue), "a look picked, and the pretend people wear it", TB.CueShow())
-        press(mark.key .. "=icon")
+        press(mark.key .. "=heal")
+        ok(TB.CueShow() == "face" and CU.PicName("rip") == "Chain Heal", "Chain Heal's picture on them")
+        press(mark.key .. "=buff")
+        ok(TB.CueShow() == "face" and CU.PicName("rip") == "Riptide", "or Riptide's")
+        press(mark.key .. "=learn")
+        ok(line("buffs", mark.key .. "=learn").tip:find("^Now: Chain Heal%.") and not line("buffs", mark.key .. "=learn").tip:find("%("), "the one that learns says what it shows now", line("buffs", mark.key .. "=learn").tip)
         ok(TB.CueShow() == "face", "a picture instead of the word", TB.CueShow())
         press("missing")
         ok(TB.cue == nil and TB.CueShow() == "" and not TB.f.party.cue.face.sq:IsShown(), "another line opened: they take it off", tostring(TB.CueShow()))

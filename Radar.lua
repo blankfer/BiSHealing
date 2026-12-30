@@ -7026,7 +7026,12 @@ function RD.CueShow(sp, on)
     q.on = on and true or false
     RD.CueSpot(sp)
     -- BiS Cues (21 Nov 2026): the cue card's LOOK - "icon" shows the spell's icon in the middle, else the word
-    local icon = on and q.ck and q.tex and NS.CU and NS.CU.Look(q.ck) == "icon"
+    local CU = NS.CU
+    local pic = on and q.ck and CU and CU.PicName and CU.PicName(q.ck) or nil
+    if pic and not q.at and CU.Look(q.ck) == "learn" then pic = nil end          -- (the old deck keeps its words until somebody picks a picture)
+    local tex = pic and RD.SpellTex(pic) or q.tex
+    if on and tex and q.wore ~= tex then q.wore = tex pcall(q.icon.SetTexture, q.icon, tex) end
+    local icon = on and q.ck and q.tex and CU and (pic ~= nil or CU.Look(q.ck) == "icon")
     local model = on and q.ck and NS.CU and NS.CU.ModelOf(q.ck) or nil        -- (a model: its own dark square, CU.Face)
     if model and not q.face then
         q.face = NS.CU.Face(q.hold, q.ck, RD.CUE_FACE)
@@ -7074,7 +7079,30 @@ function RD.CueShow(sp, on)
         if q.tooWide and q.tex then icon = true else q.word:Show() q.back:Show() end    -- a box too small for the word: its icon
     end
     if icon or model or not on then q.word:Hide() q.back:Hide() end
-    if icon then q.icon:Show() q.edge:Show() else q.icon:Hide() q.edge:Hide() end
+    if icon then q.icon:Show() q.edge:SetShown(not q.at) else q.icon:Hide() q.edge:Hide() end
+    -- THE SECONDS STAY BESIDE THE PICTURE (29 Dec 2026): one dark ground behind both; the letters are only the number (EN.LinePaint)
+    q.pic = icon and q.at and true or nil
+    if q.pic then
+        local at, u = q.at, q.at.m.u
+        q.size, q.base = nil, ""                                -- (the words are fitted anew when they come back)
+        q.word:SetFont(NS.RU.FONT, at.size, "")
+        q.word:SetText("88")
+        local ok, w = pcall(q.word.GetStringWidth, q.word)
+        q.noSecs = (not ok or type(w) ~= "number" or (NS.Secret and NS.Secret(w)) or at.pic + 3 * u + w > at.room) or nil
+        q.word:SetText("")
+        q.word:ClearAllPoints()
+        q.word:SetPoint("LEFT", q.icon, "RIGHT", 3 * u, 0)
+        q.icon:ClearAllPoints()
+        q.icon:SetPoint("LEFT", (sp.en and sp.en.bar) or sp.heal or sp.deckPlate, "LEFT", at.x - 3 * u, at.y)
+        local g = NS.RU.GROUND
+        q.back:SetColorTexture(g[1], g[2], g[3], 1)
+        q.back:ClearAllPoints()
+        q.back:SetPoint("TOPLEFT", q.icon, "TOPLEFT", -u, u)
+        q.back:SetPoint("BOTTOM", q.icon, "BOTTOM", 0, -u)
+        q.back:SetPoint("RIGHT", q.word, "RIGHT", 3 * u, 0)
+        q.back:Show()
+        q.word:Show()
+    end
 end
 
 RD.cueTold = {}                                    -- "rip:<person>" whose mark is up: its sound is not said again
@@ -7114,7 +7142,7 @@ function RD.RipMarks()
         if tex or word then
             local q = RD.CueMark(sp)
             q.ck = ck
-            if q.tex ~= tex then q.tex = tex pcall(q.icon.SetTexture, q.icon, tex) end
+            q.tex = tex                                        -- (RD.CueShow puts it on, or the hint's own picture)
             if q.text ~= word then q.text = word q.word:SetText(word or "") end
             if has then sp.ripMark = q.word end
             -- the card's sound, once when the mark comes on somebody (off unless picked; one person, however many boxes)
@@ -7364,6 +7392,20 @@ function RD.CueFor(key, now)
         end
     end
     return best and RD.SpellTex(best.show) or nil, best and best.show or nil, best and best.sw or nil
+end
+--- For what a hint learns (CU.HintCast): is that hint up on anybody, and is it up on this person?
+function RD.HintUp(cue, who, now)
+    local up, on = false, false
+    local function look(marks, lead)
+        for p, t in pairs(marks or {}) do
+            if t - lead > now then up = true if p == who then on = true end end
+        end
+    end
+    if cue == "rip" then look(RD.rips, RD.CueLead(RD.CUE_WORD.rip)) end
+    for _, d in ipairs(RD.CUE_DEFS) do
+        if d.sw == cue and (d.gate ~= "swift" or RD.SwiftReady(now)) then look(RD.cueMarks[d.key], RD.CueLead(d.show)) end
+    end
+    return up, on
 end
 --- One timer for the next change (never one per cue): the marks repainted then.
 function RD.CueArm(at)
@@ -9690,6 +9732,12 @@ if sentEv.RegisterUnitEvent then pcall(sentEv.RegisterUnitEvent, sentEv, "UNIT_S
 sentEv:SetScript("OnEvent", function(_, _, _, target, _, spellID)
     RD.RipSent(target)
     RD.BounceSent(spellID)                            -- a Chain Heal on its way: the bounce path starts listening
+    if NS.CU and NS.CU.HintCast and RD.Deck() and next(NS.CU.HINT) then    -- how you use the hint on the boxes: its picture learns
+        local id = plain(spellID)
+        local okN, name = false, nil
+        if type(id) == "number" and C_Spell and C_Spell.GetSpellName then okN, name = pcall(C_Spell.GetSpellName, id) end
+        if okN and plain(name) then NS.CU.HintCast(plain(name)) end
+    end
 end)
 ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
     if event == "PLAYER_LOGIN" then RD.TideHook() RD.Apply() return end

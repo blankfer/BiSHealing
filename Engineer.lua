@@ -671,7 +671,7 @@ function EN.LinePaint(sp, now)
     local q = sp.cue
     if t.secs and q and q.text and not q.noSecs and not late and left < EN.LINE_SECS then
         local s = math.ceil(left)
-        if t.said ~= s then t.said = s q.word:SetText((q.base or q.text) .. " " .. s) end
+        if t.said ~= s then t.said = s q.word:SetText(q.pic and tostring(s) or (q.base or q.text) .. " " .. s) end
     end
     return true
 end

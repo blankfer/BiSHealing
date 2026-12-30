@@ -280,7 +280,7 @@ put{ key = "hotlook", keys = { "hotrow" }, heal = true, name = "Heals over time"
     get = function() return RD.Sw("hotrow") and NS.DH.Picked().key or "off" end,
     set = function(v) if v ~= "off" then NS.DH.SetLook(v) end RD.SetSw("hotrow", v ~= "off") end }
 put{ keys = { "timeline" }, heal = true, name = "Time left as a line", tip = "Yellow: start the next heal now. Red: too late.", also = "duration bar" }
-put{ keys = { "rip", "oath", "vigil", "swift" }, look = true, heal = true, name = "Mark the best next heal", also = "cue proc synergy chain heal holy shock",
+put{ keys = { "rip", "oath", "vigil", "swift" }, look = true, heal = true, name = "Mark the best next heal", also = "cue proc synergy chain heal holy shock picture icon riptide learn",
     tip = "On whoever your next heal lands harder on. Press the name for how it looks." }
 put{ keys = { "dotrow" }, name = "Damage over time on your target", tip = "Only yours.", also = "dot moonfire rip corruption flame shock" }
 
@@ -491,8 +491,8 @@ local function add(out, e)
             l.act = function() press() TB.cue = TB.IsOpen(e.key) and keys[1] or nil end
             under = function()
                 local now = same(keys, CU.Look)
-                for _, o in ipairs(CU.LOOKS) do
-                    out[#out + 1] = { kind = "option", key = e.key .. "=" .. o.id, name = o.name, on = now == o.id, tip = "The pretend people wear it.", act = function() for _, k in ipairs(keys) do CU.SetLook(k, o.id) end TB.cue = keys[1] end }
+                for _, o in ipairs(CU.LooksOf(keys[1])) do
+                    out[#out + 1] = { kind = "option", key = e.key .. "=" .. o.id, name = #keys > 1 and (o.id == "heal" and "Picture of the heal" or o.id == "buff" and "Picture of the buff") or o.name, on = now == o.id, tip = o.id == "learn" and CU.LearnSays(keys[1]) or "The pretend people wear it.", act = function() for _, k in ipairs(keys) do CU.SetLook(k, o.id) end TB.cue = keys[1] end }
                 end
             end
         end

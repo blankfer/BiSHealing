@@ -563,17 +563,25 @@ function DH.CueList()
         local fam
         for _, f in ipairs(FA.Hots and FA.Hots() or {}) do if f.name == cast or f.key == cast then fam = f end end
         local ids = FA.HotIds(fam or { name = cast })
-        if next(ids) ~= nil then out[#out + 1] = { key = key, ids = ids, word = show, lead = RD.CueLead(show), col = col } end
+        if next(ids) ~= nil then out[#out + 1] = { key = key, ids = ids, word = show, lead = RD.CueLead(show), col = col, pic = NS.CU and NS.CU.PicName and NS.CU.PicName(col) or nil } end
     end
     put("rip", RD.RIPTIDE, RD.CUE_WORD.rip, "rip")
     for _, d in ipairs(RD.CUE_DEFS) do if not d.gate then put(d.key, d.cast, d.show, d.sw) end end      -- (Swiftmend asks its cooldown too: ours alone)
     return out
 end
 --- The word as it fits the box: { text, size, wide, secs }.
-function DH.CueWord(at, host, word)
+function DH.CueWord(at, host, word, pic)
     local RU = NS.RU
+    local tex = pic and NS.RD.SpellTex(pic)
     local fs = DH.scratch
     if not fs then fs = host:CreateFontString(nil, "OVERLAY") fs:Hide() DH.scratch = fs end
+    if tex then                                                    -- its picture: the letters are the seconds alone
+        fs:SetFont(RU.FONT, at.size, "")
+        fs:SetText("88")
+        local ok, w = pcall(fs.GetStringWidth, fs)
+        local fits = ok and type(w) == "number" and at.pic + 3 * at.m.u + w <= at.room
+        return { text = "", size = at.size, wide = fits and w or 0, secs = fits, tex = tex, pic = at.pic }
+    end
     local short = NS.RD.CUE_SHORT[word] or word
     local size
     for _, try in ipairs({ { word, true }, { short, true }, { short } }) do
@@ -594,7 +602,7 @@ function DH.CueFormat(w)
     local ok, f = pcall(make)
     if not (ok and f and f.SetBreakpoints) then return nil end
     local up = Enum and Enum.NumericRuleFormatRounding and Enum.NumericRuleFormatRounding.Up or nil
-    local points = { { threshold = 0, step = 1, rounding = up, format = w.text .. " %.0f" }, { threshold = NS.EN.LINE_SECS, format = w.text } }
+    local points = { { threshold = 0, step = 1, rounding = up, format = w.tex and "%.0f" or w.text .. " %.0f" }, { threshold = NS.EN.LINE_SECS, format = w.tex and " " or w.text } }
     return pcall(f.SetBreakpoints, f, points) and f or nil
 end
 function DH.CueCurve(lead)
@@ -624,6 +632,16 @@ function DH.CueDress(button, sp, q, w, M, lvl)
     out.word:SetText(w.text)
     out.ground:SetPoint("LEFT", hold, "LEFT", -4 * M.u, 0)
     out.ground:SetSize(w.wide + 8 * M.u, w.size + 2 * M.u)
+    if w.tex then
+        out.pic = hold:CreateTexture(nil, "ARTWORK")
+        out.pic:SetTexture(w.tex)
+        out.pic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        out.pic:SetSize(w.pic, w.pic)
+        out.pic:SetPoint("LEFT", hold, "LEFT", -3 * M.u, 0)
+        out.word:ClearAllPoints()
+        out.word:SetPoint("LEFT", out.pic, "RIGHT", 3 * M.u, 0)
+        out.ground:SetSize(w.pic + (w.secs and w.wide + 7 * M.u or 2 * M.u), w.pic + 2 * M.u)
+    end
     local f = DH.CueFormat(w)
     if f and button.SetDurationText then
         local ok, why = pcall(button.SetDurationText, button, out.word, { textFormatter = f, textColor = DH.CueCurve(q.lead) })
@@ -665,7 +683,7 @@ function DH.CueArm(sp)
         for id in pairs(q.ids) do ids[#ids + 1] = id end
         table.sort(ids)
         q.lead = math.ceil(q.lead * 2) / 2                           -- (half seconds: haste does not build it again and again)
-        parts[i] = q.key .. table.concat(ids, ",") .. "/" .. q.lead
+        parts[i] = q.key .. table.concat(ids, ",") .. "/" .. q.lead .. "/" .. (q.pic or "")
     end
     local line = sp.line and RD.Sw("timeline") and sp.line.high or 0
     local sig = ("%s|%.2f|%.2f|%.2f|%.2f|%.4f|%.2f"):format(table.concat(parts, ";"), at.x, at.y, at.room, at.size, M.u, line)
@@ -690,11 +708,11 @@ function DH.CueArm(sp)
     h = { sig = sig, unit = sp.unit, row = row, host = host, slots = {} }
     DH.made = (DH.made or 0) + 1
     for i, q in ipairs(list) do
-        local w = DH.CueWord(at, host, q.word)
+        local w = DH.CueWord(at, host, q.word, q.pic)
         h.slots[q.key] = FA.AddSlot(row, "BiSHC" .. q.key .. DH.made, "HELPFUL|PLAYER", {
             candidateFilters = { includeSpellIDs = q.ids },
             initializeFrame = FA.Placed(function(button) DH.CueDress(button, sp, q, w, M, lvl + #list - i) end,
-                { at.room, w.size + 2 * M.u }, "LEFT", on, at.x, at.y),
+                { at.room, (w.tex and w.pic or w.size) + 2 * M.u }, "LEFT", on, at.x, at.y),
         })
     end
     if row.SetEnabled then pcall(row.SetEnabled, row, true) end

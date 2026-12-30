@@ -38,16 +38,16 @@ CU.LIST = {
       look = "word", sound = "off", say = "Crit",
       tip = "The Revelation weapon enchant: your next spell will crit. At the top of the deck." },
     { key = "rip",   name = "Riptide",     cat = "SHAMAN",     kind = "middle", spell = "Riptide", word = "Chain Heal",
-      look = "word", sound = "off", say = "Chain Heal",
+      look = "learn", sound = "off", say = "Chain Heal",
       tip = "Whoever carries your Riptide: your Chain Heal lands harder there." },
     { key = "oath",  name = "Oath of Light", cat = "PALADIN",  kind = "middle", spell = "Holy Light", word = "Holy Light",
-      look = "word", sound = "off", say = "Holy Light",
+      look = "learn", sound = "off", say = "Holy Light",
       tip = "Whoever carries your Oath of Light: your heals land harder there." },
     { key = "vigil", name = "Light's Vigil", cat = "PALADIN",  kind = "middle", spell = "Holy Shock", word = "Holy Shock",
-      look = "word", sound = "off", say = "Holy Shock",
+      look = "learn", sound = "off", say = "Holy Shock",
       tip = "Whoever carries your Light's Vigil: that Holy Shock skips its cooldown and heals their party." },
     { key = "swift", name = "Swiftmend",   cat = "DRUID",      kind = "middle", spell = "Swiftmend", word = "Swiftmend",
-      look = "word", sound = "off", say = "Swiftmend",
+      look = "learn", sound = "off", say = "Swiftmend",
       tip = "Whoever carries your Rejuvenation or Regrowth while Swiftmend is ready." },
     -- HEAL PAST THE LINE (HealPast.lua, 24 Nov 2026 - Arn picked sketch C): every healer's, so no class
     { key = "past",  name = "Heal past the line", cat = "DEBUFFS", start = true, kind = "line", spell = 1271761, word = "90%",
@@ -121,6 +121,99 @@ CU.LOOKS = {
     { id = "model:165570", name = "Arcane Missiles", cat = "3D", cam = 1 },  -- spells/arcane_missile_lvl1.m2
     { id = "model:165592", name = "Arcane Shot", cat = "3D", cam = 1 },      -- spells/arcaneshot_missile.m2
 }
+--[[ THE HINT'S PICTURE LEARNS (29 Dec 2026, Arn: "i want this option to show icon ... some people will want chain heal some will
+  want riptide icon dont fix it make it learn"). The four hints in the middle of a box (whoever your next heal lands harder on) wear a
+  picture on the new deck. WHICH one is what the player does while a hint is up, counted per spell at your own cast:
+    - the heal, on somebody marked      = the hint is where they aim it          -> that heal's picture
+    - the heal, on somebody else        = the hint is only a clock to them       -> the buff's picture
+    - the buff again, on somebody marked = the same                              -> the buff's picture
+  Nobody's cast that we cannot place is counted. It starts as the heal (what the words said), needs CU.HINT_MIN casts, wants
+  CU.HINT_MORE times as many before it turns, forgets old habits (halved at CU.HINT_KEEP) and never turns in a fight. A look the player
+  picks themselves always wins. ]]
+CU.HINT = {                                         -- the buff, then the heals it makes better (the first = the start)
+    rip = { "Riptide", "Chain Heal" },
+    oath = { "Oath of Light", "Holy Light", "Flash of Light", "Holy Shock" },
+    vigil = { "Light's Vigil", "Holy Shock" },
+    swift = { "Rejuvenation", "Swiftmend", also = "Regrowth" },
+}
+CU.HINT_MIN, CU.HINT_MORE, CU.HINT_KEEP = 6, 1.5, 40
+local HINT_LOOKS = {}
+--- The looks a cue offers: a hint has its two pictures by name, and the one that learns.
+function CU.LooksOf(key)
+    local h = CU.HINT[key]
+    if not h then return CU.LOOKS end
+    local l = HINT_LOOKS[key]
+    if not l then
+        l = { { id = "learn", name = "Picture, learns from you", cat = "Icon" }, { id = "heal", name = "Picture: " .. h[2], cat = "Icon" },
+              { id = "buff", name = "Picture: " .. h[1], cat = "Icon" } }
+        for _, o in ipairs(CU.LOOKS) do if o.id ~= "icon" then l[#l + 1] = o end end
+        HINT_LOOKS[key] = l
+    end
+    return l
+end
+--- The spell a hint's picture shows by what was learned; looked at again out of a fight only.
+function CU.Learned(key)
+    local h, c = CU.HINT[key], CU.DB()
+    c.pic = type(c.pic) == "table" and c.pic or {}
+    local cur = type(c.pic[key]) == "string" and c.pic[key] or h[2]
+    local n = type(c.habit) == "table" and c.habit[key]
+    if type(n) ~= "table" or InCombatLockdown and InCombatLockdown() then return cur end
+    local all, best = 0, cur
+    for _, name in ipairs(h) do
+        local v = tonumber(n[name]) or 0
+        all = all + v
+        if v > (tonumber(n[best]) or 0) then best = name end
+    end
+    if best ~= cur and all >= CU.HINT_MIN and n[best] >= CU.HINT_MORE * (tonumber(n[cur]) or 0) then c.pic[key], cur = best, best end
+    return cur
+end
+--- The spell whose picture a hint wears, or nil (its words, a model, not a hint).
+function CU.PicName(key)
+    local h = CU.HINT[key]
+    if not h then return nil end
+    local look = CU.Look(key)
+    return look == "learn" and CU.Learned(key) or look == "heal" and h[2] or look == "buff" and h[1] or nil
+end
+function CU.Count(key, name)
+    local c = CU.DB()
+    c.habit = type(c.habit) == "table" and c.habit or {}
+    local n = type(c.habit[key]) == "table" and c.habit[key] or {}
+    c.habit[key] = n
+    n[name] = (tonumber(n[name]) or 0) + 1
+    local all = 0
+    for _, v in pairs(n) do all = all + v end
+    if all > CU.HINT_KEEP then for _, x in ipairs(CU.HINT[key]) do if n[x] then n[x] = n[x] / 2 end end end
+end
+--- A spell of yours is on its way (UNIT_SPELLCAST_SENT): does it say how you use a hint? Answers the hint's key and what it counted for.
+function CU.HintCast(name, now)
+    local RD = NS.RD
+    now = now or GetTime()
+    if type(name) ~= "string" or CU.sentName == name and now - (CU.sentAt or 0) < 1 then return nil end
+    for key, h in pairs(CU.HINT) do
+        local what = h.also == name and h[1] or nil
+        for _, x in ipairs(h) do if x == name then what = x end end
+        if what and CU.On(key) then
+            local sp = RD.CastTarget(now)
+            local who = sp and sp.unit and RD.RipKey(sp.unit)
+            if who and not (sp.pair and who == sp.unit) and not RD.CueElsewhere(sp, now) then      -- (a hidden target of the target: nobody we know)
+                local up, on = RD.HintUp(key, who, now)
+                if up and (on or what ~= h[1]) then
+                    CU.sentName, CU.sentAt = name, now
+                    what = on and what or h[1]
+                    CU.Count(key, what)
+                    return key, what
+                end
+            end
+        end
+    end
+    return nil
+end
+--- What the settings say under it.
+function CU.LearnSays(key)
+    local h = CU.HINT[key]
+    return h and ("Now: " .. CU.Learned(key) .. ". You aim " .. h[2] .. " at whoever is marked: that picture. You cast it on others, or renew "
+        .. h[1] .. " on them: " .. h[1] .. ".") or nil
+end
 --- This model file's camera distance in a square.
 function CU.CamOf(file)
     for _, o in ipairs(CU.LOOKS) do
@@ -217,6 +310,7 @@ end
 function CU.Look(key)
     local q = CU.BY[key]
     local v = CU.DB().look[key]
+    if v == "icon" and CU.HINT[key] then return key == "rip" and "buff" or "heal" end      -- (picked before there were two)
     return type(v) == "string" and v or (q and q.look) or "icon"
 end
 function CU.Sound(key)
@@ -307,16 +401,17 @@ end
 function CU.FaceShow(f, on)
     if not f then return false end
     local look = on and CU.Look(f.key) or nil
-    if f.shown == look and f.wore == f.key then return f.faced end
-    f.shown, f.wore = look, f.key
+    local pic = look and CU.PicName(f.key) or nil             -- (a hint's picture: a spell's name)
+    if f.shown == (pic or look) and f.wore == f.key then return f.faced end
+    f.shown, f.wore = pic or look, f.key
     local model = look and CU.ModelOf(f.key) or nil
-    local icon = look == "icon"
+    local icon = look == "icon" or pic ~= nil
     f.faced = (model ~= nil) or icon
     if icon then
         local q = CU.BY[f.key]
         local get = C_Spell and C_Spell.GetSpellTexture
         local ok, tex = false, nil
-        if get and q then ok, tex = pcall(get, q.spell) end
+        if get and q then ok, tex = pcall(get, pic or q.spell) end
         if ok and plain(tex) then CU.Touch(f.icon, "SetTexture", tex) end
         CU.Touch(f.icon, "Show")
     else CU.Touch(f.icon, "Hide") end
@@ -349,7 +444,7 @@ local function known(list, id)
     return id:match("^kit:%d+$") ~= nil or id:match("^model:%d+$") ~= nil
 end
 function CU.SetLook(key, id)
-    if not CU.BY[key] or not known(CU.LOOKS, id) then return nil end
+    if not CU.BY[key] or not (known(CU.LOOKS, id) or known(CU.LooksOf(key), id)) then return nil end
     CU.DB().look[key] = id
     return CU.Apply()
 end
@@ -703,7 +798,7 @@ function CU.Import(s)
         local k = q.key
         c.on[k] = type(t.on) == "table" and t.on[k] == true or false
         local lk = type(t.look) == "table" and t.look[k]
-        c.look[k] = known(CU.LOOKS, lk) and lk or nil
+        c.look[k] = (known(CU.LOOKS, lk) or known(CU.LooksOf(k), lk)) and lk or nil
         local sd = type(t.sound) == "table" and t.sound[k]
         local vo
         if type(t.voice) == "table" then vo = t.voice[k] else sd, vo = CU.Split(sd) end    -- (a string from before the split)
@@ -882,7 +977,7 @@ end
 function CU.Filtered(P)
     local qtext = (P.q and P.q:GetText() or ""):lower()
     local out = {}
-    for _, o in ipairs(P.list) do
+    for _, o in ipairs(P.kind == "look" and CU.LooksOf(CU.sel) or P.list) do
         if (P.cat == "All" or o.cat == P.cat)
             and (qtext == "" or o.name:lower():find(qtext, 1, true) or o.cat:lower():find(qtext, 1, true)) then
             out[#out + 1] = o
@@ -895,7 +990,7 @@ function CU.PaintPicker(P)
     local items = CU.Filtered(P)
     P.top = math.max(0, math.min(P.top, #items - CU.ROWS))
     local curName = cur
-    for _, o in ipairs(P.list) do if o.id == cur then curName = o.name end end
+    for _, o in ipairs(P.kind == "look" and CU.LooksOf(CU.sel) or P.list) do if o.id == cur then curName = o.name end end
     P.pick:SetText(curName)
     for i, row in ipairs(P.rows) do
         local o = items[P.top + i]
@@ -973,7 +1068,7 @@ function CU.PaintPreview()
     local tex
     if q then
         local get = C_Spell and C_Spell.GetSpellTexture
-        if get then local ok, t = pcall(get, q.spell) if ok then tex = plain(t) end end
+        if get then local ok, t = pcall(get, CU.PicName(key) or q.spell) if ok then tex = plain(t) end end
     end
     pv.sq:ClearAllPoints()
     pv.word:ClearAllPoints()
@@ -989,6 +1084,7 @@ function CU.PaintPreview()
     CU.Wear(pv.model, model)
     -- no spell of its own = the question mark, never the last cue's icon (Arn, 24 Nov: "tank armor shows hellfire spell?")
     pcall(pv.icon.SetTexture, pv.icon, tex or 134400)
+    if CU.PicName(key) then look = "icon" end
     if look == "icon" then pv.icon:Show() else pv.icon:Hide() end   -- (a model stands on its own dark square)
     if model or look == "icon" then pv.sq:Show() pv.sqBg:Show() else pv.sq:Hide() end
     if look == "word" then
@@ -1179,7 +1275,7 @@ local VOICE_CODE = { name = "vn", spell = "v", off = "x" }
 function CU.Code()
     local key = CU.sel
     local look = CU.Look(key)
-    local lk = look == "icon" and "i" or look == "word" and "w" or ("m" .. (look:match("%d+") or "?"))
+    local lk = look == "icon" and "i" or look == "word" and "w" or CU.HINT[key] and #look < 6 and look:sub(1, 1) or ("m" .. (look:match("%d+") or "?"))
     local sd = CU.Sound(key)
     sd = (sd == "off" and "" or ("k" .. (sd:match("%d+") or "?") .. "+")) .. (VOICE_CODE[CU.Voice(key)] or "?")
     local q = CU.BY[key]
