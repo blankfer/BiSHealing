@@ -9307,7 +9307,7 @@ function RD.PaintMana()
             num:SetText("")
         end
     end
-    if NS.RU and NS.RU.strip then NS.RU.PaintMana() end
+    if NS.RU and NS.RU.strip then NS.RU.PaintMana() NS.RU.ManaTrail() end
     return handTo({ g.mana, g.ruler }, UnitPowerMax, UnitPower, "player", 0)
 end
 

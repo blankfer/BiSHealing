@@ -186,8 +186,8 @@ function TP.DressUp(button, g)
     out.pic:SetSize(g.h, g.h)
     if out.pic.SetTexCoord then out.pic:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
     out.pic:SetTexture(g.tex)
-    out.word = write(top, RU.FONT, g.px, RU.INK)
-    out.word:SetPoint("LEFT", top, "LEFT", g.h + g.pad, 0)
+    out.word = write(top, RU.FONT, g.wordPx, RU.INK, "CENTER")
+    out.word:SetPoint("CENTER", top, "CENTER", g.wordX, 0)
     out.word:SetText(g.name)
     out.time = write(top, RU.FONT, g.px, RU.INK, "RIGHT")
     out.time:SetPoint("RIGHT", top, "RIGHT", -g.pad, 0)
@@ -268,6 +268,22 @@ function TP.Swap(kept)
     return was
 end
 
+--- THE NAME NEVER CHANGES (29 Dec 2026, Arn, of "WATER SHIELD" when gone and "Water Shield" when up: "dont like how much the
+--- font changes center it in the bar"): the same letters, size and spot for both. In the middle; beside charges and time when
+--- the bar is too narrow for that; smaller only when even that does not fit. Answers its size and how far from the middle.
+function TP.Fit(fs, name, w, g, M)
+    local right, left = g.chip + g.pad, g.h + g.pad
+    local px, x = g.px, 0
+    for s = g.px, RU.LEAST * M.u, -M.u do
+        px = s
+        fs:SetFont(RU.FONT, s, "")
+        local n = wide(fs, name)
+        x = -math.max(0, n / 2 - (w / 2 - right))
+        if n <= w - left - right then break end
+    end
+    return px, x
+end
+
 -- ------------------------------------------------------------------ its place
 --- Screen pixels: its height and the room under it.
 function TP.High(M) return math.max(M.tag, math.floor((RD.Sw("toptall") and TP.TALL or TP.LOW) * M.k + 0.5)), M.gap end
@@ -319,13 +335,10 @@ function TP.Lay()
         b.pic:SetPoint("TOPLEFT", b.over, "TOPLEFT", 0, 0)
         b.pic:SetSize(g.h, g.h)
         b.pic:SetTexture(tex)
+        g.wordPx, g.wordX = TP.Fit(b.word, name, (r - l) * M.u, g, M)
+        b.word:SetJustifyH("CENTER")
         b.word:ClearAllPoints()
-        b.word:SetPoint("LEFT", b.over, "LEFT", g.h + g.pad, 0)
-        local room = (r - l) * M.u - g.h - 2 * g.pad
-        for s = px * 1.25, RU.LEAST * M.u, -M.u do            -- the name in capitals, the biggest letters that fit
-            b.word:SetFont(RI.FONT, s, "")
-            if wide(b.word, name:upper()) <= room then break end
-        end
+        b.word:SetPoint("CENTER", b.over, "CENTER", g.wordX, 0)
         local want = RI.Ids(e)
         b.kept = b.kept or {}
         local old
@@ -403,7 +416,7 @@ end
 table.insert(RD.SW, 1, { key = "ground", group = "LOOK", name = "Dark ground behind it", layout = true,
     tip = "One dark ground behind the whole deck, so the world does not shine through the gaps and the dimmed boxes." })
 local listed = RD.SwInList
-function RD.SwInList(s) if s.key == "ground" and RU.old then return false end return listed(s) end           -- (the old deck has its own)
+function RD.SwInList(s) if (s.key == "ground" or s.key == "notches") and RU.old then return false end return listed(s) end           -- (the old deck has its own)
 function TP.Ground(off)
     local f, M, g = RD.frame, RU.sizes, TP.ground
     if off or not (f and M and RU.at and RU.On() and RD.Sw("ground")) then if g then g:Hide() end return false end

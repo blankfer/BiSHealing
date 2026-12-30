@@ -62,6 +62,37 @@ function RU.PaintMana()
     return true
 end
 
+--- What you just spent: a second bar under your mana, the same numbers, but the client lets it glide after them (RO.Trail's
+--- way with health). Your mana itself says the truth at once. The switch is the health's own.
+function RU.ManaTrail()
+    local s, g = RU.strip, RD.gauge
+    if not (s and s.on and g) then return false end
+    local ease = Enum and Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.ExponentialEaseOut
+    local t = s.trail
+    if not (ease and RU.On() and RD.Sw("trail")) then
+        if t then t:Hide() end
+        s.trailed = nil
+        return false
+    end
+    if not t then
+        t = CreateFrame("StatusBar", nil, g)
+        t:SetAllPoints(g)
+        t:SetStatusBarTexture(EN.TEX)
+        local P = NS.RO.PALE
+        t:SetStatusBarColor(P[1], P[2], P[3], 1)
+        t:SetFrameLevel(g.mana:GetFrameLevel() - 1)      -- over the boss's bar, under your mana
+        s.trail = t
+    end
+    t:Show()
+    local okM, mx = pcall(UnitPowerMax, "player", 0)
+    local okV, v = pcall(UnitPower, "player", 0)
+    if not (okM and okV and pcall(t.SetMinMaxValues, t, 0, mx)) then t:Hide() s.trailed = nil return false end
+    local glides = s.trailed
+    if not (glides and pcall(t.SetValue, t, v, ease)) and not pcall(t.SetValue, t, v) then t:Hide() s.trailed = nil return false end
+    s.trailed = true
+    return glides and "glides" or "level"
+end
+
 --- How many of your big heals a full bar holds, and how wide one is (a share of it): plain only out of a fight, kept.
 function RU.Learn()
     if combat() then return RU.one end
@@ -85,6 +116,8 @@ function RU.Learn()
     return RU.one
 end
 
+--- ONE SMOOTH BAR (29 Dec 2026, Arn: "can we not do the mana bar as segments and make it smooth, the animation is better
+--- like the health getting hit"): the notches are a switch now, off by default; what you spent stays pale and drains away.
 --- The notches: one per big heal, from the empty end; too many of them (or no such heal): the quarters.
 function RU.Notch(M, w, h)
     local g, s = RD.gauge, RU.strip
@@ -92,6 +125,7 @@ function RU.Notch(M, w, h)
     local n = one and math.floor(1 / one + 0.001) or 0
     local fits = n >= 2 and n <= RU.NOTCHES and one * w >= 6 or false
     if not fits then one, n = 0.25, 3 end
+    if not RD.Sw("notches") then fits, n = false, 0 end
     s.notch = s.notch or {}
     local thin = math.max(1, math.floor(M.k + 0.25))
     for i = 1, math.max(n, #s.notch) do
@@ -262,6 +296,12 @@ function RU.StripOff()
     for _, h in ipairs({ EN.manaHost, EN.jmpHost }) do
         for _, e in ipairs(h and h.edges or {}) do e:Show() end
     end
+    if s.trail then s.trail:Hide() end
+    s.trailed = nil
+    for _, sp in ipairs(RD.spokes or {}) do
+        local w, C = sp.over and sp.over.word, NS.OV and NS.OV.COLOUR
+        if w and C then w:SetTextColor(C[1], C[2], C[3], 1) end
+    end
     if RU.wide then RU.wide:Hide() end
     if RD.grip then
         RD.grip:ClearAllPoints()
@@ -300,6 +340,21 @@ function RU.Spot(kind, sp)
     return "LEFT", s, "LEFT", 0, 0
 end
 
+--- The word for a wasted heal, dressed for the strip; also the first time somebody needs one (OV.Build, maybe in a fight).
+--- AMBER here (29 Dec 2026, Arn: "its the same color as the mana bar"): magenta was picked beside a green mana bar.
+function RU.OverWord(sp)
+    local M, o = RU.sizes, sp.over
+    if not (M and o and sp.ru and RU.at and RU.On()) then return false end
+    local _, _, _, _, h = RU.StripAt(M)
+    local A = RD.ATTN_AMBER
+    o.win:SetSize(math.ceil(M.name * 3.4) * M.u, h * M.u)
+    RU.Letters(o.word, M, M.name)
+    o.word:SetTextColor(A[1], A[2], A[3], 1)
+    ground(o.win, o.word, M, 5)
+    NS.OV.Anchor(sp)
+    return true
+end
+
 --- Every person's two words laid out: sizes, letters, their ground. Out of a fight.
 function RU.Notices()
     local M = RU.sizes
@@ -313,12 +368,7 @@ function RU.Notices()
             los.ruOn = true
             EN.PlaceWord(sp, "LOS")
         end
-        if sp.ru and o then
-            o.win:SetSize(math.ceil(M.name * 3.4) * M.u, h * M.u)
-            RU.Letters(o.word, M, M.name)
-            ground(o.win, o.word, M, 5)
-            NS.OV.Anchor(sp)
-        end
+        if sp.ru and o then RU.OverWord(sp) end
     end
 end
 

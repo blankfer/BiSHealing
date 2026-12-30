@@ -313,6 +313,7 @@ put{ keys = { "bosstimes" }, name = "What the boss does next", tip = "A few seco
 at("combat", "Mana")
 put{ keys = { "fuel" }, heal = true, name = "Your mana against the boss", tip = "Which of you two runs out first.", also = "oom" }
 put{ keys = { "mana" }, heal = true, name = "The group's mana", tip = "Everybody who drops under half.", also = "healers party" }
+put{ keys = { "notches" }, rare = true, heal = true, name = "Lines on your mana", tip = "One line for each big heal it still holds. Off: one smooth bar.", also = "segments notches ticks smooth" }
 at("combat", "Your heals")
 put{ keys = { "bounce", "fxvigil", "fxmend", "fxpoh", "fxwild" }, heal = true, name = "Who your group heal hit", tip = "A line or a glow on every box it healed.", also = "path arc prayer wild growth" }
 put{ keys = { "jmp" }, heal = true, rare = true, name = "Chain Heal average", tip = "How many people it hits this fight, out of 3.", also = "jumps" }

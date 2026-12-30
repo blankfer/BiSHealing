@@ -20042,6 +20042,45 @@ do
             RD.PaintHeal(sp)
             ok(ease == 0, "another person in the box: level at once")
             t.SetValue, sp.en.bar.SetValue = kSet, kBar
+            -- YOUR MANA THE SAME WAY, ONE SMOOTH BAR (Arn, 29 Dec: "can we not do the mana bar as segments and make it smooth")
+            ;(function()
+                local g, s = RD.gauge, RU.strip
+                RD.PaintMana()
+                local m = s.trail
+                ok(m and m:IsShown() and m.__value ~= nil and not pcall(function() return m.__value + 1 end), "a pale bar under your mana, your hidden number handed to it")
+                ok(m:GetFrameLevel() < g.mana:GetFrameLevel(), "under it")
+                local how, set, hard = nil, m.SetValue, nil
+                local kMana = g.mana.SetValue
+                m.SetValue = function(self, v, e) how = e or 0 return set(self, v) end
+                g.mana.SetValue = function(self, v, e) hard = e or 0 return kMana(self, v) end
+                RD.PaintMana()
+                ok(how == 1 and hard == 0, "mana spent: the pale one glides, your mana says the truth at once", tostring(how) .. " / " .. tostring(hard))
+                m.SetValue = function() error("refused") end
+                ok(pcall(RD.PaintMana) and not m:IsShown() and s.trailed == nil, "refused: gone, no error")
+                m.SetValue = function(self, v, e) how = e or 0 return set(self, v) end
+                RD.PaintMana()
+                ok(how == 0 and m:IsShown(), "back: level first")
+                m.SetValue, g.mana.SetValue = nil, nil
+                m.SetValue, g.mana.SetValue = set, kMana
+                local lines = 0
+                for _, t in ipairs(s.notch or {}) do if t:IsShown() then lines = lines + 1 end end
+                ok(lines == 0 and not RD.Sw("notches"), "no lines on it, nobody asked for them", lines)
+                RD.SetSw("notches", true)
+                for _, t in ipairs(s.notch or {}) do if t:IsShown() then lines = lines + 1 end end
+                ok(lines >= 3, "the switch: they are there", lines)
+                RD.SetSw("notches", false)
+                RD.SetSw("trail", false)
+                RD.PaintMana()
+                ok(not m:IsShown(), "no trail wanted: none on the mana either")
+                RD.SetSw("trail", true)
+                -- the wasted heal's word: not the mana's purple
+                local o = NS.OV.Build(sp)
+                local A, c = RD.ATTN_AMBER, o.word.__color
+                ok(c and c[1] == A[1] and c[2] == A[2] and c[3] == A[3] and o.win.ruGround and o.win.ruGround:IsShown(), "the wasted heal: amber on solid ground, also when built in the middle of a fight")
+                o.word:SetTextColor(1, 0, 1, 1)
+                RU.Notices()
+                ok(o.word.__color[2] == A[2], "and after every layout")
+            end)()
             RD.SetSw("trail", false)
             RD.PaintHeal(sp)
             ok(not t:IsShown(), "switched off: gone")
@@ -25453,7 +25492,17 @@ end)()
         ok(last.countText.__parent.__clips and last.countText.__parent.__level > full.tp.time.__parent.__level, "cut to its place, over the time")
         local wd = word.countOpts.formatter.points
         ok(wd[2].format == "1 charge" and wd[1].format == "" and wd[3].format == "" and word.countText.__parent.__level > last.countText.__parent.__level, "and says so on it")
-        ok(b.word.__text == "WATER SHIELD" and b.word.__fontFile == RI.FONT and full.tp.word.__text == "Water Shield", "gone: only its name")
+        -- (29 Dec, Arn: "dont like how much the font changes center it in the bar")
+        local up, g1 = full.tp.word, b.word
+        ok(g1.__text == "Water Shield" and up.__text == "Water Shield" and g1.__fontFile == RU.FONT and up.__fontFile == RU.FONT and g1.__size == up.__size, "gone or up: the same name in the same letters", tostring(g1.__size) .. " " .. tostring(up.__size))
+        ok(g1.points[1][1] == "CENTER" and up.points[1][1] == "CENTER" and g1.points[1][4] == up.points[1][4], "in the same spot", tostring(g1.points[1][4]) .. " " .. tostring(up.points[1][4]))
+        do
+            local M, fs = { u = 1 }, { SetFont = function(f, _, s) f.s = s end, SetText = function(f, t) f.t = t end, GetStringWidth = function(f) return #f.t * f.s / 2 end }
+            local g = { h = 24, pad = 5, chip = 80, px = 14 }
+            local p, x = TP.Fit(fs, "Water Shield", 430, g, M) ok(p == 14 and x == 0, "room enough: the very middle", p .. " " .. x)
+            p, x = TP.Fit(fs, "Water Shield", 220, g, M) ok(p == 14 and x == -17, "a narrow bar: beside the time, never under it", p .. " " .. x)
+            p, x = TP.Fit(fs, "Water Shield", 180, g, M) ok(p == 11 and x == -28, "narrower: smaller letters, never under what can be read", p .. " " .. x)
+        end
         do
             local g = TP.ground
             local a, z = g.points[#g.points - 1], g.points[#g.points]

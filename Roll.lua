@@ -25,7 +25,11 @@ table.insert(RD.SW, (at or #RD.SW) + 2, { key = "rollbars", group = "LOOK", name
 table.insert(RD.SW, (at or #RD.SW) + 3, { key = "rollkick", group = "LOOK", name = "Interrupt rolls in", layout = true,
     tip = "An enemy's cast bar and your interrupt drop into the row under the health. Off: they are just there. You can click them from the first moment either way." })
 table.insert(RD.SW, (at or #RD.SW) + 4, { key = "trail", group = "LOOK", name = "Pale trail after a hit", layout = true,
-    tip = "The health jumps to the truth at once. The piece they just lost stays pale and drains away, so you see how big the hit was." })
+    tip = "The health jumps to the truth at once. The piece they just lost stays pale and drains away, so you see how big the hit was. Your own mana does the same when you spend it." })
+table.insert(RD.SW, (at or #RD.SW) + 5, { key = "notches", group = "LOOK", name = "Lines on your mana", layout = true, off = true,
+    tip = "One line for each big heal your mana still holds. Off: one smooth bar." })
+RD.SW_OFF = RD.SW_OFF or {}
+RD.SW_OFF.notches = true
 
 RO.PARTS = { rollbars = true, rollkick = true }
 local sw = RD.Sw

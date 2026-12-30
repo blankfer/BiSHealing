@@ -295,6 +295,7 @@ function OV.Build(sp)
     bar:Hide()
     o.win, o.bar, o.word, o.sp = win, bar, word, sp
     sp.over = o
+    if NS.RU and NS.RU.OverWord then NS.RU.OverWord(sp) end
     return o
 end
 
