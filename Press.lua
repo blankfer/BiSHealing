@@ -45,14 +45,18 @@ function PS.Click()
 end
 
 --- A key in the row: the lines on `host`'s own face (the interrupt's lit part, a cure's marker), one pixel in from its coloured rim. The
---- game shows and hides the face, so they come up with it. Weak: a marker that goes takes them along.
+--- game shows and hides the face, so they come up with it. Weak: a face that goes takes them along.
+--- `once` = the host is the game's own aura button (a cure's marker): it may only be touched while it is handed over (29 Dec 2026, live, 25
+--- times in an evening: "Attempt to access forbidden object"). So nothing here ever comes back to it: another switch = another marker
+--- (its key in RU.CureMark carries PS.Sig), and pressed in is drawn on a frame of ours over it (PS.Dip).
 PS.SIDES = { "top", "left", "low", "right" }
 PS.rims = setmetatable({}, { __mode = "k" })
-function PS.Rim(host, M)
+function PS.Rim(host, M, once)
     local r = host.psRim
     if not r then
         r = {}
-        host.psRim, PS.rims[host] = r, r
+        host.psRim = r
+        if not once then PS.rims[host] = r end
     end
     RU.KeyLines(r, M, 1, host)
     PS.RimShow(r)
@@ -71,6 +75,36 @@ function PS.RimPress(host, down)
     if down then PS.Click() end
     return true
 end
+--- What the look of a rim hangs on.
+function PS.Sig() return (RD.Sw("pressrow") and "on" or "off") .. (NS.YO and NS.YO.Get("depth") or "") end
+--- A cure's key goes in: the pressed lines on a plain frame of ours over the marker, there only while the button is held.
+function PS.Dip(q, M)
+    local d, want = q.psDip, q.want
+    if not d then
+        if fight() or not (q.box and want) then return nil end
+        d = CreateFrame("Frame", nil, q.box)
+        if d.EnableMouse then d:EnableMouse(false) end
+        d.rim = { down = true }
+        d:Hide()
+        q.psDip = d
+        q.box:HookScript("OnMouseDown", function()
+            if not (RD.Sw("pressrow") and RU.On() and q.want) or d:IsShown() then return end
+            d:Show()
+            PS.Click()
+        end)
+        q.box:HookScript("OnMouseUp", function() d:Hide() end)
+        q.box:HookScript("OnHide", function() d:Hide() end)
+    end
+    if not want then return d end
+    d:ClearAllPoints()
+    d:SetPoint("CENTER", q.box, "CENTER", want.off, 0)
+    d:SetSize(want.w * M.u, M.foot * M.u)
+    if q.box.GetFrameLevel then d:SetFrameLevel(q.box:GetFrameLevel() + PS.OVER) end
+    RU.KeyLines(d.rim, M, 1, d)
+    RU.KeyLook(d.rim)
+    return d
+end
+PS.OVER = 12                                                        -- layers over the button: above the game's marker and its letters
 --- The secure button that takes the click tells the face under it.
 local function hear(b, face)
     if not b or b.psHears then return end
@@ -247,9 +281,7 @@ function RU.Lay(sp, M, ...)
         PS.Rim(k.face.lit, M)
         hear(k, function() return k.face.lit end)
     end
-    for _, q in ipairs(sp.cures or {}) do
-        hear(q.box, function() local rec = q.fills and q.fills[q.fillKey] return rec and rec.face end)
-    end
+    for _, q in ipairs(sp.cures or {}) do PS.Dip(q, M) end
     return c
 end
 function RU.Drop(sp, ...)
@@ -268,8 +300,8 @@ function RU.Strip(...)
         if v then RU.Key(v, M, PS.SMALL) end
     end
     if M and NS.TP.b and NS.TP.stands then RU.Key(NS.TP.b, M, PS.TOP) end
-    local sig = (RD.Sw("pressrow") and "on" or "off") .. (NS.YO and NS.YO.Get("depth") or "")
-    if M and sig ~= PS.rimSig then                                                              -- (a marker of the game's is dressed once: only a changed switch comes back to it)
+    local sig = PS.Sig()
+    if M and sig ~= PS.rimSig then                                                              -- (the interrupts' faces are dressed once: only a changed switch comes back to them)
         PS.rimSig = sig
         for host, rim in pairs(PS.rims) do RU.KeyLines(rim, M, 1, host) PS.RimShow(rim) end
     end

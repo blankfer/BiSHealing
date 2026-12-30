@@ -967,13 +967,25 @@ _G.CreateFrameUnguarded = function(kind, name, parent, template)
             -- buff is on - initializeFrame is the client handing over a button it just made for
             -- an aura. STATE.lazyAuras = that client; the eager call stays for the older checks.
             if opts and opts.initializeFrame then
+                -- WHAT WE PUT IN IT IS SHUT TOO (29 Dec 2026, live: a texture of ours in the cure's button, coloured again at a press, "Attempt
+                -- to access forbidden object ... SetColorTexture", 25 times in an evening). Always on: once handed over, every picture and
+                -- word in it refuses. A pcall round it still counts nothing: only a throw nobody catches fails a check.
+                local function shut()
+                    for _, r in ipairs(slot.__regions or {}) do
+                        for _, m in ipairs({ "SetColorTexture", "SetTexture", "SetAtlas", "SetVertexColor", "SetTexCoord", "SetSize", "SetWidth", "SetHeight", "SetPoint", "ClearAllPoints",
+                                             "SetAllPoints", "Show", "Hide", "SetShown", "SetAlpha", "SetText", "SetFont", "SetTextColor" }) do
+                            if r[m] then r[m] = function() STATE.shutTouched = (STATE.shutTouched or 0) + 1 error("Attempt to access forbidden object from code tainted by an AddOn - Usage: self:" .. m, 2) end end
+                        end
+                    end
+                end
                 if STATE.lazyAuras then
                     local init = opts.initializeFrame
-                    slot.__init = function(...) STATE.inInit = true local r = init(...) STATE.inInit = false return r end
+                    slot.__init = function(...) STATE.inInit = true local r = init(...) STATE.inInit = false shut() return r end
                 else
                     STATE.inInit = true
                     opts.initializeFrame(slot)
                     STATE.inInit = false
+                    shut()
                 end
             end
             -- A CONTAINER HAS NO SIZE OF ITS OWN (28 Dec 2026, a druid live: the pictures of their heals over time hung fifteen pixels
@@ -20353,8 +20365,31 @@ do
             RD.SetSw("pressrow", true) RD.Arm() ok(r.top.__shown, "on: back, a face dressed long ago too")
             local host = CreateFrame("Frame") RU.FaceDress(host, M, 60, "Cure Poison", "Poison")
             ok(host.psRim and host.psRim.low.__shown, "a cure's face too")
-            RD.SetSw("pressrow", false) RD.Arm() ok(not host.psRim.low.__shown, "off: flat, though the game dresses it only once")
-            RD.SetSw("pressrow", true) RD.Arm() ok(host.psRim.low.__shown, "on: out again")
+            -- the game's own button, handed over once: nothing of ours comes back to it (29 Dec 2026, live: "Attempt to access forbidden object")
+            do
+                local touched = 0
+                for _, side in ipairs(PS.SIDES) do for _, m in ipairs({ "SetColorTexture", "SetHeight", "SetWidth", "SetPoint", "ClearAllPoints", "SetShown", "Show", "Hide" }) do
+                    host.psRim[side][m] = function() touched = touched + 1 error("Attempt to access forbidden object") end end end
+                local kFight, kCount = STATE.inCombat, 0
+                local box = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+                local q = { box = box, cure = "Cure Poison", want = { m = M, w = 60, off = 7 } }
+                STATE.inCombat = true ok(PS.Dip(q, M) == nil and q.psDip == nil, "nothing is built in a fight") STATE.inCombat = false
+                local dip = PS.Dip(q, M)
+                ok(dip and not dip:IsShown() and dip.points[1][2] == box and dip.points[1][4] == 7 and dip.__w == 60 * M.u and dip.__h == M.foot * M.u, "a frame of ours over it, unseen", dip and dip.__w)
+                local kClick = PS.Click PS.Click = function() kCount = kCount + 1 end
+                STATE.inCombat = true box.__scripts.OnMouseDown(box, "LeftButton") box.__scripts.OnMouseDown(box, "LeftButton")
+                ok(dip:IsShown() and dip.rim.top.__color[1] < 0.5 and dip.rim.low.__color[1] > 0.5 and kCount == 1, "held, in a fight: the lines of a key that is in, one click", kCount)
+                box.__scripts.OnMouseUp(box, "LeftButton") ok(not dip:IsShown(), "let go: gone")
+                box.__scripts.OnMouseDown(box, "LeftButton") box.__scripts.OnHide(box) ok(not dip:IsShown(), "its box goes: gone") STATE.inCombat = kFight
+                local sig = PS.Sig()
+                RD.SetSw("pressrow", false) RD.Arm() ok(PS.Sig() ~= sig, "off: the marker's key is another one, so the game hands over a flat one")
+                box.__scripts.OnMouseDown(box, "LeftButton") ok(not dip:IsShown(), "and nothing goes in") box.__scripts.OnMouseUp(box, "LeftButton")
+                RD.SetSw("pressrow", true) YO.Set("depth", "deep") RD.Arm() local deep = PS.Sig() YO.Set("depth", nil) RD.Arm()
+                ok(deep ~= sig and PS.Sig() == sig, "another depth: another one; back: the one of before")
+                PS.Click = kClick
+                ok(touched == 0, "and the marker was never touched again", touched)
+                local lone = CreateFrame("Frame") RD.SetSw("pressrow", false) RU.FaceDress(lone, M, 60, "Cure Poison", "Poison") ok(not lone.psRim.low.__shown, "one made while it is off: flat") RD.SetSw("pressrow", true) RD.Arm()
+            end
             RD.SetSw("pressbox", false) RD.Arm() ok(not k:IsShown() and RD.viewBtn.ruKey:IsShown(), "people flat, the buttons still keys")
             RD.SetSw("pressbox", true) RD.SetSw("press", false) RD.Arm() ok(k:IsShown() and not RD.viewBtn.ruKey:IsShown(), "and the other way round")
             RD.SetSw("press", true) RD.Arm()
@@ -26017,6 +26052,14 @@ end)()
             q.want.w = q.want.w - 4
             sp = lay("Earth Shock", { "Poison" })
             ok(sp.cures[1].container == first and first.__shown ~= false and RU.marks == marks, "a size it had before comes back, nothing new made", RU.marks - marks)
+            do                                                     -- pressed (29 Dec 2026, live: the game's button may not be touched again)
+                local c = sp.cures[1]
+                local press, let = c.box.__scripts.OnMouseDown, c.box.__scripts.OnMouseUp
+                ok(c.psDip and not c.psDip:IsShown() and c.psDip.__w == c.want.w * M.u, "a real box's cure has its pressed look", c.psDip and c.psDip.__w)
+                if press then press(c.box, "LeftButton") ok(c.psDip:IsShown(), "in") let(c.box, "LeftButton") ok(not c.psDip:IsShown(), "out") end
+                RD.SetSw("pressrow", false) sp = lay("Earth Shock", { "Poison" }) ok(sp.cures[1].container ~= first and first.__shown == false, "another look: another button of the game's, never the old one painted over")
+                RD.SetSw("pressrow", true) sp = lay("Earth Shock", { "Poison" }) ok(sp.cures[1].container == first, "back: the one of before")
+            end
             sp = lay(nil, { "Poison" })
             ok(sp.cures[1].want.w == w and not sp.rowCut, "only a cure: the whole bar", sp.cures[1].want.w)
             sp = lay("Earth Shock", { "Poison" })

@@ -437,7 +437,7 @@ function RU.FaceDress(host, M, w, name, kind)
     out.word, size = RU.FaceWord(M, w, name, RU.FACE_SHORT[kind or ""])
     RU.Letters(out.text, M, size or RU.FaceSize(M))
     out.text:SetText(out.word or "")
-    if NS.PS then NS.PS.Rim(host, M) end                    -- (it stands out of the row: press it)
+    if NS.PS then NS.PS.Rim(host, M, true) end              -- (it stands out of the row: press it. The game's own button: never touched again)
     return out
 end
 
@@ -532,7 +532,7 @@ function RU.CureMark(sp, n, q)
     local FA, want = NS.FA, q.want
     if not (want and FA and FA.AddSlot) then return false end
     local M = want.m
-    local key = ("%s:%d:%d:%.3f"):format(tostring(q.cure), want.w, M.foot, M.u)
+    local key = ("%s:%d:%d:%.3f:%s"):format(tostring(q.cure), want.w, M.foot, M.u, NS.PS and NS.PS.Sig() or "")
     if q.fillKey ~= key then
         if (InCombatLockdown and InCombatLockdown()) or (NS.SG and NS.SG.Dragging and NS.SG.Dragging()) then return false end
         RU.CureDrop(q)
@@ -559,7 +559,6 @@ function RU.CureMark(sp, n, q)
                     RU.FaceDress(b, M, want.w, name, first)
                     if b.EnableMouse then pcall(b.EnableMouse, b, false) end
                     if b.SetMouseClickEnabled then pcall(b.SetMouseClickEnabled, b, false) end
-                    rec.face = b                                              -- (its lines press in with the button over it: Press.lua)
                     if not rec.sweep then rec.sweep = RU.Slide(b, "line", M) end
                     if q.container == c then q.sweep = rec.sweep end
                 end, { want.w * M.u, M.foot * M.u }, "CENTER", c, 0, 0),
