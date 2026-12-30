@@ -367,7 +367,7 @@ end
 function EA.Tip(b)
     local e = b.eat
     if not (e and GameTooltip) then return end
-    GameTooltip:SetOwner(b, "ANCHOR_TOP")
+    RD.TipAt(b, "ANCHOR_TOP")
     GameTooltip:AddLine((e.name or ask(C_Item and C_Item.GetItemNameByID, e.id) or "?"))
     local n = EA.Count(e.id)
     local uses = EA.Uses(e.id)

@@ -394,7 +394,7 @@ function TR.FlyButton(col, i)
     b:SetScript("OnEnter", function(self)
         TR.flyHover = self
         if not (GameTooltip and self.id) then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")                 -- (to the side: never over the column)
+        NS.RD.TipAt(self)                                             -- (to the side: never over the column)
         if not (GameTooltip.SetHyperlink and pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. self.id)) then
             GameTooltip:AddLine(TR.Name(self.id) or "a trinket")
         end

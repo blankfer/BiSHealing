@@ -203,7 +203,7 @@ end
 
 function GF.Tip(b)
     local fam = b.def.fam
-    GameTooltip:SetOwner(b, "ANCHOR_TOP")
+    NS.RD.TipAt(b, "ANCHOR_TOP")
     GameTooltip:AddLine(fam.name:upper())
     if combat() then GameTooltip:AddLine("Not in a fight.", 1, 1, 1, true)
     elseif not GF.Can(fam) then GameTooltip:AddLine("You cannot cast it now: mana" .. (fam.needs and (", or no " .. fam.needs) or "") .. ".", 1, 1, 1, true)

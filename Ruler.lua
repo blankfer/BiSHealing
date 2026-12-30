@@ -201,7 +201,7 @@ function RU.Name(sp)
     if YO then YO.Tag(sp, t, g.m) end                      -- (your own number and colours)
     -- another name = another width: the buff's picture after it moves along (28 Dec, a raid: it stood on a pet's last letter).
     -- Never in a fight; then it waits for the first repaint after it (DC.Arm)
-    local said = type(name) == "string" and not (NS.Secret and NS.Secret(name)) and name or ""
+    local said = (type(name) == "string" and not (NS.Secret and NS.Secret(name)) and name or "") .. (t.numOn and "#" or "")
     if g.said ~= said then
         g.said = said
         if sp.dc and sp.dc.row then

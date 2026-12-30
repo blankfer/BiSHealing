@@ -155,8 +155,10 @@ function DC.PlaceRow(sp, row)
         local wide = 0
         if t.text:IsShown() then
             local okS, sw = pcall(t.text.GetStringWidth, t.text)
-            wide = math.min(okS and type(sw) == "number" and not secret(sw) and sw or 0, t.ru.room) + 4 * M.u
+            wide = math.min(okS and type(sw) == "number" and not secret(sw) and sw or t.ru.room, t.ru.room) + 4 * M.u       -- (a hidden name: as long as it may be)
         end
+        -- (the missing health's number stands there first: 29 Dec, a raid picture, "1.4K" under the picture)
+        if t.numOn and NS.YO then wide = wide + NS.YO.Room(M) * M.u end
         local most = math.floor(sp.ru.w * NS.RU.CLEAR) * M.u - (M.tag - 2) * M.u
         -- a long name keeps its letters (28 Dec, a raid: "Longna(icon)me"): the picture stands on the group's number then, for as
         -- long as the buff lasts; no number there = the place kept for it at the tag's end (RU.Tag). A target's and a pet's box

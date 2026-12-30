@@ -25563,6 +25563,43 @@ end)()
             local function at(name, lead) g.text:SetText(name) g.ru.lead = lead NS.DC.PlaceRow(sp, row) local q = row.points[#row.points] return q[4], q[5] end
             local x, y = at("Bibi", 10)
             ok(math.abs(x - (g.nameX + g.text:GetStringWidth() + 6 * M.u)) < 0.01 and y == -M.u, "a short name: right after it", x)
+            local kNum, kRoom = g.numOn, NS.YO.Room
+            g.numOn, NS.YO.Room = true, function() return 21 end
+            x = at("Bibi", 10)
+            ok(math.abs(x - (g.nameX + g.text:GetStringWidth() + (6 + 21) * M.u)) < 0.01, "his missing health stands there: after the number, never on it", x)
+            g.numOn, NS.YO.Room = kNum, kRoom
+            do      -- a hidden name's width cannot be asked: as long as it may be
+                local kW = g.text.GetStringWidth
+                g.text.GetStringWidth = function() return secretNumber() end
+                x = at("Bibi", 10)
+                ok(x == M.u or x >= g.nameX + g.ru.room, "a name the game hides: never on its letters", x)
+                g.text.GetStringWidth = kW
+            end
+            do      -- THE WORDS OF A BUTTON: beside the deck, never over a health (29 Dec, the potion's tooltip over five people)
+                local T, f, U = GameTooltip, RD.frame, UIParent
+                local kT, kR, kE = { T.SetPoint, T.ClearAllPoints, T.SetOwner }, rawget(f, "GetRight"), rawget(U, "GetRight")
+                local at2, how, r = nil, nil, 800
+                T.ClearAllPoints = function() at2 = nil end
+                T.SetPoint = function(_, ...) at2 = { ... } end
+                T.SetOwner = function(_, _, a) how = a TIP.lines = {} end
+                f.GetRight = function() return r end
+                U.GetRight = function() return 1920 end
+                ok(RD.TipAt(f) == "right" and how == "ANCHOR_NONE" and at2[1] == "BOTTOMLEFT" and at2[2] == f and at2[3] == "BOTTOMRIGHT", "at the deck's foot, right of it")
+                r = 1900 / f:GetEffectiveScale()
+                ok(RD.TipAt(f) == "left" and at2[1] == "BOTTOMRIGHT" and at2[3] == "BOTTOMLEFT", "no room there: left")
+                r, at2 = 800, nil
+                local n = 0
+                for _, b in ipairs({ RD.potion, RD.tide, RD.shield, RD.res }) do
+                    local hear = b and b.tip and b:GetScript("OnEnter")
+                    if hear then n, at2 = n + 1, nil hear(b) ok(at2 and at2[2] == f, "a tool's words: there") end
+                end
+                ok(n >= 1, "(some tools have words)", n)
+                RU.old = true
+                ok(RD.TipAt(f, "ANCHOR_TOP") == "old" and how == "ANCHOR_TOP", "the old deck: as it was")
+                RU.old = false
+                T.SetPoint, T.ClearAllPoints, T.SetOwner = kT[1], kT[2], kT[3]
+                f.GetRight, U.GetRight = kR, kE
+            end
             x, y = at(("Longname"):rep(9), 10)
             ok(x == M.u and y == -M.u, "a long one keeps its letters: on the group's number", x)
             g.ru.pic = 40

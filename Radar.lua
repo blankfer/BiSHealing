@@ -1069,6 +1069,24 @@ local function swipeTo(cd, col)
 end
 
 --- A system pip in the column: a secure button (for its click) with our own face, inside its pulse wrapper.
+--- THE WORDS OF A BUTTON STAND BESIDE THE DECK (29 Dec 2026, seen in a raid picture: the potion's tooltip lay over five people's health in
+--- a boss fight). Nothing of ours opens over the boxes: at the deck's foot, right of it, left where the screen ends. The old deck: `old`.
+RD.TIP_ROOM = 330
+function RD.TipAt(owner, old)
+    local tip, f, RU = GameTooltip, RD.frame, NS.RU
+    if not (tip and tip.SetPoint and f and RU and RU.On() and RD.Deck and RD.Deck()) then
+        if tip then tip:SetOwner(owner, old or "ANCHOR_RIGHT") end
+        return "old"
+    end
+    local function px(fr, v) return v * (fr.GetEffectiveScale and fr:GetEffectiveScale() or 1) end
+    local r, edge = f:GetRight(), UIParent and UIParent.GetRight and UIParent:GetRight()
+    local left = type(r) == "number" and type(edge) == "number" and px(f, r) + px(UIParent, RD.TIP_ROOM) > px(UIParent, edge)
+    tip:SetOwner(owner, "ANCHOR_NONE")
+    tip:ClearAllPoints()
+    if left then tip:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", -6, 0) else tip:SetPoint("BOTTOMLEFT", f, "BOTTOMRIGHT", 6, 0) end
+    return left and "left" or "right"
+end
+
 local function buildSystem(f, name, point, x, y, rel)
     local b = CreateFrame("Button", "BiSHealingRadar" .. name, f, "SecureActionButtonTemplate")
     b:SetSize(RD.SYS_PX, RD.SYS_PX)
@@ -1093,7 +1111,7 @@ local function buildSystem(f, name, point, x, y, rel)
     b:HookScript("OnEnter", function(self)
         local tip = self.tip
         if not (tip and GameTooltip) then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        RD.TipAt(self)
         GameTooltip:AddLine(tip[1])
         if tip[2] then GameTooltip:AddLine(tip[2], 1, 1, 1, true) end
         GameTooltip:Show()
@@ -3727,7 +3745,7 @@ function RD.TotemTimer(k)
     t:SetScript("OnEnter", function(self)
         if not self.totem and not combat() then RD.LearnTimers() end   -- not learned yet: try now (out of a fight)
         if not GameTooltip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        RD.TipAt(self, "ANCHOR_TOP")
         GameTooltip:AddLine(self.totem and self.totem:upper() or "TOTEM TIMER")
         GameTooltip:AddLine(self.totem and "Click: drop it again." or "Drop a totem out of a fight: this box remembers it.",
             1, 1, 1, true)
@@ -4023,7 +4041,7 @@ function RD.FlyButton(col, k, j)
     b:SetScript("OnEnter", function(self)
         RD.flyHover = self
         if not (GameTooltip and self.entry) then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")               -- (to the side: never over the column)
+        RD.TipAt(self)                                           -- (to the side: never over the column)
         GameTooltip:AddLine(self.entry.name:upper())
         GameTooltip:AddLine("Click: drop it, the box keeps it.", 1, 1, 1, true)
         GameTooltip:AddLine("Let go of Shift: the box keeps it, nothing cast.", 1, 1, 1, true)

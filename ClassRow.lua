@@ -266,7 +266,7 @@ function CR.Tip(b)
     if not (GameTooltip and b.def) then return end
     local def = b.def
     if def.kind == "give" then return NS.GF.Tip(b) end
-    GameTooltip:SetOwner(b, "ANCHOR_TOP")
+    NS.RD.TipAt(b, "ANCHOR_TOP")
     GameTooltip:AddLine((b.left or (def.fam and def.fam.name) or "SEAL"):upper())
     if def.kind == "seal" then
         GameTooltip:AddLine("Click: cast it.  Hold Shift: choose another seal.", 1, 1, 1, true)
@@ -331,7 +331,7 @@ function CR.Box(spec)
     t.spec = spec
     t:HookScript("OnEnter", function(self)
         if not GameTooltip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        NS.RD.TipAt(self, "ANCHOR_TOP")
         GameTooltip:AddLine(spec.name:upper())
         local left = (CR.readyAt[spec.name] or 0) - now()
         GameTooltip:AddLine((left > 0 and ("Ready in " .. CR.Clock(left) .. ".  ") or "Ready.  ") .. CR.AimWords(spec), 1, 1, 1, true)
