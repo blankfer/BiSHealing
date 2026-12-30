@@ -149,7 +149,7 @@ at("frames", "Attention")
 put{ keys = { "edges" }, name = "Edge turns red when low", tip = "Amber when low, red when very low.", also = "warning border health" }
 put{ key = "hover", opt = "hover", rare = true, name = "Light up under the mouse", tip = "The box of whoever your mouse is on, anywhere on the screen.", also = "crosshair mouseover highlight",
     get = function() return YO.Get("hover") == true end, set = function(on) YO.Set("hover", on or nil) end }
-put{ keys = { "roll", "rollkick", "trail", "rollbars" }, name = "Animations", tip = "Boxes change places, a hit drains away, buttons roll in.", also = "motion movement effects" }
+put{ keys = { "roll", "rollkick", "trail", "rollbars", "press" }, name = "Animations", tip = "Boxes change places, a hit drains away, buttons roll in and press in.", also = "motion movement effects" }
 
 at("layout", "Order")
 put{ key = "sort", name = "Sort people", tip = "Set before a fight. In a fight nobody moves.", also = "order arrange pyramid tank",

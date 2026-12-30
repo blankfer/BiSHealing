@@ -28,6 +28,8 @@ table.insert(RD.SW, (at or #RD.SW) + 4, { key = "trail", group = "LOOK", name = 
     tip = "The health jumps to the truth at once. The piece they just lost stays pale and drains away, so you see how big the hit was. Your own mana does the same when you spend it." })
 table.insert(RD.SW, (at or #RD.SW) + 5, { key = "notches", group = "LOOK", name = "Lines on your mana", layout = true, off = true,
     tip = "One line for each big heal your mana still holds. Off: one smooth bar." })
+table.insert(RD.SW, (at or #RD.SW) + 6, { key = "press", group = "LOOK", name = "Buttons press in", layout = true,
+    tip = "The mini action bars feel like keys: a raised edge, lit under your mouse, they sink when you press them and flash when you let go." })
 RD.SW_OFF = RD.SW_OFF or {}
 RD.SW_OFF.notches = true
 

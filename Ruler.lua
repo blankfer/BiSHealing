@@ -440,6 +440,63 @@ function RU.FaceDress(host, M, w, name, kind)
     return out
 end
 
+--[[ NOT READY YET, ON A WIDE PIECE (29 Dec 2026, Arn: "the interrupt sweep is like a clockwise thing but becaues tis a bar its distorted can
+  we use another type of animation", then "the sweep is the gcd not the cast bar the cast of the enemy is there"). The enemy's cast runs
+  sideways through this very row, so nothing else may cover it sideways:
+    - "line": the global cooldown, a thin line along the bottom edge that runs out
+    - "blind": your interrupt's OWN cooldown, a dark blind over the whole piece that rolls up as it comes back
+  The game moves both from its own timer objects, a fight too; we read nothing. They take the same call as a round sweep, so whoever fed
+  that feeds these. An object with no time left in it hides them (an empty timer may stand as a full bar). ]]
+RU.COVER = 0.72
+local function left()                                       -- 0 with nothing left, else 1: the game's own curve
+    if RU.leftCurve == nil then
+        RU.leftCurve = false
+        local make = C_CurveUtil and C_CurveUtil.CreateCurve
+        local ok, c = false, nil
+        if make then ok, c = pcall(make) end
+        if ok and c and c.AddPoint and pcall(function() c:AddPoint(0, 0) c:AddPoint(0.03, 1) c:AddPoint(3600, 1) end) then RU.leftCurve = c end
+    end
+    return RU.leftCurve or nil
+end
+local function feed(s, dur)
+    local bar = s.bar
+    local D = Enum and Enum.StatusBarTimerDirection
+    if dur == nil or not (bar.SetTimerDuration and D) then bar:SetAlpha(0) return false end
+    local I = Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.Immediate
+    if not pcall(bar.SetTimerDuration, bar, dur, I, D.RemainingTime) then bar:SetAlpha(0) return false end
+    local c, shown = left(), false
+    if c and dur.EvaluateRemainingDuration then
+        shown = pcall(function() bar:SetAlpha(dur:EvaluateRemainingDuration(c)) end)      -- (handed on, never read)
+    end
+    if not shown then bar:SetAlpha(1) end
+    return true
+end
+function RU.Slide(host, kind, M)
+    local s, line = CreateFrame("Frame", nil, host), kind == "line"
+    if line then
+        s:SetPoint("BOTTOMLEFT", host, "BOTTOMLEFT", 0, 0)
+        s:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", 0, 0)
+        s:SetHeight(2 * M.u)
+    else s:SetAllPoints(host) end
+    if s.EnableMouse then s:EnableMouse(false) end
+    local bar = CreateFrame("StatusBar", nil, s)
+    bar:SetAllPoints(s)
+    bar:SetStatusBarTexture(RD.WHITE)
+    if line then bar:SetStatusBarColor(RU.INK[1], RU.INK[2], RU.INK[3], 0.9)
+    else
+        bar:SetStatusBarColor(RU.GROUND[1], RU.GROUND[2], RU.GROUND[3], RU.COVER)
+        if bar.SetOrientation then bar:SetOrientation("VERTICAL") end
+        if bar.SetReverseFill then bar:SetReverseFill(true) end      -- (it hangs from the top)
+    end
+    if bar.EnableMouse then bar:EnableMouse(false) end
+    bar:SetMinMaxValues(0, 1)
+    bar:SetValue(0)
+    bar:SetAlpha(0)
+    s.bar = bar
+    s.SetCooldownFromDurationObject = feed
+    return s
+end
+
 --- The interrupt's face over its whole piece: its name on the cast that runs there, else its picture. Out of a fight.
 function RU.KickDress(k, M, w)
     RD.KickFace(k, M.foot * M.u, 0, w * M.u)
@@ -453,7 +510,9 @@ function RU.KickDress(k, M, w)
         k.deckWord = lit:CreateFontString(nil, "OVERLAY", nil, 6)
         k.deckWord:SetPoint("CENTER", lit, "CENTER", 0, 0)
         k.deckWord:SetTextColor(1, 1, 1, 1)
+        k.blind, k.wait = RU.Slide(lit, "blind", M), RU.Slide(lit, "line", M)      -- (RD.KickCooldown; the round one is for square faces)
     end
+    k.wait:SetHeight(2 * M.u)
     RU.Letters(k.deckWord, M, RU.FaceSize(M))
     -- (a mage's "Counterspell" is too long for half a row: it said nothing and showed a strip of its picture, live 29 Dec 2026)
     local word, size = RU.FaceWord(M, w, NS.FG and NS.FG.KickSpell and NS.FG.KickSpell() or nil, RU.KICK_WORD)
@@ -499,7 +558,7 @@ function RU.CureMark(sp, n, q)
                     RU.FaceDress(b, M, want.w, name, first)
                     if b.EnableMouse then pcall(b.EnableMouse, b, false) end
                     if b.SetMouseClickEnabled then pcall(b.SetMouseClickEnabled, b, false) end
-                    if not rec.sweep then rec.sweep = RD.Sweep(b) end
+                    if not rec.sweep then rec.sweep = RU.Slide(b, "line", M) end
                     if q.container == c then q.sweep = rec.sweep end
                 end, { want.w * M.u, M.foot * M.u }, "CENTER", c, 0, 0),
             })

@@ -3034,6 +3034,8 @@ function RD.KickFace(k, px, y, w)
     k.beat:ClearAllPoints()
     k.wide = w                                                 -- (the new deck: the whole piece of the row, Ruler.lua RU.KickDress)
     if k.deckWord and not w then k.deckWord:Hide() end
+    if k.blind then k.blind:SetShown(w ~= nil) k.wait:SetShown(w ~= nil) end      -- (a wide piece: a blind and a line, RU.Slide)
+    if k.cd and k.cd.SetDrawSwipe then k.cd:SetDrawSwipe(w == nil) end
     if px then
         k.beat:SetSize(w or px, px)
         k.beat:SetPoint("LEFT", k, "LEFT", w and 0 or 1, y or 0)
@@ -9497,9 +9499,19 @@ function RD.KickCooldown()
     if not (name and get) then return false end
     local ok, dur = pcall(get, name)
     if not ok then return false end
+    local own = nil
     for _, sp in ipairs(RD.spokes or {}) do
         local cd = sp.bogey and sp.bogey.cd
         if cd and cd.SetCooldownFromDurationObject then pcall(cd.SetCooldownFromDurationObject, cd, dur) end
+        local k = sp.bogey
+        if k and k.blind then
+            if own == nil then
+                local okO, o = pcall(get, name, true)              -- (without the global cooldown)
+                own = okO and not isNil(o) and o or false
+            end
+            k.wait:SetCooldownFromDurationObject(dur)
+            k.blind:SetCooldownFromDurationObject(own or nil)
+        end
     end
     return true
 end

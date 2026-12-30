@@ -20223,6 +20223,8 @@ do
             CU.SetLook("rip", "word") mark(12)
             ok(not q.icon:IsShown() and q.word:IsShown() and tostring(q.word:GetText()):find("^Chain") and tostring(q.word:GetText()):find("12$"), "the words are still there to pick", tostring(q.word:GetText()))
             CU.SetLook("rip", "learn") mark(12) ok(q.icon:IsShown() and tostring(q.word:GetText()) == "12", "and back")
+            CU.SetLook("rip", "word") mark(12) ok(tostring(q.word:GetText()):find("^Chain"), "and the words once more", tostring(q.word:GetText()))
+            CU.SetLook("rip", "learn")
             CU.SetLook("rip", "icon") ok(CU.Look("rip") == "buff", "an old pick of the icon stays Riptide's")
             ok(CU.SetLook("hell", "learn") == nil and CU.SetLook("hell", "word") == "now", "only a hint learns")
             RD.rips = {} RD.RipMarks() ok(not q.icon:IsShown() and not q.word:IsShown() and not q.back:IsShown(), "the mark gone: nothing left on the box")
@@ -20230,6 +20232,80 @@ do
             NS.DB().radar.cues = kCues
             CU.sentName, CU.sentAt, RD.cueTex = nil, nil, kTex
             RD.Arm() RD.RipMarks()
+        end)()
+        -- BUTTONS LIKE KEYS, AND WHAT IS NOT READY ON A WIDE PIECE (29 Dec 2026)
+        ;(function()
+            local RU, kC, kDur = NS.RU, _G.C_Timer, _G.C_Spell.GetSpellCooldownDuration
+            local M, b, later = RU.sizes, nil, {}
+            _G.C_Timer = { After = function(_, fn) later[#later + 1] = fn end }
+            local set, seen = RU.Buttons(), 0
+            for _, g in ipairs(set) do for _, it in ipairs(g.items) do
+                seen = seen + 1
+                b = b or (it.kind ~= "totem" and it.b)
+                if not (it.b.ruKey and it.b.ruKey:IsShown()) or it.b.ruKey.__mouse then ok(false, "every button of the bars is a key that takes no click away", it.kind) end
+            end end
+            ok(seen > 0 and b, "there are buttons", seen)
+            local k = b.ruKey
+            local function top() return k.top.__color and k.top.__color[1] or 0 end
+            local up = top()
+            STATE.inCombat = true
+            ok(b.__scripts.OnMouseDown and b.__scripts.OnMouseUp and b.__scripts.PostClick, "it hears the press")
+            b.__scripts.OnMouseDown(b, "LeftButton")
+            ok(k.down and top() < up, "pressed, in a fight: the light edge goes dark")
+            b.__scripts.PostClick(b, "LeftButton", true)
+            ok(#later == 0, "the mouse holds it: nothing lets go by itself")
+            b.__scripts.OnMouseUp(b, "LeftButton")
+            ok(not k.down and top() == up, "let go: it stands out again")
+            b.__scripts.PostClick(b, "LeftButton", true)
+            ok(k.down and #later == 1, "a bound key: it goes down too")
+            later[1]()
+            ok(not k.down, "and comes up by itself")
+            b.__scripts.OnMouseDown(b, "LeftButton")
+            b.__scripts.OnHide(b)
+            ok(not k.down and not k.held, "hidden while pressed: not stuck")
+            STATE.inCombat = false
+            RD.SetSw("press", false) RD.Arm() RU.BarsCheck()
+            for _, g in ipairs(RU.Buttons()) do for _, it in ipairs(g.items) do RU.Dress(it.b, it.kind, M) if it.b.ruKey:IsShown() then ok(false, "switched off: no key look") end end end
+            b.__scripts.OnMouseDown(b, "LeftButton") ok(not k.down, "off: nothing sinks") b.__scripts.OnMouseUp(b, "LeftButton")
+            RD.SetSw("press", true) RD.Arm()
+            for _, g in ipairs(RU.Buttons()) do for _, it in ipairs(g.items) do RU.Dress(it.b, it.kind, M) end end
+            -- the line and the blind
+            local host = CreateFrame("Frame")
+            host:SetSize(80, 17)
+            local got = {}
+            local function slide(kind)
+                local s = RU.Slide(host, kind, M)
+                s.bar.SetTimerDuration = function(_, d, _, dir) got[kind] = { d = d, dir = dir } end
+                return s
+            end
+            local line, blind = slide("line"), slide("blind")
+            local kEnum, obj = _G.Enum.StatusBarTimerDirection, { EvaluateRemainingDuration = function() return 0 end }
+            _G.Enum.StatusBarTimerDirection = { ElapsedTime = 0, RemainingTime = 1 }
+            ok(line.__h == 2 * M.u and line.bar.__alpha == 0 and blind.bar.__alpha == 0, "nothing running: neither is seen", line.__h)
+            local kLeft = RU.leftCurve
+            RU.leftCurve = { }
+            line:SetCooldownFromDurationObject(obj)
+            ok(got.line.d == obj and got.line.dir == 1 and line.bar.__alpha == 0, "the game's own timer handed on; no time left in it: hidden")
+            obj.EvaluateRemainingDuration = function() return 1 end
+            blind:SetCooldownFromDurationObject(obj)
+            ok(got.blind.d == obj and blind.bar.__alpha == 1, "time left: the blind is down")
+            blind:SetCooldownFromDurationObject(nil) ok(blind.bar.__alpha == 0, "nothing to say: up")
+            RU.leftCurve = kLeft
+            -- the kick: the global cooldown for the line, its own for the blind
+            local sp, kKick = spOf("party1"), NS.FG.KickSpell
+            NS.FG.KickSpell = function() return "Earth Shock" end
+            RU.KickDress(sp.bogey, M, 60)
+            local w, bl, with, own = nil, nil, { "with" }, { "own" }
+            sp.bogey.wait.SetCooldownFromDurationObject = function(_, d) w = d end
+            sp.bogey.blind.SetCooldownFromDurationObject = function(_, d) bl = d end
+            _G.C_Spell.GetSpellCooldownDuration = function(_, bare) return bare and own or with end
+            RD.KickCooldown()
+            ok(w == with and bl == own and sp.bogey.blind:IsShown(), "the line has the global cooldown in it, the blind only the interrupt's own")
+            RD.KickFace(sp.bogey, 20, 0) ok(not sp.bogey.blind:IsShown() and not sp.bogey.wait:IsShown(), "a square face: the round one as before")
+            RU.KickDress(sp.bogey, M, 60)
+            sp.bogey.wait, sp.bogey.blind, sp.bogey.deckWord = nil, nil, nil
+            NS.FG.KickSpell, _G.C_Spell.GetSpellCooldownDuration, _G.C_Timer, _G.Enum.StatusBarTimerDirection = kKick, kDur, kC, kEnum
+            RD.Arm()
         end)()
         -- BACK FROM THE DEAD (29 Dec 2026, raid pictures): the revive picture hid the word DEAD, its black patch and the dead's grey stayed for good
         ;(function()
@@ -26422,7 +26498,7 @@ end)()
         press("edges") ok(RD.Sw("edges") == not was, "a press turns it")
         STATE.inCombat = true ok(press("edges") == false and RD.Sw("edges") == not was, "not in a fight") STATE.inCombat = false
         RD.SetSw("edges", was)
-        for _, k in ipairs({ "roll", "rollkick", "trail", "rollbars" }) do RD.SetSw(k, false) end
+        for _, k in ipairs({ "roll", "rollkick", "trail", "rollbars", "press" }) do RD.SetSw(k, false) end
         ok(not TB.IsOn(line("frames", "roll")), "all off: off")
         RD.SetSw("trail", true)
         ok(TB.IsOn(line("frames", "roll")), "one of them on: on")

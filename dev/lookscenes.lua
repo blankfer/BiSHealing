@@ -218,6 +218,20 @@ local function shaman()
 end
 SC[#SC + 1] = { "bars", function() shaman() RD.Arm() end, 3 }
 -- the trinkets with their first word, one cooling (28 Dec)
+-- the hint's picture on two people, one key pressed, one under the mouse, the interrupt's line and blind
+SC[#SC + 1] = { "keys", function()
+    shaman()
+    NSX.CU.SetOn("rip", true)
+    RD.Arm()
+    local K = function(u) return RD.RipKey(u) end
+    RD.rips = { [K("party1")] = GetTime() + 12, [K("party3")] = GetTime() + 7 }
+    RD.RipMarks()
+    local set, n = NSX.RU.Buttons(), 0
+    for _, g in ipairs(set) do for _, it in ipairs(g.items) do
+        n = n + 1
+        if n == 2 then NSX.RU.KeyPress(it.b, true) elseif n == 4 then it.b.__scripts.OnEnter(it.b) end
+    end end
+end, 4 }
 SC[#SC + 1] = { "barstrink", function()
     shaman()
     STATE.worn = { [13] = 501, [14] = 503 }

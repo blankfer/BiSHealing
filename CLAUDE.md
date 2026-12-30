@@ -82,3 +82,7 @@ The second addon of this name. The first was 5,000 lines of shaman Chain Heal br
 - `dev/tests.lua`: the suite, 2583 checks (8 Nov 2026). It **reads the TOC** and loads every file the client would, in order — a hand-written list goes stale, and this one lost 5,000 lines in a day. The client it mocks is the measured one: secret numbers that error on arithmetic, comparison and `tostring`; `UnitInRange` a secret boolean; aura containers; `GetCursorInfo` in its four-value Forever shape. It covers the migration in detail, because getting that wrong loses somebody's binds silently.
 - `dev/theme.lua`: asserts the embedded BiSTheme bytes match canon.
 - `.github/workflows/check.yml`: calls the reusable CI workflow in `bisdev`.
+
+- **The hint's picture learns (29 Dec 2026):** Cues.lua `CU.HINT` (the buff, then the heals it makes better), `CU.LooksOf(key)` (learn / heal / buff / word / 3D), `CU.PicName(key)` = the spell whose picture the box wears; `CU.HintCast` counts at UNIT_SPELLCAST_SENT, `CU.Learned` turns only out of a fight (`HINT_MIN` 6, `HINT_MORE` 1.5, `HINT_KEEP` 40). `q.pic` = the letters are the seconds alone.
+- **Buttons like keys:** Bars.lua `RU.Key / RU.KeyPress` (`b.ruKey`, switch `press`): one plain frame over the button; nothing of the secure button moves.
+- **Not ready on a wide piece:** Ruler.lua `RU.Slide(host, "line" | "blind", M)` takes `SetCooldownFromDurationObject` like a round sweep: line = the global cooldown, blind = the interrupt's own. Never a round sweep on something that is not square.

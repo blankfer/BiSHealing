@@ -405,6 +405,90 @@ local function sayWhy(b)
     return true
 end
 
+--[[ A BUTTON FEELS LIKE A KEY (29 Dec 2026, Arn, a picture of the bars: "can we make these feel more tactile pls"). A light line along its
+  top and left, a dark one along its bottom and right: it stands out and you see where it ends. The mouse on it: lit a little. Pressed:
+  the lines swap, the picture sinks a pixel or two and goes darker; let go: a short flash. A key you bound does the same. All of it is
+  one plain frame of ours over the button, its colours and the pictures' cut: nothing of the button itself moves, so a fight allows it. ]]
+RU.SINK, RU.TAP = 2, 0.12                                          -- how many screen pixels a picture sinks; a bound key's press, in seconds
+local function sink(b, M, down)
+    local d = down and 0.84 * RU.SINK * M.u / math.max(8, b:GetHeight()) or 0
+    for _, t in ipairs({ b.ruBase or false, b.pic or false, b.food or false, b.shieldIcon or false, b.base or false, b.icon or false }) do
+        if t and t.SetTexCoord then t:SetTexCoord(0.08, 0.92, 0.08 - d, 0.92 - d) end
+    end
+end
+local function keyLook(k)
+    local up = not k.down
+    RU.Fill(k.top, up and RU.INK or RU.GROUND, up and (k.over and 0.6 or 0.3) or 0.9)
+    RU.Fill(k.left, up and RU.INK or RU.GROUND, up and (k.over and 0.35 or 0.16) or 0.7)
+    RU.Fill(k.low, up and RU.GROUND or RU.INK, up and 0.8 or 0.3)
+    RU.Fill(k.right, up and RU.GROUND or RU.INK, up and 0.6 or 0.16)
+    if k.down then RU.Fill(k.wash, RU.GROUND, 0.45) else RU.Fill(k.wash, RU.INK, k.over and 0.16 or 0.06) end      -- (at rest a touch lighter than the ground: a cap, not a hole)
+end
+function RU.KeyPress(b, down)
+    local k, M = b.ruKey, RU.sizes
+    if not (k and M and k:IsShown()) or (k.down or false) == (down or false) then return false end
+    k.down = down or nil
+    keyLook(k)
+    sink(b, M, down)
+    if k.pop then k.pop:Stop() if not down then k.pop:Play() end end
+    return true
+end
+function RU.Key(b, M)
+    local k = b.ruKey
+    if not RD.Sw("press") then
+        if k then RU.KeyPress(b, false) k:Hide() end
+        return nil
+    end
+    if not k then
+        k = CreateFrame("Frame", nil, b)
+        if k.EnableMouse then k:EnableMouse(false) end
+        k.wash = k:CreateTexture(nil, "ARTWORK")
+        k.wash:SetAllPoints(k)
+        k.flash = CreateFrame("Frame", nil, k)
+        k.flash:SetAllPoints(k)
+        if k.flash.EnableMouse then k.flash:EnableMouse(false) end
+        k.flash:SetAlpha(0)
+        local light = k.flash:CreateTexture(nil, "ARTWORK")
+        light:SetAllPoints(k.flash)
+        RU.Fill(light, RU.INK, 0.45)
+        if k.flash.CreateAnimationGroup then
+            local ok, g = pcall(k.flash.CreateAnimationGroup, k.flash)
+            if ok and g then
+                local a = g:CreateAnimation("Alpha")
+                a:SetFromAlpha(1) a:SetToAlpha(0) a:SetDuration(0.22)
+                k.pop = g
+            end
+        end
+        for _, side in ipairs({ "top", "left", "low", "right" }) do k[side] = k:CreateTexture(nil, "OVERLAY") end
+        b.ruKey = k
+        b:HookScript("OnEnter", function() k.over = true keyLook(k) end)
+        b:HookScript("OnLeave", function() k.over = nil keyLook(k) end)
+        b:HookScript("OnMouseDown", function(self) k.held = true RU.KeyPress(self, true) end)
+        b:HookScript("OnMouseUp", function(self) k.held = nil RU.KeyPress(self, false) end)
+        b:HookScript("OnHide", function(self) k.held, k.over = nil, nil if k.down then k.down = nil sink(self, RU.sizes or M, false) end keyLook(k) end)
+        b:HookScript("PostClick", function(self)                   -- (a bound key: no mouse goes down)
+            if k.held or not (C_Timer and C_Timer.After) then return end
+            if RU.KeyPress(self, true) then C_Timer.After(RU.TAP, function() if not k.held then RU.KeyPress(self, false) end end) end
+        end)
+    end
+    if k.SetFrameLevel and b.GetFrameLevel then
+        k:SetFrameLevel(b:GetFrameLevel() + 7)                    -- over the picture, its sweep and its number; under "press me now" (+ 8)
+        k.flash:SetFrameLevel(b:GetFrameLevel() + 7)
+    end
+    local u = M.u
+    k:ClearAllPoints()
+    k:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+    k:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", (b.more or 0) * u, 0)      -- (a trinket, a totem: its word is the button too)
+    for _, side in ipairs({ "top", "left", "low", "right" }) do k[side]:ClearAllPoints() end
+    k.top:SetPoint("TOPLEFT", k, "TOPLEFT", 0, 0) k.top:SetPoint("TOPRIGHT", k, "TOPRIGHT", 0, 0) k.top:SetHeight(u)
+    k.low:SetPoint("BOTTOMLEFT", k, "BOTTOMLEFT", 0, 0) k.low:SetPoint("BOTTOMRIGHT", k, "BOTTOMRIGHT", 0, 0) k.low:SetHeight(2 * u)
+    k.left:SetPoint("TOPLEFT", k, "TOPLEFT", 0, -u) k.left:SetPoint("BOTTOMLEFT", k, "BOTTOMLEFT", 0, 2 * u) k.left:SetWidth(u)
+    k.right:SetPoint("TOPRIGHT", k, "TOPRIGHT", 0, -u) k.right:SetPoint("BOTTOMRIGHT", k, "BOTTOMRIGHT", 0, 2 * u) k.right:SetWidth(u)
+    keyLook(k)
+    k:Show()
+    return k
+end
+
 --- One button in the bars' dress. `kind` = tool / buff / give / eat / timer / totem.
 function RU.Dress(b, kind, M)
     b.ruKind = kind
@@ -465,6 +549,7 @@ function RU.Dress(b, kind, M)
         RU.DressTotem(b, M)
     end
     if b.attn then RU.AttnFit(b) end
+    RU.Key(b, M)
     if not b.ruWhy and (kind == "tool" or kind == "totem") then
         b.ruWhy = true
         b:HookScript("OnEnter", sayWhy)
@@ -913,6 +998,7 @@ function RU.BarsOff()
         if not (b and b.ruKind) then return end
         b.ruKind = nil
         if b.ruBase then b.ruBase:Hide() b.ruGround:Hide() end
+        if b.ruKey then RU.KeyPress(b, false) b.ruKey:Hide() end
         b:SetSize(RD.SYS_PX, RD.SYS_PX)
         local function inn(t, i)
             if not t then return end
