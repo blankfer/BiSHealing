@@ -118,14 +118,19 @@ end
 
 --- Show the shield on `face` when `tok`'s cast cannot be interrupted. Answers true / false / "secret" (the client's) /
 --- nil (no cast).
---- The dark plate no wider than the shield.
+--- The dark plate no wider than the shield, at the right end of the piece: the mana's number (or a sign's picture and seconds)
+--- stands at its left (29 Dec 2026, a raid of twenty: in the middle it cut "100%" down to "10" in every box while the boss cast).
 function KG.Bare(g, px)
     px = px or g.px
     if g.bare == px or not px then return end
     g.bare = px
     g.plate:ClearAllPoints()
-    g.plate:SetPoint("CENTER", g, "CENTER", 0, 0)
+    g.plate:SetPoint("RIGHT", g, "RIGHT", 0, 0)
     g.plate:SetSize(px * 1.2, px)
+    if g.icon then
+        g.icon:ClearAllPoints()
+        g.icon:SetPoint("CENTER", g.plate, "CENTER", 0, 0)
+    end
 end
 function KG.Paint(face, tok, px)
     local g = KG.Build(face, px)

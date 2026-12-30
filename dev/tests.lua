@@ -26024,6 +26024,13 @@ end)()
             KG.Protected = function() return true end
             KG.Paint(face, "party1target", sp.bogey.px)
             ok(face.lit:GetAlpha() == 0 and face.guard:GetAlpha() == 1 and face.guard.plate.__w < sp.bogey.wide / 2, "a cast nobody can stop: the resource bar, a small shield on it", face.guard.plate.__w)
+            do
+                local g, p = face.guard, face.guard.plate.points[1]
+                ok(p[1] == "RIGHT" and p[2] == g and p[3] == "RIGHT", "at the right end of its piece", tostring(p[1]))
+                ok(not g.icon or g.icon.points[1][2] == g.plate, "the shield goes with its plate")
+                local M = RU.sizes
+                ok(sp.bogey.wide - g.plate.__w >= RU.PctEnds(M) * M.u, "and the mana's number is free", sp.bogey.wide .. " " .. g.plate.__w .. " " .. RU.PctEnds(M))
+            end
             KG.Protected = function() return false end
             KG.Paint(face, "party1target", sp.bogey.px)
             ok(face.lit:GetAlpha() == 1 and face.guard:GetAlpha() == 0, "one you can stop: lit, no shield")
