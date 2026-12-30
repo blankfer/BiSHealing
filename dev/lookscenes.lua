@@ -55,7 +55,7 @@ local LAY = { BACKGROUND = 1, BORDER = 2, ARTWORK = 3, OVERLAY = 4, HIGHLIGHT = 
 local function css(c, a) c = c or { 1, 1, 1, 1 } return ("rgba(%d,%d,%d,%.3f)"):format((num(c[1], 1)) * 255, (num(c[2], 1)) * 255, (num(c[3], 1)) * 255, num(c[4], 1) * a) end
 local function seen(o) local p = o while p do if p.__shown == false then return false end p = p.__parent end return true end
 local ONLY                                   -- (one window drawn alone)
-local function under(o) local p = o while p do if ONLY then if p == ONLY then return true end elseif p == RD.frame or (NSX.AS and p == NSX.AS.win) or (NSX.RI and p == NSX.RI.host) or (p.__pic) then return true end p = p.__parent end return false end
+local function under(o) local p = o while p do if ONLY then if p == ONLY then return true end elseif p == RD.frame or (NSX.TR and p == NSX.TR.col) or (NSX.AS and p == NSX.AS.win) or (NSX.RI and p == NSX.RI.host) or (p.__pic) then return true end p = p.__parent end return false end
 local function alphaOf(o) local a, p = 1, o while p do a = a * num(p.__alpha, 1) if p.__ignoreParentAlpha then break end p = p.__parent end return a end
 local function strata(o) local p = o while p do if p.__strata then return STR[p.__strata] or 3 end p = p.__parent end return 3 end
 local function clipOf(o) local p, c = o, nil while p do if p.__clips then local l, t, r, b = rect(p) if l then c = c and { math.max(c[1], l), math.max(c[2], t), math.min(c[3], r), math.min(c[4], b) } or { l, t, r, b } end end p = p.__parent end return c end
@@ -552,6 +552,33 @@ local function binds()
 end
 SC[#SC + 1] = { "tabclicks0", function() tablet("clicks", binds) end, 2 }
 SC[#SC + 1] = { "tabclicks", function() tablet("clicks", binds) NSX.TB.Press("left", "shift-") end, 2 }
+-- the trinket menu under its button (30 Dec 2026): eleven carried, three on the list, one cooling, one waiting for the fight's end
+SC[#SC + 1] = { "trinkmenu", function()
+    for _, z in ipairs(SC) do if z[1] == "barstrink" then z[2]() end end
+    local TR = NSX.TR
+    local names = { "Hand of Justice", "Zandalarian Hero Charm", "Second Wind", "Briarwood Reed", "Talisman of Ephemeral Power", "Darkmoon Card: Blue Dragon", "Mindtap Talisman",
+        "Royal Seal of Eldre'Thalas", "Burst of Knowledge", "Draconic Infused Emblem", "Eye of the Beast", "Scarab Brooch", "Shard of the Scale" }
+    local bags = {}
+    for i = 1, #names do bags[i] = i end
+    TR.Owned = function() return bags end
+    TR.Name = function(id) return names[id] end
+    TR.Icon = function(id) return "pic:trinket" .. (id % 2 == 0 and 13 or 14) end
+    TR.Worn = function(slot) return slot == 13 and 3 or 4 end
+    TR.List = function(slot) return slot == 13 and { 3, 2, 5, 9 } or { 4 } end
+    TR.Places = function() local t = {} for _, id in ipairs(bags) do t[id] = { 0, id } end return t end
+    TR.Left = function(id) return ({ [5] = 72, [9] = 24 })[id] or 0 end
+    if TR.queue then TR.queue[13] = 7 end
+    TR.col = nil
+    TR.OpenFly(NSX.RD.trink1)
+    print("  menu", TR.flyWhy, TR.col and TR.col.named)
+end, 3 }
+for _, z in ipairs({ { "trinkmenu2", 14, function() RD.SetSw("trinknames", false) RD.Arm() end }, { "trinkmenu40", 13, function() raid(40) for _, k in ipairs({ "tools", "totems", "timers" }) do RD.SetSw(k, true) end RD.Arm() end } }) do
+    SC[#SC + 1] = { z[1], function()
+        for _, q in ipairs(SC) do if q[1] == "trinkmenu" then q[2]() end end
+        z[3]()
+        NSX.TR.OpenFly(z[2] == 13 and RD.trink1 or RD.trink2)
+    end, 3 }
+end
 SC[#SC + 1] = { "tabtrinkets", function()
     local TR = NSX.TR
     local names = { [1] = "Hand of Justice", [2] = "Zandalarian Hero Charm", [3] = "Second Wind", [4] = "Briarwood Reed", [5] = "Talisman of Ephemeral Power" }

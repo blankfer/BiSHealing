@@ -25007,7 +25007,7 @@ do
     local flyWas = TR.flyOver
     f = stage("deck-trinket-swap")
     local col = TR.col
-    ok(f == ST.crop2 and col and col:IsShown() and col.count == #ST.BAGS and col.b[1].id == ST.BAGS[1],
+    ok(f == ST.crop2 and col and col:IsShown() and col.count == #ST.BAGS and col.b[1].id ~= nil,      -- (by name since 30 Dec, not as they lie in the bags)
        "deck-trinket-swap: the bag trinkets drop down under the chip", col and col.count)
     TR.flyWatch:GetScript("OnUpdate")()
     TICK(0.5)
@@ -26159,6 +26159,85 @@ end)()
                 ok(b.more < wide and b.wordRim and b.wordRim[1]:IsShown() and b.wordRim[4]:IsShown(), "the other choice: as long as its name, in a thin box", tostring(b.more))
                 RD.SetSw("trinkfill", true) RD.Arm()
                 ok(b.more == wide and not b.wordRim[1]:IsShown(), "and back", tostring(b.more))
+                ;(function()      -- THE TRINKET MENU (30 Dec 2026, Arn: "trinket menu needs redone")
+                    local TR, C = NS.TR, dofile("../_bisdev/dev/cost.lua").Count
+                    local M, at = RU.sizes, RU.at
+                    local keep = { TR.Owned, TR.Name, TR.Icon, TR.Places, TR.Left, TR.Equip, TR.col, TR.hold, TR.queue, NS.DB().radar.trinketPrio, _G.GetTime, NS.DO.trinkets, b.GetBottom, RD.trink2.GetBottom }
+                    local names = { [11] = "Hand of Justice", [12] = "Zandalarian Hero Charm", [13] = "Briarwood Reed", [14] = "Mindtap Talisman", [15] = "Eye of the Beast", [16] = "Scarab Brooch", [17] = "Burst of Knowledge" }
+                    local wait, clock, on, listed = { [13] = 72, [16] = 24 }, GetTime(), {}, 0
+                    _G.GetTime = function() return clock end
+                    TR.Owned = function() return { 501, 503, 11, 12, 13, 14, 15, 16, 17 } end
+                    TR.Name = function(id) return names[id] end
+                    TR.Icon = function(id) return id end
+                    TR.Places = function() local t = {} for id = 11, 17 do t[id] = { 0, id } end return t end
+                    TR.Left = function(id, kind, _, slot) return kind == "bag" and slot == id and (wait[id] or 0) or nil end
+                    TR.Equip = function(slot, id) on[#on + 1] = slot .. ":" .. id return true end
+                    NS.DO.trinkets = function() listed = listed + 1 end
+                    TR.col, TR.hold, TR.queue = nil, {}, {}
+                    NS.DB().radar.trinketPrio = { [13] = { 501, 12, 13 }, [14] = {} }
+                    local function open(chip) TR.CloseFly() TR.flyOver = chip return TR.OpenFly(chip), TR.col end
+                    local function order(col) local t = {} for i = 1, col.count do t[i] = col.b[i].id end return table.concat(t, " ") end
+                    local function plainWord(fs) return (tostring(fs.__text):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+                    b.GetBottom = function() return 400 end
+                    RD.trink2.GetBottom = b.GetBottom
+                    local did, col = open(b)
+                    ok(did and col.named and col.count == 7, "it opens with names", TR.flyWhy)
+                    ok(order(col) == "12 13 17 15 11 14 16", "your list first, in its order, the rest by name", order(col))
+                    ok(plainWord(col.b[1].word):find("^2 +Zandalarian") and plainWord(col.b[3].word) == "Burst of Knowledge", "the list's own number before the name, none on the others", plainWord(col.b[1].word))
+                    ok(col.b[2].time.__text == "1:12" and col.b[7].time.__text == "24" and col.b[1].time.__text == "", "the time of one that cools, nothing on a ready one", col.b[2].time.__text)
+                    ok(col.b[2].pic.__alpha == RU.REST and col.b[1].pic.__alpha == 1, "a cooling one's picture is dark")
+                    local p1, cols = col.points[1], math.max(1, math.min(TR.MENU.cols, math.floor(at.w / TR.MENU.wide)))
+                    ok(p1[1] == "TOPLEFT" and p1[2] == b and p1[3] == "BOTTOMLEFT" and math.abs(p1[4] + (b.ruX - at.l) * M.u) < 0.01 and p1[5] == 0 and math.abs(col.__w - at.w * M.u) < 0.01,
+                        "under its button, touching it, from the boxes' left edge to their right one", p1[4])
+                    ok(cols >= 2 and col.b[1].points[1][4] == 0 and math.abs(col.b[cols].points[1][4] + col.b[cols].__w - at.w * M.u) < 0.01, "the first row ends where the boxes end", cols)
+                    local bad
+                    for i = 1, col.count do
+                        local r = col.b[i]
+                        for _, v in ipairs({ r.points[1][4], r.points[1][5], r.__w, r.__h }) do if math.abs(v * M.k - math.floor(v * M.k + 0.5)) > 0.01 then bad = i end end
+                        if not (r.ruKey and r.ruKey:IsShown()) or r.edge:IsShown() then bad = bad or -i end
+                    end
+                    ok(not bad, "every row a key, on whole pixels", bad)
+                    ok(col.foot:IsShown() and col.foot.says.__text:find("top", 1, true) and -col.foot.points[1][5] > -col.b[7].points[1][5], "the last line says what a click does", col.foot.says.__text)
+                    -- the clock
+                    wait[13], wait[16] = 59.4, 0
+                    clock = clock + 0.5 TR.flyWatch:GetScript("OnUpdate")(TR.flyWatch)
+                    ok(col.b[2].time.__text == "1:12", "not at every frame")
+                    clock = clock + 0.6
+                    local calls = C(function() TR.flyWatch:GetScript("OnUpdate")(TR.flyWatch) end)
+                    ok(col.b[2].time.__text == "1:00" and col.b[7].time.__text == "" and col.b[7].pic.__alpha == 1, "each second: the time, and ready again", col.b[2].time.__text)
+                    ok(type(calls) ~= "number" or calls <= 40, "a look is cheap", calls)
+                    names[11] = nil open(b) ok(plainWord(TR.col.b[7].word) == "Loading" and TR.col.b[7].id == 11, "a name the game has not loaded yet", plainWord(TR.col.b[7].word))
+                    names[11] = "Hand of Justice" clock = clock + 1.1 TR.flyWatch:GetScript("OnUpdate")(TR.flyWatch) ok(plainWord(TR.col.b[7].word) == "Hand of Justice", "comes when it is there")
+                    -- a click, the other click
+                    open(b) col.b[1]:GetScript("OnClick")(col.b[1], "LeftButton") ok(on[1] == "13:12" and not col:IsShown(), "a click: this slot", on[1])
+                    open(b) col.b[1]:GetScript("OnClick")(col.b[1], "RightButton") ok(on[2] == "14:12", "a right-click: the other one", on[2])
+                    open(RD.trink2) ok(col.foot.says.__text:find("bottom", 1, true) and math.abs(col.points[1][4] + (RD.trink2.ruX - at.l) * M.u) < 0.01, "from the other trinket: the same place on the screen", col.foot.says.__text)
+                    ok(order(col) == "13 17 15 11 14 16 12" and not col.b[1].word.__text:find("|c", 1, true), "and that slot's list (none): by name", order(col))
+                    -- in a fight it waits, and can be taken back
+                    TR.hold = {} STATE.inCombat = true
+                    open(b) ok(col.foot.says.__text:find("fter the fight", 1, true), "in a fight it says when", col.foot.says.__text)
+                    ok(TR.Pick(13, 14) == "queued" and #on == 2, "a pick waits")
+                    open(b) local nxt for i = 1, col.count do if col.b[i].id == 14 then nxt = col.b[i] end end
+                    ok(nxt.time.__text == "next" and nxt.pic.__alpha == 1, "and stands there as the next one", nxt.time.__text)
+                    ok(TR.Pick(14, 14) == "queued" and TR.queue[13] == nil and TR.hold[13] == nil and TR.queue[14] == 14, "for the other slot now: not for both")
+                    ok(TR.Pick(14, 14) == "off" and TR.queue[14] == nil and TR.hold[14] == nil and #on == 2, "picked again: taken back")
+                    STATE.inCombat = false
+                    -- your list
+                    open(b) col.foot.list:GetScript("OnClick")(col.foot.list) ok(listed == 1 and not col:IsShown(), "the key at its foot opens your list")
+                    -- little room, no room, the other look
+                    open(b) local tall = col.b[1].__h
+                    local rows = math.ceil(7 / cols) + 1
+                    b.GetBottom = function() return (rows * (TR.MENU.least + TR.FLY.gap) + 2 * TR.FLY.gap) * M.u end
+                    open(b) ok(col.named and math.abs(col.b[1].__h - TR.MENU.least * M.u) < 0.01 and tall >= col.b[1].__h, "little room: lower rows, still with names", col.b[1].__h)
+                    b.GetBottom = function() return (rows * (TR.MENU.least + TR.FLY.gap) + 2 * TR.FLY.gap - 1) * M.u end
+                    open(b) ok(not col.named and col:IsShown() and not col.foot:IsShown() and not col.b[1].word:IsShown() and col.b[1].edge:IsShown() and col.b[1].__w == col.b[1].__h and #col.b[1].pic.points == 2, "less: the block of pictures")
+                    b.GetBottom = function() return 400 end
+                    open(b) ok(col.named and col.b[1].word:IsShown() and not col.b[1].edge:IsShown() and #col.b[1].pic.points == 1, "room again: the names")
+                    RD.SetSw("trinknames", false) open(b) ok(not col.named, "switched off: pictures") RD.SetSw("trinknames", true)
+                    TR.CloseFly() TR.flyOver = nil
+                    TR.Owned, TR.Name, TR.Icon, TR.Places, TR.Left, TR.Equip, TR.col, TR.hold, TR.queue = keep[1], keep[2], keep[3], keep[4], keep[5], keep[6], keep[7], keep[8], keep[9]
+                    NS.DB().radar.trinketPrio, _G.GetTime, NS.DO.trinkets, b.GetBottom, RD.trink2.GetBottom = keep[10], keep[11], keep[12], keep[13], keep[14]
+                end)()
                 STATE.worn, C_Item.GetItemSpell = kW, kU
                 RD.SetSw("tools", kSl)
                 RD.Arm()

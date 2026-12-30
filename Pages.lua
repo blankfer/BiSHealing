@@ -230,6 +230,9 @@ for _, t in ipairs({ { 13, "Top trinket" }, { 14, "Bottom trinket" } }) do
         end }
 end
 
+put{ key = "trinknames", keys = { "trinknames" }, name = "The menu on Shift", tip = "Hold Shift over a trinket on the bars.", also = "swap pop out drop down names pictures",
+    pick = { { true, "Names and times", "As wide as the boxes." }, { false, "Pictures only", "A small block." } },
+    get = function() return RD.Sw("trinknames") end, set = function(v) RD.SetSw("trinknames", v) end }
 put{ key = "trinkfill", keys = { "trinkfill" }, name = "Trinket buttons", tip = "All of a button takes the click.", also = "size wide long box fill width empty",
     pick = { { true, "Fill the row", "No empty room beside them." }, { false, "As long as their name", "In the middle, each in a thin box." } },
     get = function() return RD.Sw("trinkfill") end, set = function(v) RD.SetSw("trinkfill", v) end }

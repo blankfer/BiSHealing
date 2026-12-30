@@ -60,6 +60,8 @@ table.insert(RD.SW, (at or #RD.SW) + 2, { key = "saywhy", group = "LOOK", name =
     tip = "Point at a button that lights up: one line says why, like \"you do not have Water Shield\"." })
 table.insert(RD.SW, (at or #RD.SW) + 3, { key = "trinkfill", group = "LAYOUT", name = "Trinkets fill the row", layout = true,
     tip = "On: your two trinkets grow into the empty room beside them, all of it takes the click. Off: as long as their name, in the middle, each in a thin box." })
+table.insert(RD.SW, (at or #RD.SW) + 4, { key = "trinknames", group = "LAYOUT", name = "Names in the trinket menu", layout = true,
+    tip = "Hold Shift over a trinket. On: each one with its name and its time. Off: a small block of pictures." })
 RD.SW_OFF = RD.SW_OFF or {}
 RD.SW_OFF.barwords = true
 
@@ -953,6 +955,7 @@ function RU.Bars(M, l, top, w)
         for j, it in ipairs(g.items) do
             local p, b = places[it] or places[i][j], it.b
             RU.Put(b, M, l + p.x, top + p.y, l + p.x + s, top + p.y + s)
+            b.ruX = l + p.x                                              -- (its left edge in the window, in screen pixels: the trinket menu)
             b.swHidden = nil
             b:Show()
             if it.kind == "totem" then b.more = p.more elseif b.trinket then b.more = p.more or it.more end
