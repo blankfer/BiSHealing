@@ -193,6 +193,21 @@ function ST.Word(sp, key)
     return w
 end
 
+--- Your number beside the name (Yours.lua), pretend: without it the names stood cut for an empty place.
+function ST.Number(sp, p)
+    local t, n = sp.deckTag, NS.YO and NS.YO.Get("num")
+    if not (n and t and t.num and t.numOn) then return nil end
+    local hp, says = p.hp or 100, ""
+    if p.status == "DEAD" or p.foe and n == "lost" then says = ""
+    elseif n == "pct" then says = ("%d%%"):format(hp)
+    else
+        local lost = math.floor((p.maxhp or 4000) * math.max(0, 100 - hp - (p.inc or 0)) / 100)
+        if lost >= 1000 then says = ("%.1fK"):format(lost / 1000) elseif lost > 0 then says = tostring(lost) end
+    end
+    t.num:SetText(says)
+    return says
+end
+
 --- A deck box, pretend: after EN.Paint has drawn its token, the made-up health, heal on its way, colour and words.
 function ST.PaintBox(sp, p)
     local e, FG, EN = sp and sp.en, NS.FG, NS.EN
@@ -208,6 +223,7 @@ function ST.PaintBox(sp, p)
     e.bar:SetStatusBarColor(c[1], c[2], c[3], 1)
     e.box:SetAlpha(1)
     e.box:Show()
+    ST.Number(sp, p)
     if p.word and sp.unit ~= "target" then ST.Word(sp, p.word) end
     return true
 end
@@ -339,7 +355,12 @@ local function pretendGroup(kind, look, extra, own)
     local realRangeEN, realRangeFG = realOf(EN, "PaintRange"), realOf(FG, "PaintRange")
     swap(EN, "PaintRange", function(sp, unit, ...)
         local box = sp and sp.en and sp.en.box
-        if box and ST.Who(unit or sp.unit) then box:SetAlpha(1) return 1 end
+        if box and ST.Who(unit or sp.unit) then
+            -- the row under it too: whoever stood there before, out of range, left it dark (the probe's pictures, 30 Dec 2026)
+            box:SetAlpha(1)
+            if sp.foot then sp.foot:SetAlpha(1) end
+            return 1
+        end
         return realRangeEN(sp, unit, ...)
     end)
     swap(FG, "PaintRange", function(f, unit, ...)

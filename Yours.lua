@@ -16,7 +16,10 @@ YO.GOLD = { 1, 0.820, 0.290 }                         -- art
 YO.WASH = { 1, 1, 1, 0.16 }
 YO.OK = { num = { lost = true, pct = true }, colour = { health = true, own = true }, ring = { me = true, target = true }, hover = { [true] = true }, depth = { low = true, deep = true } }
 YO.READS = 0.55                                       -- how light a letter on the tag must be
-YO.WIDE = { lost = 2.9, pct = 2.3 }                   -- the number's room, in letters' heights
+-- the number's room, in letters' heights: "8.8K" and the gap before it, measured in the game's own letters (19 + 4 of 11, 22 + 4 of
+-- 13). It was 2.9: "Kestra" stood as "Kes", for a place no number ever filled (the probe's pictures, 30 Dec 2026). "10.8K" and a
+-- boss's "176K" still fit, into the tag's own margin.
+YO.WIDE = { lost = 2.1, pct = 2.3 }
 
 --- Is the new deck the look you are on?
 function YO.Here() return RD.Picked() and RU.On() end

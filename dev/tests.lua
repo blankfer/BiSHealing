@@ -21113,7 +21113,7 @@ do
                 RU.Cut = function(fs, name, room) cut = room return was(fs, name, room) end
                 RU.Name(sp) local wide = cut
                 say("number lost") RU.Name(sp)
-                ok(math.abs(wide - cut - YO.Room(RU.sizes) * RU.sizes.u) < 0.01 and YO.Room(RU.sizes) >= 2.5 * RU.sizes.name, "the name gives the number its room", wide - cut)
+                ok(math.abs(wide - cut - YO.Room(RU.sizes) * RU.sizes.u) < 0.01 and YO.Room(RU.sizes) >= 2.05 * RU.sizes.name + 0.5 and YO.Room(RU.sizes) <= 2.2 * RU.sizes.name + 1, "the name gives the number its room, and no more (8.8K + the gap = 23 of 11: Kestra stood as Kes)", wide - cut)
                 RU.Cut = was
                 do      -- our own words on an empty box: whole ("ITS TARGE", live 28 Dec), into the buff's place too; never half a word
                     local g, bn = sp.deckTag.ru, RD.BoxName
@@ -26407,8 +26407,12 @@ end)()
         local real = { FG2.KickSpell, NS.FA.Cures, RO.Draw, RO.SECS, RO.SAY, RD.Roster, RD.Sw, RD.Look }
         local want = { ["lit-kick"] = { 0, true }, ["lit-cure"] = { 1, false }, ["lit-half"] = { 1, true }, ["lit-two"] = { 1, true }, ["lit-raid"] = { 1, true } }
         for _, z in ipairs(list) do
+            for _, sp in ipairs(RD.spokes) do if sp.foot then sp.foot:SetAlpha(0.2) end end      -- (whoever stood there was out of range)
             local okS, f, why = pcall(z.Stage)
             ok(okS and f and f:IsShown(), "stands: " .. z.id, tostring(f) .. " " .. tostring(why))
+            for _, sp in ipairs(RD.spokes) do
+                if sp.foot and sp.ru and sp.heal:IsShown() and ST.by[sp.unit] and sp.foot.__alpha == 0.2 then ok(false, z.id .. ": a row left dark from before", sp.unit) break end
+            end
             local said, more = z.Say()
             for _, fr in ipairs(z.id:find("^lit") and ST.likes or {}) do
                 if fr:IsShown() and (fr.ruFace.word or "") == "" then ok(false, z.id .. ": an empty light") break end
@@ -26445,6 +26449,18 @@ end)()
             for i = 1, 8 do if now3[i] ~= real[i] then back = i end end
             ok(back == true and ST.by == nil and RO.n == 0 and RO.nc == 0, z.id .. ": all of it back", back)
             for _, fr in ipairs(ST.likes or {}) do if fr:IsShown() then ok(false, z.id .. ": a pretend light left on") break end end
+        end
+        do      -- your number beside the name, pretend
+            local kGet, key = NS.YO.Get, "lost"
+            NS.YO.Get = function(k) if k == "num" then return key end return kGet(k) end
+            local put
+            local sp = { deckTag = { numOn = true, num = { SetText = function(_, v) put = v end } } }
+            local function says(p) put = nil local a = ST.Number(sp, p) return a == put and put or "?" end
+            ok(says({ hp = 58, maxhp = 8000, inc = 22 }) == "1.6K" and says({ hp = 90, maxhp = 4000 }) == "400" and says({ hp = 100, maxhp = 4000 }) == "", "the health they miss, heals on the way taken off")
+            ok(says({ hp = 70, maxhp = 4000, inc = 60 }) == "" and says({ hp = 0, status = "DEAD" }) == "" and says({ hp = 50, foe = true }) == "", "healed over, dead or a foe: nothing")
+            key = "pct" ok(says({ hp = 58 }) == "58%", "or the %")
+            key = nil ok(ST.Number(sp, { hp = 58 }) == nil, "no number picked: none")
+            NS.YO.Get = kGet
         end
         STATE.inCombat = true
         for _, z in ipairs(list) do ok(z.Stage() == nil, "in a fight: refused, " .. z.id) z.Clear() end
