@@ -160,7 +160,6 @@ function DM.Stand(m, e, at, key)
         m.who:SetPoint("BOTTOMRIGHT", e.bar, "BOTTOMRIGHT", -2, 2)
         return
     end
-    NS.RU.Fill(e.bg, NS.RU.DEAD)
     m:SetPoint("LEFT", e.bar, "LEFT", at.x, at.y)
     m.who:SetFont(NS.RU.FONT, at.least, "")
     m.who:SetPoint("LEFT", m, "RIGHT", 4 * at.m.u, 0)
@@ -224,7 +223,13 @@ function DM.Paint(sp)
     m:Show()
     -- the DEAD word steps aside for the icon (the word comes back when the mark goes: its cache is cleared)
     if sp.ru and not hidden then NS.RU.Fill(e.bg, NS.RU.DEAD) end
-    if e.status and e.status.word == "DEAD" then e.status:Hide() e.status.word = nil end
+    -- ITS DARK GROUND GOES WITH IT, and `false` = "paint again": with nil a revived person's box looked settled and kept a black
+    -- patch and the grey of the dead (29 Dec 2026, his raid pictures)
+    if e.status and e.status.word == "DEAD" then
+        e.status:Hide()
+        if e.status.ruBack then e.status.ruBack:Hide() end
+        e.status.word = false
+    end
     if e.res then e.res:Hide() end                                       -- (this mark says who is ressing)
     -- the Rebirth button's face, the same way
     local r = sp.rezBtn

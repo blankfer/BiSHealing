@@ -20175,6 +20175,32 @@ do
             party()
             RD.Arm()
         end)()
+        -- BACK FROM THE DEAD (29 Dec 2026, raid pictures): the revive picture hid the word DEAD, its black patch and the dead's grey stayed for good
+        ;(function()
+            local DM, RU, EN = NS.DM, NS.RU, NS.EN
+            local kOn, kSpell, kDead, kPl = DM.On, DM.Spell, STATE.dead, _G.UnitIsPlayer
+            local sp = spOf("party1")
+            local e = sp.en
+            local function same(t, c) return t.__color and math.abs(t.__color[1] - c[1]) < 0.001 and math.abs(t.__color[3] - c[3]) < 0.001 end
+            DM.Spell = function() return "Ancestral Spirit" end
+            _G.UnitIsPlayer = function() return true end
+            for _, pic in ipairs({ true, false }) do
+                DM.On = function() return pic end
+                local how = pic and "the revive picture: " or "no picture: "
+                STATE.dead = { party1 = true }
+                EN.PaintStatus(sp)
+                ok(same(e.bg, RU.DEAD), how .. "the dead one's box is grey")
+                ok((e.dead and e.dead:IsShown() or false) == pic and e.status:IsShown() == not pic and e.status.ruBack:IsShown() == not pic, how .. "the word and its dark ground come and go together")
+                EN.PaintStatus(sp)
+                ok(e.status.ruBack:IsShown() == not pic, how .. "and at every paint after it")
+                STATE.dead = {}
+                EN.PaintStatus(sp)
+                ok(not e.status.ruBack:IsShown() and not e.status:IsShown() and not (e.dead and e.dead:IsShown()), how .. "revived: nothing is left on the box")
+                ok(same(e.bg, RU.LOST), how .. "and what is missing is red again, not the grey of the dead")
+            end
+            DM.On, DM.Spell, STATE.dead, _G.UnitIsPlayer = kOn, kSpell, kDead, kPl
+            EN.PaintStatus(sp)
+        end)()
         -- THE FIRST BATTLEGROUND (29 Dec 2026): a fight hides who the target is, the label that held the name stays hidden, the deck stopped half way
         ;(function()
             raid(40, even)
