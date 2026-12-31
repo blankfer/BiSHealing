@@ -27192,6 +27192,22 @@ end)()
         press("ring") ok(sight("ring") and sight("ring=target"), "opened there: what is under it comes into sight", list.at)
         press("ring")
         ok(#TB.Find("kick xyzzy") == 0 and #TB.Find("kick") > 0, "every word has to fit")
+        do                                                                                       -- asked from anywhere (Pages.lua, TB.Asked)
+            local had, ask = BiSTheme, loadfile("../BiSTheme/Ask.lua") or loadfile("../../kit/BiSTheme/Ask.lua")
+            BiSTheme = setmetatable({}, { __index = had }) ask()
+            local Q, there = BiSTheme.Ask, {}
+            ok(TB.Asked.Sign(), "handed in") for _, x in ipairs(Q.Index()) do if x.by == "BiSHealing" then there[x.e.key] = x.e end end
+            for _, e in ipairs(TB.CAT) do ok((there["set:" .. e.key] ~= nil) == (TB.For(e) and true or false), "every setting that is yours, no other: " .. e.key) end
+            local function top(s) local r = Q.Seek(s)[1] return r and r.x.e.key end
+            ok(there["set:hotlook"] and Q.Answer("how do i show riptide on the frames"), "how do i show riptide on the frames") local two = {} for _, r in ipairs(Q.Seek("how do i show riptide on the frames")) do two[r.x.e.key] = true end ok(two["set:hotlook"], "the heals over time are one of them")
+            ok(top("how can i make the boxes bigger") == "set:scale" or top("how can i make the boxes bigger") == "set:letters", "how can i make this bigger", top("how can i make the boxes bigger")) ok(top("how do i show pets") == "set:pets", "pets") ok(top("where do i set the keybinds for healing") == "set:mouse", "keybinds")
+            ok(#Q.Unexplained() == 0, "every short word in a name is explained (Ask.Means)", table.concat(Q.Unexplained(), " / "))
+            for k in pairs(TB.Asked.CALLED) do ok(TB.BY[k], "people's words stand on a setting that exists: " .. k) end
+            local r = Q.Row({ e = there["set:pets"], by = "BiSHealing" }, "") local was = TB.On(TB.BY.pets) r.act.fn() ok(TB.On(TB.BY.pets) == not was and r.right == (was and "off" or "on"), "pressed from anywhere: set") r.act.fn() ok(TB.On(TB.BY.pets) == was, "and back")
+            local size = TB.BY.scale.get() r = Q.Row({ e = there["set:scale"], by = "BiSHealing" }, "") r.more.fn() ok(TB.BY.scale.get() > size, "a step bigger") r.less.fn() ok(math.abs(TB.BY.scale.get() - size) < 0.001, "and smaller")
+            r = Q.Row({ e = there["set:pets"], by = "BiSHealing" }, "") r.side.fn() ok(TB.page == "layout" and TB.lit == "pets", "SHOW: where it stands, lit", TB.page) TB.Show("find") TB.query = "how do i show the pets please" local f = TB.Found(TB.query)[1] ok(f and f.key == "pets", "a sentence in the window's own search", f and f.key) TB.query = "" TB.Show("layout")
+            BiSTheme = had
+        end
         local kMine = TB.Mine
         TB.Mine = function(k) return k ~= "timers" and kMine(k) end
         ok(line("bars", "timers") == nil and line("bars", "totemorder") == nil, "no totem times, no order of them")

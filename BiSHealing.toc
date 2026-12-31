@@ -17,6 +17,7 @@ Libs\BiSKit\Console.lua
 Libs\BiSKit\Options.lua
 Libs\BiSKit\Minimap.lua
 Libs\BiSKit\Settings.lua
+Libs\BiSKit\Ask.lua
 Libs\BiSKit\Letters.lua
 Libs\BiSKit\LettersFiles.lua
 Libs\BiSKit\DeckLook.lua

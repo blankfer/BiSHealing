@@ -610,6 +610,13 @@ function TB.Found(typed)
     for i, f in ipairs(TB.Find(typed)) do
         out[i] = { kind = "choice", key = f.e.key, name = f.e.name, next = true, says = TB.PageWord(f.e.page), tip = f.e.tip, act = function() TB.Go(f.e) end }
     end
+    if #out == 0 then                                                   -- (a whole sentence: every word of it need not be a setting's)
+        local Ask = BiSTheme and BiSTheme.Ask
+        for _, f in ipairs(Ask and Ask.Seek and Ask.Seek(typed, 8) or {}) do
+            local e = f.x.by == "BiSHealing" and TB.BY[f.x.e.key:sub(5)]
+            if e then out[#out + 1] = { kind = "choice", key = e.key, name = e.name, next = true, says = TB.PageWord(e.page), tip = e.tip, act = function() TB.Go(e) end } end
+        end
+    end
     if #out == 0 then out[1] = { kind = "note", name = "Nothing found. Try another word." } end
     return out
 end
@@ -696,3 +703,73 @@ function TB.CueShow()
     c.back:SetShown(word ~= "")
     return faced and "face" or word
 end
+
+-- ------------------------------------------------------------------ asked from anywhere
+--[[ Arn, 30 Dec 2026: "if my cousin wants to change a setting in healing he can query from anywhewere, how do i show riptide on the frames, how can i make this bigger ...
+  engine not individaul saved questions". The list above is handed to the family's register (BiSTheme/Ask.lua) as it describes itself: the phone's search line, Shell and the search
+  up here find a setting by the words it carries. NO QUESTION IS WRITTEN DOWN ANYWHERE: a setting that is not found gets a better `tip` or `also`, and every line in every addon has it. ]]
+local AK = {}
+TB.Asked = AK
+-- What a thing is also called by people, for a sentence typed anywhere (the window's own search keeps to `also`). Words for the thing itself, never a question.
+AK.CALLED = {
+    center = "move drag position place somewhere screen unlock lock locked stuck lost corner", groups = "per row column side beside spacing", width = "per row across narrow",
+    cures = "cleanse dispel decurse remove poison disease magic curse", kicks = "interrupt kick stop cast", rez = "resurrect resurrection rez res dead raise revive", reslist = "resurrect rez order",
+    reset = "start over again default defaults factory undo messed", setup = "start over again first time questions tutorial", export = "send share friend profile same look save layout backup", import = "import load friend profile same look string",
+    sparks = "flying floating scrolling combat text pop damage heals numbers screen middle", sparkrow = "pop floating heals over people", sparksize = "numbers pop bigger", mouse = "wheel scroll left right middle click spell bind binds keybind keybinds cast casting",
+    pad = "gamepad xbox playstation joystick", edges = "low health flash flashing glow", resbar = "resource hide", num = "percent deficit text", voice = "speak talk tts", cuesound = "volume heal alert ding", buffsound = "alert ding volume",
+    hotlook = "hots hot icons riptide", timers = "duration left", eats = "consumables potion flask row", smartlit = "grey dark bright", colour = "class bars", sort = "first order myself own top healers melee ranged", ring = "myself own me find", vip = "first top pin",
+    shown = "hide off disable gone", totems = "bar", pets = "hunter warlock", dim = "range alpha transparent far", groundhow = "transparent see through black", roll = "slide motion", bosstimes = "timer timers dbm", height = "taller thick",
+}
+local function chosen(e) local now = e.get() for _, c in ipairs(picks(e) or {}) do if c[1] == now then return c[2] end end return e.mix or "Mixed" end
+function AK.Now(e)
+    if e.pick then return chosen(e) elseif e.step then return e.show(e.get()) elseif e.keys or e.get then return TB.On(e) and "on" or "off" end
+end
+--- To where it stands, the window opened if it is not.
+function AK.Go(e)
+    if fight() then return { text = "Your settings open after the fight.", ink = "warn" } end
+    if not (TB.f and TB.f:IsShown()) and not TB.Toggle(e.page) then return nil end
+    TB.Go(e)
+    return { text = "", gone = true }
+end
+local function done(e, was, back)
+    if TB.f and TB.f:IsShown() then TB.Paint() end
+    return { text = e.name .. ": " .. tostring(AK.Now(e)) .. ".", back = was ~= nil and function() back(was) if TB.f and TB.f:IsShown() then TB.Paint() end end or nil }
+end
+function AK.List()
+    local out = {}
+    for _, e in ipairs(TB.CAT) do
+        if TB.For(e) then
+            local x = { key = "set:" .. e.key, name = e.name, of = "Healing", page = TB.PageWord(e.page) .. " " .. e.head, where = TB.PageWord(e.page) .. ", " .. e.head, tip = e.tip,
+                words = { TB.Old(e), e.also or "", AK.CALLED[e.key] or "" }, care = "free", about = function() local now = AK.Now(e) return "Healing, " .. TB.PageWord(e.page) .. (now and ", now " .. now or "") end,
+                now = function() return AK.Now(e) end, go = function() return AK.Go(e) end, run = function() return AK.Go(e) end }
+            if e.pick then
+                local words = {}
+                for i, c in ipairs(picks(e) or {}) do words[i] = c[2] end
+                x.values = words
+                if e.key ~= "colour" and #words > 0 then
+                    x.takes, x.care = "choice", "press"
+                    x.run = function(v) local was = e.get() for _, c in ipairs(picks(e)) do if c[2] == v then e.set(c[1]) return done(e, was, e.set) end end end
+                end
+            elseif e.step then
+                x.amount = true
+                x.by = function(n) local s, was = e.step, e.get() e.set(math.max(s[1], math.min(s[2], (math.floor(was / s[3] + 0.5) + n) * s[3]))) return done(e, was, e.set) end
+            elseif (e.keys or e.get) and not e.lines then
+                x.takes, x.care = "onoff", "press"
+                x.sw = function() return TB.On(e) end
+                x.run = function(v) local was = TB.On(e) TB.Set(e, v == "on") return done(e, was, function(o) TB.Set(e, o) end) end
+            end
+            out[#out + 1] = x
+        end
+    end
+    return out
+end
+function AK.Sign()
+    local Ask = BiSTheme and BiSTheme.Ask
+    if not (Ask and Ask.Sign) then return false end
+    Ask.Sign{ owner = "BiSHealing", order = 45, title = "the healing frames", called = "healing frame box boxes deck unitframes raidframes", root = "BiSHealing", go = function() if fight() or not TB.Door(nil, true) then return nil end return { text = "", gone = true } end, list = AK.List }
+    if Ask.Hold then Ask.Hold("BiSHealing", function() return NS.DB() end) end
+    return true
+end
+AK.ev = CreateFrame("Frame")
+AK.ev:RegisterEvent("PLAYER_LOGIN")
+AK.ev:SetScript("OnEvent", AK.Sign)
