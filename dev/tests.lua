@@ -27204,6 +27204,12 @@ end)()
             ok(#Q.Unexplained() == 0, "every short word in a name is explained (Ask.Means)", table.concat(Q.Unexplained(), " / "))
             for k in pairs(TB.Asked.CALLED) do ok(TB.BY[k], "people's words stand on a setting that exists: " .. k) end
             local r = Q.Row({ e = there["set:pets"], by = "BiSHealing" }, "") local was = TB.On(TB.BY.pets) r.act.fn() ok(TB.On(TB.BY.pets) == not was and r.right == (was and "off" or "on"), "pressed from anywhere: set") r.act.fn() ok(TB.On(TB.BY.pets) == was, "and back")
+            do      -- one line, several switches: UNDO puts each back to what it was (the night's look back, 30 Dec)
+                local e, keep = nil, {} for _, x in ipairs(TB.CAT) do if x.name == "Who your group heal hit" then e = x end end
+                for _, k in ipairs(e.keys) do keep[k] = RD.Sw(k) and true or false RD.SetSw(k, false) end RD.SetSw(e.keys[2], true) TB.Set(e, false) RD.SetSw(e.keys[2], true)
+                local x = there["set:" .. e.key] if x then local got = x.run("off") ok(not TB.On(e), "all off") got.back() ok(RD.Sw(e.keys[2]) and not RD.Sw(e.keys[3]) and not RD.Sw(e.keys[4]), "UNDO: only the one that was on") end
+                for k, v in pairs(keep) do RD.SetSw(k, v) end
+            end
             local size = TB.BY.scale.get() r = Q.Row({ e = there["set:scale"], by = "BiSHealing" }, "") r.more.fn() ok(TB.BY.scale.get() > size, "a step bigger") r.less.fn() ok(math.abs(TB.BY.scale.get() - size) < 0.001, "and smaller")
             r = Q.Row({ e = there["set:pets"], by = "BiSHealing" }, "") r.side.fn() ok(TB.page == "layout" and TB.lit == "pets", "SHOW: where it stands, lit", TB.page) TB.Show("find") TB.query = "how do i show the pets please" local f = TB.Found(TB.query)[1] ok(f and f.key == "pets", "a sentence in the window's own search", f and f.key) TB.query = "" TB.Show("layout")
             BiSTheme = had
@@ -28043,6 +28049,14 @@ end)()
     wash() hear("raid4", "HEAL") hear("raid5", "HEAL") PS.Path({ box("raid4"), box("raid5") })
     ok(up("raid4") and up("raid5") and not SX.wait, "Chain Heal: everybody on its path, and nothing more is waited for")
     wash() PS.Path({ box("raid4") }) ok(not SX.wait and hear("raid4", "HEAL") == "kept", "a path is told late: the next heal there is not ours")
+    -- (the night's look back, 30 Dec: the first one's number is shown when the cast lands; the path must not take somebody else's heal for it)
+    do
+        wash() local shown, row = {}, SX.Row SX.Row = function(sp, ...) shown[#shown + 1] = sp.unit return row(sp, ...) end
+        PS.aims["cH"] = { sp = box("raid4"), unit = "raid4", name = "Chain Heal", at = GetTime() } hear("raid4", "HEAL") PS.Landed("cH") hear("raid4", "HEAL") hear("raid5", "HEAL") PS.Path({ box("raid4"), box("raid5") })
+        ok(#shown == 2 and shown[1] == "raid4" and shown[2] == "raid5" and SX.first == nil, "Chain Heal: the first one once, the others after it", table.concat(shown, " "))
+        PS.aims["cH"] = { sp = box("raid4"), unit = "raid4", name = "Chain Heal", at = GetTime() } wash() shown = {} PS.Landed("cH") hear("raid4", "HEAL") PS.Path({ box("raid4") }) ok(#shown <= 1, "nothing heard yet as it landed: still once", #shown)
+        SX.Row = row wash()
+    end
     local kName = C_Spell.GetSpellName
     C_Spell.GetSpellName = function(id) return id == 77 and "Prayer of Healing" or id == 78 and "Smite" or kName(id) end
     wash() SX.Cast(77) hear("raid11", "HEAL") hear("raid12", "HEAL") ok(up("raid11") and up("raid12"), "a prayer: all of them")

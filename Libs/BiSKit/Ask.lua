@@ -31,7 +31,7 @@
 ]]
 BiSTheme = BiSTheme or {}
 local T = BiSTheme
-local MINOR = 3
+local MINOR = 4
 if (T.ASK_MINOR or 0) >= MINOR then return end
 T.ASK_MINOR = MINOR
 T.Ask = T.Ask or { by = {}, kinds = {} }
@@ -197,15 +197,16 @@ function Q.Forget() local b = book() b.did, b.who = {}, {} end
   An owner may have `title` ("the healing frames"), `called` = words people call the whole of it (they pick WHICH addon, never which setting), `root` = how its frames' names begin, `go` = opens its settings. ]]
 local function set(s) local t = {} for w in s:gmatch("%S+") do t[w] = true end return t end
 -- the small words of English: they name nothing
-Q.SMALL = set("a an the to of on in at for from by with and or but is are am was were be been do does did done how what where which who when why can could would should will i me my mine you your we us our they them their it its this that these those there here so too very just please want need like make makes made get gets got let lets set change turn put way have has had im id ive no if then than as up out into over any all some more still keep always never while going go see use about also one thing things app apps setting settings option options button buttons open close opens help pls plz really showing gone wrong bad ugly")
+Q.SMALL = set("a an the to of on in at for from by with and or but is are am was were be been do does did done how what where which who when why can could would should will i me my mine you your we us our they them their it its this that these those there here so too very just please want need like make makes made get gets got let lets set change turn put way have has had im id ive no if then than as up out into over any all some more still keep always never while going go see use about also one thing things app apps setting settings option options button buttons open close opens help pls plz really showing gone wrong bad ugly whats whos wheres whens hows whys")
 Q.OFF, Q.ON = set("off stop disable hide remove without dont mute"), set("show enable start")
 Q.THIS = set("this it that these")
 -- does it ask to change something, or how that is done ... or for a fact? (A fact is no switch: only a page may answer it, and only a sure one.)
 Q.WANTS = set("how change set make show hide turn enable disable stop start remove mute setting settings option options add put reset pick choose")
-Q.FACT = set("who whose what when which why is are am was were did does do has have")
+Q.FACT = set("whats whos wheres whens hows whys who whose what when which why is are am was were did does do has have")
 Q.COUNT = set("many much long often far")
 Q.FIELD = { name = 1, also = 0.85, words = 0.85, things = 0.9, page = 0.6, about = 0.55, tip = 0.55, values = 0.5 }
 Q.SURE = 0.5
+Q.TIPS = 2                  -- so many words of its explanation, when none of the words it is called by was said
 function Q.Stem(w)
   if #w > 4 and w:sub(-3) == "ies" then w = w:sub(1, -4) .. "y"
   else
@@ -243,6 +244,7 @@ Q.Means{
 function Q.Meant(line)
   local what, term = false, nil
   for _, w in ipairs(wordsOf(line)) do
+    if w == "my" or w == "your" or w == "our" then return nil end      -- ("what is my xp" asks for the number, not for the word)
     if w == "what" or w == "whats" or w == "mean" or w == "means" then what = true
     elseif not Q.SMALL[w] then if term then return nil end term = Q.MEANS[Q.Stem(w)] if not term then return nil end end
   end
@@ -263,15 +265,15 @@ function Q.Book()
   local ix = { list = {}, df = {}, all = {}, n = 0, called = {}, grow = {} }
   for o, by in pairs(Q.by) do for _, w in ipairs(wordsOf(by.called)) do ix.called[Q.Stem(w)] = o end end
   for _, x in ipairs(index) do
-    local d = { x = x, w = {}, name = {} }
+    local d = { x = x, w = {}, name = {}, k = {} }      -- (k = the words it is CALLED by, not only what it says it does)
     for f, k in pairs(Q.FIELD) do
       local v = x.e[f]
-      if f ~= "values" or x.e.takes == "choice" then for _, w in ipairs(wordsOf(f == "name" and x.e.name or v ~= nil and flatOf(v) or "")) do local s = Q.Stem(w) if (d.w[s] or 0) < k then d.w[s] = k end end end
+      if f ~= "values" or x.e.takes == "choice" then for _, w in ipairs(wordsOf(f == "name" and x.e.name or v ~= nil and flatOf(v) or "")) do local s = Q.Stem(w) if (d.w[s] or 0) < k then d.w[s] = k end if f ~= "tip" and f ~= "about" then d.k[s] = true end end end
     end
     local more = {}
-    for s, k in pairs(d.w) do local m = Q.MEANS[s] if m then for _, w in ipairs(wordsOf(m.all)) do local v = Q.Stem(w) if not Q.SMALL[w] and (more[v] or 0) < k * 0.6 then more[v] = k * 0.6 end end end end
+    for s, k in pairs(d.w) do local m = Q.MEANS[s] if m then for _, w in ipairs(wordsOf(m.all)) do local v = Q.Stem(w) if d.k[s] and not Q.SMALL[w] then d.k[v] = true end if not Q.SMALL[w] and (more[v] or 0) < k * 0.6 then more[v] = k * 0.6 end end end end
     for s, k in pairs(more) do if (d.w[s] or 0) < k then d.w[s] = k end end
-    for _, w in ipairs(wordsOf(x.of)) do local s = Q.Stem(w) if (d.w[s] or 0) < Q.FIELD.page then d.w[s] = Q.FIELD.page end end
+    for _, w in ipairs(wordsOf(x.of)) do local s = Q.Stem(w) d.k[s] = true if (d.w[s] or 0) < Q.FIELD.page then d.w[s] = Q.FIELD.page end end
     for _, w in ipairs(wordsOf(x.e.name)) do if not Q.SMALL[w] then d.name[Q.Stem(w)] = true end end
     for s in pairs(d.w) do ix.df[s] = (ix.df[s] or 0) + 1 if x.e.amount then ix.grow[s] = true end end
     ix.n = ix.n + 1
@@ -299,6 +301,7 @@ local function terms(ix, line)
     local s = Q.Stem(w)
     if Q.OFF[w] then info.off = true elseif Q.ON[w] or w == "on" and before == "turn" then info.on = true end
     if Q.THIS[w] then info.this = true end
+    if w == "my" or w == "your" or w == "our" then info.mine = true end
     if not (Q.SMALL[w] or Q.OFF[w] or Q.ON[w]) and not had[s] then
       had[s] = true
       local t = { w = w, as = { [s] = 1 } }
@@ -330,22 +333,24 @@ function Q.Seek(line, max)
   for _, t in ipairs(list) do sum = sum + t.idf if not t.owner then things = things + 1 end end
   if things == 0 then return out, info end
   for i, d in ipairs(ix.list) do
-    local got, name, all, nouns, hit = 0, 0, 0, 0, 0
+    local got, name, all, nouns, hit, sure = 0, 0, 0, 0, 0, false
     for _, t in ipairs(list) do
       local best = 0
       if t.owner and d.x.by == info.owner then best = 1 end
       if t.amount and d.x.e.amount then best = 0.6 end      -- (any number can get bigger: which one, the other words say)
-      for s, k in pairs(t.as) do local v = (d.w[s] or 0) * k if v > best then best = v end end
-      for _, way in ipairs(t.ways or {}) do local v = 1 for _, s in ipairs(way) do v = math.min(v, d.w[s] or 0) end if v * 0.75 > best then best = v * 0.75 end end           -- (the word itself is better than what it means)
+      for s, k in pairs(t.as) do local v = (d.w[s] or 0) * k if v > best then best = v end if d.k[s] and not t.owner then sure = true end end
+      for _, way in ipairs(t.ways or {}) do local v = 1 for _, s in ipairs(way) do v = math.min(v, d.w[s] or 0) end if v > 0 then sure = true end if v * 0.75 > best then best = v * 0.75 end end           -- (the word itself is better than what it means)
       got = got + best * t.idf
       if not t.amount and not t.owner then nouns = nouns + 1 if best > 0 then hit = hit + 1 end end
     end
-    local plainOne = not (d.x.e.sw or d.x.e.takes or d.x.e.amount)
+    local e = d.x.e
+    local plainOne = not (e.sw or e.takes or e.amount) or not info.mine and not e.sw and e.now and (e.takes == "choice" or e.amount)      -- ("whats the colour of health": what it is set to is a fact too)
     if got > 0 and (nouns == 0 or hit > 0) and (not info.fact or plainOne) then
       for s in pairs(d.name) do all = all + 1 for _, t in ipairs(list) do if t.as[s] then name = name + 1 break end end end
       local s = got / sum + (all > 0 and 0.15 * name / all or 0)
       if info.owner and d.x.by ~= info.owner then s = 0 end       -- (they said which: never another one's)
       if info.amount then s = s + (d.x.e.amount and 0.25 or -0.1) elseif (info.off or info.on) and (d.x.e.sw or d.x.e.takes == "onoff") then s = s + 0.08 end
+      if not sure and hit < Q.TIPS then s = 0 end                -- (one word out of its explanation is no reason: "how do i move the phone" and a switch that says "move")
       if s >= (info.fact and 0.75 or Q.SURE) then out[#out + 1] = { x = d.x, s = s, i = i } end
     end
   end
@@ -400,7 +405,7 @@ function Q.Row(x, line)
     local who = plain(ask(G("UnitIsPlayer"), "target")) == true and plain(ask(G("GetUnitName") or G("UnitName"), "target", false)) or nil
     if type(who) == "string" and who ~= "" then row.sub, row.act = "Your target: " .. who, { word = e.verb or "DO IT", fn = pressed(row, function() return e.run(who) end) }
     else row.sub, row.act = e.how or "Target them first, then ask again.", go end
-  else row.act = go or e.run and CARE[e.care or ""] and { word = "OPEN", fn = pressed(row, e.run) } or nil end
+  else row.act = go or e.run and (not e.takes or e.any) and CARE[e.care or ""] and { word = e.verb or "OPEN", fn = pressed(row, e.run) } or nil end
   return row
 end
 function Q.Answer(line, sure, max)

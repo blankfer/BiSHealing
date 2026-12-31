@@ -580,7 +580,7 @@ function PS.Landed(guid)
     local g = plain(guid)
     local a = type(g) == "string" and PS.aims[g] or nil
     local r = landed(guid)
-    if a and a.sp.unit == a.unit then SX.Landed(a.sp) end
+    if a and a.sp.unit == a.unit then SX.first = SX.Landed(a.sp) > 0 and a.sp or nil end      -- (their number is shown: the path's look back must not take another healer's for it)
     return r
 end
 --- A heal for the whole group has nobody it was sent to (Press.lua leaves it out): its name is enough.
@@ -592,7 +592,7 @@ function SX.Cast(id)
     return SX.Landed(nil, true)
 end
 function PS.Path(list)
-    if type(list) == "table" then for _, sp in ipairs(list) do SX.Landed(sp, nil, nil, SX.PATH) end end
+    if type(list) == "table" then local first = SX.first SX.first = nil for _, sp in ipairs(list) do if sp ~= first then SX.Landed(sp, nil, nil, SX.PATH) end end end
     return path(list)
 end
 

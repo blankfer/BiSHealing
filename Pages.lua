@@ -756,7 +756,13 @@ function AK.List()
             elseif (e.keys or e.get) and not e.lines then
                 x.takes, x.care = "onoff", "press"
                 x.sw = function() return TB.On(e) end
-                x.run = function(v) local was = TB.On(e) TB.Set(e, v == "on") return done(e, was, function(o) TB.Set(e, o) end) end
+                x.run = function(v)
+                    local was = {}                             -- (one line may be several switches: each goes back to what it was)
+                    for _, k in ipairs(e.keys and not (e.get and not e.pick) and mine(e) or {}) do was[k] = CU.BY[k] and (CU.On(k) and true or false) or not CU.BY[k] and (RD.Sw(k) and true or false) end
+                    local all = TB.On(e)
+                    TB.Set(e, v == "on")
+                    return done(e, all, function(o) if next(was) == nil then return TB.Set(e, o) end for k, on in pairs(was) do if CU.BY[k] then CU.SetOn(k, on) else RD.SetSw(k, on) end end end)
+                end
             end
             out[#out + 1] = x
         end
