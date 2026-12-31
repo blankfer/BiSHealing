@@ -916,6 +916,7 @@ function ST.Clear()
     -- when the deck is laid out again below
     ST.kicking = nil
     ST.UnlightKicks()
+    if ST.sparked then for _, w in ipairs(ST.sparked) do w:Hide() end ST.sparked = nil NS.SX.Calm() end
     for _, fr in ipairs(ST.likes or {}) do fr:Hide() end
     ST.said, ST.more, ST.judge, ST.wrong = nil, nil, nil, nil
     ST.UnShaman()                                  -- the shaman's countdowns cleared, the Calls and the trinkets put away
@@ -1221,6 +1222,35 @@ function ST.Tempo(kind, what)
     end
     ST.said = { ("the line %s, the green mark %s, the face %s"):format(TE.bar:IsShown() and "stands" or "is missing",
         TE.bar.mark:IsShown() and "stands" or "is off", TE.face and TE.face:IsShown() and "stands" or "is off") }
+    return f
+end
+--- Combat text (Sparks.lua): a moment frozen, beside you and in the bars under the first four.
+function ST.Sparks(kind)
+    local SX = NS.SX
+    if fight() then return nil, "in a fight" end
+    swap(SX, "Role", function() return "heal" end)
+    local f, why = ST.Deck(kind, { sparks = true, sparkrow = true, sparkdry = true, sparkstar = true, sparkschool = true, resbar = true, foerow = false })
+    if not f then return nil, why end
+    local n = 0
+    for _, sp in ipairs(NS.RD.spokes or {}) do
+        if sp.ru and not sp.pair and sp.foot and sp.foot.placed and n < 4 then
+            local was = n
+            if n == 0 then SX.Row(sp, "heal", true, 1240) elseif n == 1 then SX.Row(sp, "hit", false, 510)
+            elseif n == 2 then SX.Row(sp, "dry", false, 3) else SX.Row(sp, "heal", false, 655) end
+            n = was + 1
+            if sp.spark then
+                if sp.spark.short then sp.spark.short:Stop() end
+                if sp.spark.long then sp.spark.long:Stop() end
+                sp.spark:SetAlpha(1) sp.spark:Show()
+                ST.sparked = ST.sparked or {}
+                ST.sparked[#ST.sparked + 1] = sp.spark
+            end
+        end
+    end
+    SX.Pop("hit", false, 412, 4) SX.Pop("heal", true, 1240) SX.Pop("hit", true, 871, 16) SX.Pop("heal", false, 655) SX.Pop("miss", false, nil, nil, SX.MissWord("DODGE"))
+    SX.Tick(0.1) SX.Tick(0.1)
+    swap(SX, "Tick", function() end)                                -- (the moment stands still for the picture)
+    ST.said = { ("%d numbers under people, beside you %s"):format(n, SX.f and SX.f:IsShown() and "seen" or "missing") }
     return f
 end
 --- What the game makes of the first lit cast bar (28 Dec, live: it was nowhere to be seen).
@@ -1583,6 +1613,8 @@ ST.PROBES = {
     { id = "tempo-swing", title = "The boss's next hit, with a green line", Stage = function() return ST.Tempo("raid", "swing") end },
     { id = "tempo-spell", title = "A fireball on its way to somebody", Stage = function() return ST.Tempo("raid", "spell") end },
     { id = "tempo-party", title = "The same with five", Stage = function() return ST.Tempo("party", "spell") end },
+    { id = "sparks", title = "Combat text, beside you and under people", Stage = function() return ST.Sparks("party") end },
+    { id = "sparks-raid", title = "The same in a raid", Stage = function() return ST.Sparks("raid") end },
     { id = "roll-half", title = "A new order, halfway through the roll", wait = 1.5, Stage = function() return ST.Rolled(8) end },
     { id = "roll-said", title = "A new order, the numbers after it", wait = 1.5, Stage = function() return ST.Rolled() end },
 }

@@ -92,6 +92,10 @@ do
     local i0 = C_Spell.GetSpellInfo
     C_Spell.GetSpellInfo = function(id) local t = i0(id) if type(t) == "table" then t.castTime = R(3) == 1 and SECRET.number(2500) or 1500 + 500 * R(0, 3) end return t end
     local heard, face, begin, dress = TE.Heard, TE.Face, TE.Begin, TE.Dress
+    local SX = NSX.SX
+    local row, pop = SX.Row, SX.Pop
+    SX.Row = function(...) local r = row(...) if r then HITS.under = (HITS.under or 0) + 1 end return r end
+    SX.Pop = function(...) local r = pop(...) if r then HITS.pops = (HITS.pops or 0) + 1 end return r end
     TE.Heard = function(...) if R(12) == 1 then HELD = R(N > 5 and N or 4) end local r = heard(...) if r then HITS[r] = HITS[r] + 1 end return r end
     TE.Face = function(...) local r = face(...) if r then HITS.face = HITS.face + 1 end return r end
     TE.Begin = function(...) HITS.cast = HITS.cast + 1 return begin(...) end
@@ -341,7 +345,7 @@ for step = 1, STEPS do
 end
 if fight then world(false) all("PLAYER_REGEN_ENABLED") end
 do local a, b, ev, t = 0, 0, 0, {} for _, f in ipairs(FRAMES) do if f.__scripts and f.__scripts.OnUpdate then a = a + 1 if f.__shown then b = b + 1 end end if f.__events and next(f.__events) then ev = ev + 1 end end
-print("WORLD boss: blows", HITS.blow, "casts", HITS.cast, "landed", HITS.landed, "face shown", HITS.face, "green line set", HITS.line) print("WORLD deck", tostring(NSX.RU.On()), "look", tostring(NSX.FG.Look()), "OnUpdate frames", a, "shown", b, "listeners", ev, "eats", #NSX.EA.list, "spokes", #RD.spokes, "driver", tostring(NSX.FG.anchor), "active", tostring(RD.Active()), "frame", tostring(RD.frame:IsShown()), "ticker", tostring(RD.ticker), "timers", TIMERS, "waiting", #QUEUE, "protected", PROTN, "commands", SAID, "clicks", CLICKED, "back to the deck", CLASSIC) end
+print("WORLD sparks: under people", HITS.under or 0, "beside you", HITS.pops or 0) print("WORLD boss: blows", HITS.blow, "casts", HITS.cast, "landed", HITS.landed, "face shown", HITS.face, "green line set", HITS.line) print("WORLD deck", tostring(NSX.RU.On()), "look", tostring(NSX.FG.Look()), "OnUpdate frames", a, "shown", b, "listeners", ev, "eats", #NSX.EA.list, "spokes", #RD.spokes, "driver", tostring(NSX.FG.anchor), "active", tostring(RD.Active()), "frame", tostring(RD.frame:IsShown()), "ticker", tostring(RD.ticker), "timers", TIMERS, "waiting", #QUEUE, "protected", PROTN, "commands", SAID, "clicks", CLICKED, "back to the deck", CLASSIC) end
 print("WORLD keys held", PRESSED, "a first cure", CURED, "trinket menus", MENUS, "with names", NAMED)
 if PLACE == "pvp" then print("WORLD battleground: steps on", WHO, "rows shown", WHOROW, "red numbers", WHORED) end
 print(("SOAK %%s %%d seed %%d: %%d events, %%d fights, %%d updates, %%d frames, %%d kinds of error"):format(CLASS, N, SEED, fired, fights, updates, #FRAMES, #order))

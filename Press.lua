@@ -225,7 +225,7 @@ local function nameOf(id)
 end
 function PS.Sent(target, guid, id, now)
     guid = plain(guid)
-    if type(guid) ~= "string" or not (RU.On() and RD.Deck() and RD.Sw("bump")) then return nil end
+    if type(guid) ~= "string" or not (RU.On() and RD.Deck() and (RD.Sw("bump") or RD.Sw("sparkrow"))) then return nil end      -- (the numbers under people ask it too: Sparks.lua)
     local name = nameOf(id)
     if not PS.Heals(name) then return nil end
     local sp = PS.For(target, now)

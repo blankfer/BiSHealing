@@ -59,7 +59,7 @@ end
 
 -- how much is on it ------------------------------------------------
 --- What "Simple" turns off besides the preset: what the presets leave alone, seen on the boxes or under them (First.lua's own list, and the newer ones).
-TB.SEEN = { "resbar", "shield", "timeline", "hotrow", "dotrow", "toprow", "eats", "handout", "shieldalarm", "rollin", "foerow", "foetop", "foejump", "tempo", "incoming" }
+TB.SEEN = { "resbar", "shield", "timeline", "hotrow", "dotrow", "toprow", "eats", "handout", "shieldalarm", "rollin", "foerow", "foetop", "foejump", "tempo", "incoming", "sparks", "sparkrow", "sparkdry", "sparklit" }
 --- "classic", "bare", "lean", "full", or nil = a mix of yours.
 function TB.HowMuch()
     if not RD.Picked() then return "classic" end
@@ -328,6 +328,28 @@ put{ keys = { "tempo" }, name = "The boss's next hit", tip = "A line under your 
 put{ key = "tempoclick", own = true, sub = true, heal = true, name = "The heal you press", tip = "The green mark goes by this click's cast time.", also = "left right click cast time swing",
     pick = function() local out = {} for i, s in ipairs(NS.FM.SLOTS) do out[i] = { s.key, s.label } end return out end, get = NS.TE.Click, set = NS.TE.SetClick }
 put{ keys = { "incoming" }, name = "Who a boss's spell is for", tip = "The boss's face and the spell on their health while it is cast.", also = "fireball target face portrait incoming" }
+at("combat", "Numbers that pop")
+local SX = NS.SX
+local function choice(what) local out = {} for i, c in ipairs(SX.CHOICES[what]) do out[i] = { c[1], c[2] } end return out end
+local function chooser(what) return choice(what), function() return (SX.Pick(what)) end, function(v) SX.SetPick(what, v) end end
+local function pickOf(key, what, e)
+    e.key, e.own, e.sub = key, true, true
+    e.pick, e.get, e.set = chooser(what)
+    return put(e)
+end
+put{ keys = { "sparks" }, name = "Numbers beside you", tip = "What hits you lands on your left, what heals you on your right.", also = "combat text scrolling damage sct floating sparks" }
+pickOf("sparksize", "size", { name = "How big", tip = "The numbers beside you.", also = "combat text size letters" })
+pickOf("sparkfar", "far", { name = "How far from you", tip = "Close to your character, or out at the sides.", also = "combat text place position" })
+put{ keys = { "sparkrow" }, heal = true, name = "Numbers under each person", tip = "The heal or the hit stands for a second in the bar under them. Their health stays clean.", also = "combat text heal amount raid party sparks" }
+pickOf("sparkwho", "who", { heal = true, name = "Whose heals", tip = "The game never says who healed. In a raid we show the one that lands with your cast.", also = "mine everybody own" })
+put{ keys = { "sparkdry" }, heal = true, name = "Hit, and no heal yet", tip = "Somebody takes hit after hit and nobody heals them: the bar under them says so.", also = "warning unhealed" }
+put{ keys = { "sparkstar" }, rare = true, name = "A star on the big ones", tip = "Every crit, and everything over a size.", also = "crit critical" }
+pickOf("sparkbig", "big", { rare = true, name = "What counts as big", tip = "Measured by your own full health.", also = "crit threshold" })
+put{ keys = { "sparkpack" }, rare = true, name = "Small ones on one line", tip = "The same thing again and again is one number with a count: +120 x4.", also = "merge ticks spam" }
+put{ keys = { "sparkschool" }, rare = true, name = "Each school its own sparks", tip = "Fire rises, frost splinters, shadow smokes, holy glows.", also = "colour particles effect" }
+put{ keys = { "sparkrole" }, rare = true, name = "Only what your role needs", tip = "Dodges and parries for a tank, heals for a healer. Everybody sees what hits them.", also = "tank healer damage filter" }
+put{ keys = { "sparklit" }, rare = true, name = "A spell is ready, big", tip = "When the game says you can use something right now, like Overpower, its name lights up over you.", also = "proc ready overpower execute" }
+put{ key = "sparkshow", own = true, both = true, name = "Show me", says = "Play", tip = "A few seconds of made-up hits and heals.", also = "test preview example", act = function() SX.Show() end }
 at("combat", "Mana")
 put{ keys = { "fuel" }, heal = true, name = "Your mana against the boss", tip = "Which of you two runs out first.", also = "oom" }
 put{ keys = { "mana" }, heal = true, name = "The group's mana", tip = "Everybody who drops under half.", also = "healers party" }

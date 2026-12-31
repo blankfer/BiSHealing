@@ -26486,7 +26486,7 @@ end)()
         local kAnchor = FG2.anchor
         FG2.anchor = kAnchor or CreateFrame("Frame")               -- (this section alone never built the cells)
         local list = _G.BiSHealingAPI.StudioShots("probe")
-        ok(type(list) == "table" and #list == 13 and #_G.BiSHealingAPI.StudioShots() == #ST.SHOTS, "thirteen scenes for the probe, none of them in the gallery's list")
+        ok(type(list) == "table" and #list == 15 and #_G.BiSHealingAPI.StudioShots() == #ST.SHOTS, "fifteen scenes for the probe, none of them in the gallery's list")
         local real = { FG2.KickSpell, NS.FA.Cures, RO.Draw, RO.SECS, RO.SAY, RD.Roster, RD.Sw, RD.Look }
         local want = { ["lit-kick"] = { 0, true }, ["lit-cure"] = { 1, false }, ["lit-half"] = { 1, true }, ["lit-two"] = { 1, true }, ["lit-raid"] = { 1, true } }
         for _, z in ipairs(list) do
@@ -26516,6 +26516,8 @@ end)()
                 ok(rows and rows > 3 and red == 2 and gold == n and (n > 1) == (z.id ~= "whom-spread"), z.id .. ": everybody's enemy, the one most are on", said)
             elseif z.id:find("^tempo") then
                 ok(said == "the line stands, the green mark stands, the face " .. (z.id == "tempo-swing" and "is off" or "stands"), z.id .. ": the line, the mark, the face", said)
+            elseif z.id:find("^sparks") then
+                ok(said == "4 numbers under people, beside you seen", z.id .. ": under people and beside you", said)
             else
                 local a, b, n = (said or ""):match("^boxes rolling (%d+), after a second layout (%d+), numbers (%d+)$")
                 a, b, n = tonumber(a), tonumber(b), tonumber(n)
@@ -27903,6 +27905,176 @@ end)()
     go(nil)
     for _, n2 in ipairs(G) do _G[n2] = kg[n2] end
     d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.units, STATE.classes, STATE.instance, STATE.roles, d.radar.deckW, d.tempo, d.binds, FM.timed = unpack(kd, 1, 13)
+    RD.Apply()
+end)()
+
+-- SPARKS: numbers beside you, and in the bar under each person (Arn's picks of 27 Dec, built 30 Dec 2026)
+;(function()
+    local SX, RU, RD, PS, WH = NS.SX, NS.RU, NS.RD, NS.PS, NS.WH
+    local d = NS.DB()
+    d.radar = d.radar or {}
+    local G = { "UnitExists", "UnitIsUnit", "IsInRaid", "GetNumGroupMembers", "GetRaidRosterInfo", "GetTime", "C_Timer", "InCombatLockdown", "UnitGroupRolesAssigned", "UnitHealthMax", "C_CombatText", "UnitIsUnit" }
+    local kg = {} for _, n in ipairs(G) do kg[n] = _G[n] end
+    local kd = { d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.units, STATE.classes, STATE.instance, STATE.roles, d.radar.deckW, d.radar.spark, STATE.inCombat }
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.roles, d.radar.spark, STATE.instance = "radar", false, nil, false, nil, nil, nil, nil
+    local now, size, role, later = 5000, 5, "HEALER", {}
+    _G.GetTime = function() return now end
+    _G.IsInRaid = function() return size > 5 end
+    _G.GetNumGroupMembers = function() return size end
+    _G.GetRaidRosterInfo = function(i) if i <= size then return "n" .. i, 0, math.ceil(i / 5) end end
+    _G.UnitExists = function(u) return STATE.units[u] == true end
+    _G.UnitIsUnit = function(a, b) return a == b or (size > 5 and (a == "raid1" and b == "player" or b == "raid1" and a == "player" or a == "raid2" and b == "party1" or b == "raid2" and a == "party1")) end
+    _G.UnitGroupRolesAssigned = function() return role end
+    _G.UnitHealthMax = function() return 4000 end
+    _G.C_Timer = { After = function(s, fn) later[#later + 1] = { s, fn } end, NewTicker = function() return { Cancel = function() end } end }
+    local function people(n)
+        size = n
+        STATE.units, STATE.classes = { player = true }, { player = "SHAMAN" }
+        for i = 1, n do if n > 5 then STATE.units["raid" .. i] = true elseif i < 5 then STATE.units["party" .. i] = true end end
+        RD.Apply() RD.Arm()
+    end
+    local function box(u) return RD.BounceSpoke(u) end
+    local function hear(u, what, flag, amount, school) now = now + 0.05 return SX.Heard(u, what, flag or "", amount or secretNumber(), school or 1, now) end
+    local function wash() for _, sp in ipairs(RD.spokes) do if sp.spark then sp.spark:Hide() end sp.sparkDry, sp.sparkAt = nil, nil end SX.ring, SX.wait = {}, nil SX.Calm() now = now + 10 end
+    local function up(u) local w = box(u).spark return w and w:IsShown() and w or nil end
+    local function said(side) local out = {} for _, s in ipairs(SX.f and SX.f.slots[side] or {}) do if s:IsShown() then out[#out + 1] = s end end return out end
+
+    -- five people: every number shows, under whom it happened to
+    people(5)
+    ok(SX.ev.UNIT_COMBAT == true and SX.ev.casts == true, "it listens")
+    ok(hear("party2", "HEAL") == "row" and up("party2") and not up("party1"), "a heal stands under the one who got it")
+    local w = up("party2")
+    local foot = box("party2").foot
+    ok(w.__parent == foot and w.__level == foot:GetFrameLevel() + 3 and w.__level < foot:GetFrameLevel() + RD.ROW_UP - 1, "in the bar under them, below a cast, a kick and a cure", w.__level)
+    ok(not w.__mouse and not w.__secure, "it takes no click")
+    ok(w.kind == "heal" and w.text.__size * RU.Per() >= RU.LEAST - 0.01, "letters big enough to read", w.text.__size)
+    ok(hear("party2", "WOUND") == "row" and up("party2").kind == "hit", "a hit takes its place")
+    ok(hear("nameplate1", "WOUND") == false and hear("target", "HEAL") == false and hear(secretString(), "HEAL") == false, "nobody of ours, or nobody it may name: nothing")
+    ok(SX.Heard("party1", secretString(), "", 5, 1, now) == false, "a hidden kind: nothing")
+
+    -- the number is handed on, never read
+    local wrote
+    local kSet = w.text.SetFormattedText
+    w.text.SetFormattedText = function(_, f, a) wrote = { f, a } end
+    local hid = secretNumber()
+    hear("party2", "HEAL", "", hid)
+    ok(wrote and wrote[1] == "+%d" and rawequal(wrote[2], hid), "the hidden number goes into the label as it came", wrote and wrote[1])
+    w.text.SetFormattedText = function() error("refused") end
+    hear("party2", "HEAL") ok(not up("party2"), "a game that takes no hidden number: no empty bar left standing")
+    w.text.SetFormattedText = kSet
+
+    -- hit after hit, and nobody heals
+    wash()
+    hear("party1", "WOUND") hear("party1", "WOUND")
+    ok(up("party1").kind == "hit", "two hits: only numbers")
+    ok(hear("party1", "WOUND") == "dry" and up("party1").kind == "dry" and up("party1").text.__text:find("no heal"), "the third says nobody healed", up("party1").text.__text)
+    hear("party1", "HEAL") ok(up("party1").kind == "heal" and hear("party1", "WOUND") == "row", "a heal: it counts anew")
+    wash() hear("party1", "WOUND") hear("party1", "WOUND") now = now + SX.FORGET + 1
+    ok(hear("party1", "WOUND") == "row", "hits long apart are no emergency")
+
+    -- the star
+    local m = up("party1").meter
+    SX.Judge(m, false, 1200) ok(m.win:IsShown() and m.bar.__value == 1200 and m.bar.__max == 1000 and m.bar.__min == 999, "over a quarter of your health: the bar is full, the star is seen", m.bar.__max)
+    ok(m.win.__clips and m.star.points[1][2] == m.bar:GetStatusBarTexture() and m.bar.points[1][3] == "LEFT" and m.bar.__w > 1000, "the star hangs on the bar's end: empty, it is far outside its window")
+    SX.SetPick("big", "crit") SX.Judge(m, false, secretNumber()) ok(not m.win:IsShown(), "only crits: an ordinary one has none")
+    SX.Judge(m, true, secretNumber()) ok(m.win:IsShown() and m.bar.__value == m.bar.__max, "a crit always has it, whatever its size")
+    RD.SetSw("sparkstar", false) SX.Judge(m, true, 5) ok(not m.win:IsShown(), "off: none") RD.SetSw("sparkstar", true)
+    SX.SetPick("big", "quarter") ok(d.radar.spark.big == nil, "what everybody has is not written down")
+
+    -- beside you
+    wash()
+    hear("player", "WOUND", "", 300, 4)
+    ok(#said("L") == 1 and #said("R") == 0 and said("L")[1].text.__text ~= "", "a hit: at your left")
+    hear("player", "HEAL", "CRITICAL", 900)
+    ok(#said("R") == 1 and said("R")[1].k > said("L")[1].k, "a heal: at your right, a crit bigger")
+    hear("player", "WOUND", "", 310, 4) hear("player", "WOUND", "", 320, 4)
+    ok(#said("L") == 1 and said("L")[1].n == 3, "the same again and again is one line with a count", #said("L"))
+    hear("player", "WOUND", "", 310, 32) ok(#said("L") == 2, "another school: its own line")
+    RD.SetSw("sparkpack", false) hear("player", "WOUND", "", 310, 32) ok(#said("L") == 3, "not packed: each its own line") RD.SetSw("sparkpack", true)
+    local s = said("R")[1]
+    local x = s.points[1][4] * s.__scale
+    ok(math.abs(x - 60) < 0.01, "where you asked for it, whatever its size", x)
+    SX.SetPick("far", "wide") hear("player", "HEAL", "CRITICAL", 900)
+    ok(math.abs(SX.Spot("R", 1) - 220) < 0.01 and SX.Spot("L", 1) == -220, "out at the sides") SX.SetPick("far", "near")
+    ok(not SX.f.__mouse and not SX.f.__secure, "nothing beside you takes a click")
+    local dots = 0 for _, p in ipairs(SX.f.dots) do if p.left then dots = dots + 1 end end
+    ok(dots >= SX.PER, "sparks fly", dots)
+    for _ = 1, 60 do SX.f.__scripts.OnUpdate(SX.f, 0.05) end
+    ok(not SX.f:IsShown() and #said("L") == 0, "it all goes away by itself, and nothing runs any more")
+
+    -- who sees what
+    hear("player", "DODGE") ok(#said("L") == 0, "a healer: no dodges")
+    role = "TANK" SX.Arm() hear("player", "PARRY") ok(#said("L") == 1 and said("L")[1].text.__text == SX.MissWord("PARRY"), "a tank: the parry by its name", #said("L"))
+    hear("player", "HEAL") ok(#said("R") == 0, "a tank: no heals")
+    RD.SetSw("sparkrole", false) hear("player", "HEAL") ok(#said("R") == 1, "everything, when you ask for it") RD.SetSw("sparkrole", true)
+    wash() hear("player", "WOUND", "ABSORB", 0) ok(said("L")[1] and said("L")[1].text.__text == SX.MissWord("ABSORB"), "a plain nought says why")
+    role = nil _G.UnitGroupRolesAssigned = function() return "NONE" end
+    local kSpec = NS.MySpec NS.MySpec = function() return "DRUID", 3 end SX.Arm() ok(SX.Role() == "heal", "no role given: by your talents")
+    NS.MySpec = function() return "MAGE", 1 end SX.Arm() ok(SX.Role() == "damage", "a mage fights") NS.MySpec = kSpec
+    role = "HEALER" _G.UnitGroupRolesAssigned = function() return role end SX.Arm()
+
+    -- a raid: only what lands with your cast
+    people(20)
+    wash()
+    ok(SX.Who() == "mine" and hear("raid7", "HEAL") == "kept" and not up("raid7"), "somebody else's heal: nothing under them")
+    SX.Landed(box("raid7"), nil, now) ok(up("raid7"), "your cast is told a moment after the heal: that heal was yours")
+    wash() SX.Landed(box("raid8"), nil, now) ok(hear("raid9", "HEAL") == "kept" and hear("raid8", "HEAL") == "row", "told before it: the next one on that person")
+    ok(hear("raid8", "HEAL") == "kept", "one cast, one heal")
+    wash() SX.Landed(box("raid8"), nil, now) now = now + 1 ok(hear("raid8", "HEAL") == "kept", "a second later it is somebody else's")
+    wash() hear("raid7", "HEAL") now = now + 1 SX.Landed(box("raid7"), nil, now) ok(not up("raid7"), "nor one from before")
+    wash() hear("raid4", "HEAL") hear("raid5", "HEAL") PS.Path({ box("raid4"), box("raid5") })
+    ok(up("raid4") and up("raid5") and not SX.wait, "Chain Heal: everybody on its path, and nothing more is waited for")
+    local kName = C_Spell.GetSpellName
+    C_Spell.GetSpellName = function(id) return id == 77 and "Prayer of Healing" or id == 78 and "Smite" or kName(id) end
+    wash() SX.Cast(77) hear("raid11", "HEAL") hear("raid12", "HEAL") ok(up("raid11") and up("raid12"), "a prayer: all of them")
+    wash() ok(SX.Cast(78) == false and SX.Cast(secretNumber()) == false and hear("raid11", "HEAL") == "kept", "no heal of yours: nothing")
+    C_Spell.GetSpellName = kName
+    wash() RD.SetSw("bump", false)
+    local kHeals = PS.Heals PS.Heals = function() return true end
+    PS.press, PS.pressAt = box("raid6"), now
+    ok(PS.Sent(nil, "cast-1", 1, now), "the bump off: who it goes to is still asked") hear("raid6", "HEAL") PS.Landed("cast-1") ok(up("raid6"), "and the number comes")
+    PS.Heals = kHeals RD.SetSw("bump", true)
+    ok(hear("raid3", "WOUND") == "hit" and not up("raid3"), "a raid: no number for every hit")
+    for _ = 1, 3 do hear("raid3", "WOUND") end ok(not up("raid3"), "four hits: not yet") hear("raid3", "WOUND") ok(up("raid3") and up("raid3").kind == "dry", "five and no heal: it says so")
+    wash() now = now + 1 local t = now SX.Heard("raid2", "WOUND", "", secretNumber(), 1, t)
+    ok(SX.Heard("party1", "WOUND", "", secretNumber(), 1, t) == "twice" and box("raid2").sparkDry.n == 1, "the same blow told for two words is one blow", box("raid2").sparkDry.n)
+    SX.SetPick("who", "all") ok(hear("raid7", "HEAL") == "row", "everybody's, when you ask for it") SX.SetPick("who", "auto")
+    role = "DAMAGER" SX.Arm() wash() for _ = 1, 6 do hear("raid3", "WOUND") end ok(not up("raid3"), "who does not heal is not told") role = "HEALER" SX.Arm()
+
+    -- cheap
+    local Cost = dofile("../_bisdev/dev/cost.lua")
+    local none = Cost.Count(function() for _ = 1, 100 do SX.Heard("nameplate3", "WOUND", "", 5, 1, now) end end)
+    now = now + 1 hear("raid3", "WOUND")
+    local one = Cost.Count(function() now = now + 1 SX.Heard("raid3", "WOUND", "", 5, 1, now) end)
+    wash() hear("player", "HEAL", "CRITICAL", 9)
+    local frame = Cost.Count(function() SX.Tick(0.02) end)
+    print(("   cost: sparks = %d for a hundred blows on nobody of ours, %d for one in a raid, %d a frame while they fly"):format(none, one, frame))
+    ok(none <= 400, "nobody of ours costs next to nothing", none) ok(one <= 40, "a blow in a raid", one) ok(frame <= 160, "a frame of sparks", frame)
+
+    -- a spell is ready
+    local named = secretString()
+    _G.C_CombatText = { GetCurrentEventInfo = function() return named end }
+    ok(SX.Text("SPELL_ACTIVE") and SX.lit:IsShown(), "ready: its name stands over you") SX.lit:Hide()
+    ok(not SX.Text("HEAL") and not SX.Text(secretString()) and not SX.lit:IsShown(), "anything else: nothing")
+    _G.C_CombatText = { GetCurrentEventInfo = function() end } ok(not SX.Text("SPELL_ACTIVE"), "no name: nothing")
+
+    -- the switches: each one alone, and all off = deaf
+    RD.SetSw("sparks", false) RD.SetSw("sparkrow", false) ok(SX.ev.UNIT_COMBAT == true, "only the warning on: it still listens")
+    ok(SX.ev.casts == false, "but no longer to your casts")
+    RD.SetSw("sparkdry", false) ok(SX.ev.UNIT_COMBAT == false, "all off: it hears nothing") RD.SetSw("sparklit", false) ok(SX.ev.COMBAT_TEXT_UPDATE == false, "nor this")
+    for _, k in ipairs({ "sparks", "sparkrow", "sparkdry", "sparklit" }) do RD.SetSw(k, true) end ok(SX.ev.UNIT_COMBAT == true, "and back")
+    local kl = d.look d.look = "grid" RD.Apply() ok(SX.ev.UNIT_COMBAT == false, "the other look: nothing") d.look = kl RD.Apply()
+
+    -- "Show me"
+    people(5) wash() later = {}
+    ok(SX.Show() and #later >= #SX.SHOW, "Show me: a stretch of a fight") for _, e in ipairs(later) do e[2]() end ok(#said("L") > 0 and #said("R") > 0, "and it is seen")
+    STATE.inCombat = true _G.InCombatLockdown = function() return true end ok(SX.Show() == false, "never in a fight")
+    ok(hear("party4", "HEAL") == "row" and up("party4"), "somebody's first number may come in the middle of a fight")
+
+    wash()
+    for _, n in ipairs(G) do _G[n] = kg[n] end
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.units, STATE.classes, STATE.instance, STATE.roles, d.radar.deckW, d.radar.spark, STATE.inCombat = unpack(kd, 1, 12)
+    SX.role = nil
     RD.Apply()
 end)()
 

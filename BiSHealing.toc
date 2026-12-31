@@ -121,6 +121,8 @@ Ask.lua
 Whom.lua
 # who gets hit next and when to press: the line under your mana, the boss's face on the health (30 Dec)
 Tempo.lua
+# combat text: what just hit you and what healed you, beside you and in the bar under each person (30 Dec)
+Sparks.lua
 # BiS Studio's shot list (BiSHealingAPI.StudioShots): the deck and the cells staged with a pretend group, shown never saved
 Studio.lua
 # the first time: names and health, and then one question at a time on a pretend party
