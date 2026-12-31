@@ -5445,6 +5445,50 @@ do
        "watching something else removes the old sounds rather than leaving them playing", live)
     FS.Reset()
 
+    -- NOT IN A FIGHT (31 Dec 2026): the client refuses it there. What stands keeps standing, and it is made up for after
+    do
+        local plainAdd, refused = auras.AddAuraSound, 0
+        auras.AddAuraSound = function(...)
+            if _G.InCombatLockdown() then refused = refused + 1 return nil end
+            return plainAdd(...)
+        end
+        local keepFight, keepChat = STATE.inCombat, _G.C_ChatInfo
+        local function standing() local n = 0 for _ in pairs(registered) do n = n + 1 end return n end
+        local function hear(e, u) FS.frame.__scripts.OnEvent(FS.frame, e, u) end
+        FS.Start()
+        STATE.inCombat = false
+        FS.Sounds()
+        ok(standing() == 2 and not FS.soundsLater, "out of a fight they are set at once", standing())
+        STATE.inCombat = true
+        hear("SPELLS_CHANGED")
+        ok(refused == 0, "a new spell list in a fight never asks for what is refused", refused)
+        ok(standing() == 2 and FS.soundsLater, "and the sounds that were set still stand", standing())
+        d.buffSound = 31578
+        local n, why = FS.Sounds()
+        ok(n == false and tostring(why):find("fight"), "asked by hand it says why", tostring(why))
+        hear("UNIT_AURA", "player")
+        ok(refused == 0 and FS.soundsLater, "it waits as long as the fight lasts")
+        STATE.inCombat = false
+        hear("PLAYER_REGEN_ENABLED")
+        local one = true
+        for _, r in pairs(registered) do one = one and r.file == 31578 end
+        ok(standing() == 2 and one and not FS.soundsLater, "the end of the fight sets the new one", standing())
+        _G.C_ChatInfo = { InChatMessagingLockdown = function() return true end }
+        ok(FS.SoundsShut() and FS.Sounds() == false, "the boss's own lock counts too")
+        _G.C_ChatInfo = { InChatMessagingLockdown = function() return secretMeta.yesno() end }
+        ok(FS.SoundsShut() == true, "a lock whose answer is hidden is a lock")
+        _G.C_ChatInfo = { InChatMessagingLockdown = function() return false end }
+        hear("UNIT_AURA", "player")
+        ok(not FS.soundsLater and standing() == 2, "opened again, the next thing heard sets them")
+        STATE.inCombat = true
+        d.buffQuiet = true
+        ok(FS.Sounds() == false and standing() == 0 and not FS.soundsLater, "switched off in a fight is off at once", standing())
+        STATE.inCombat, _G.C_ChatInfo = keepFight, keepChat
+        d.buffQuiet, d.buffSound = false, nil
+        auras.AddAuraSound = plainAdd
+        FS.Sounds()
+    end
+
     -- switched off, and a client without the call: both quiet, neither an error
     NS.DO.buffsound("off")
     ok(FS.Sounds() == false, "off registers nothing")

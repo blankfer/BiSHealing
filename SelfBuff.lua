@@ -701,9 +701,28 @@ function FS.SpellIds(name)
     return {}
 end
 
+--- NOT IN A FIGHT (31 Dec 2026, "tried to call the protected function" in Arn's own game). The client
+--- refuses AddAuraSound then, and a new spell list (a form, a proc) comes in the middle of one. The old
+--- sounds were taken down first, so the refusal also left the rest of that fight silent. While it is shut
+--- what stands is left standing, and the next event after it opens does the work.
+function FS.SoundsShut()
+    if InCombatLockdown and InCombatLockdown() then return true end
+    local f = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
+    if not f then return false end
+    local ok, v = pcall(f)
+    if not ok then return false end
+    if NS.Secret(v) then return true end
+    return v and true or false
+end
+
 --- Ask the client to make a noise when one of these leaves you. Answers how many it registered,
 --- or false and why - a client without the call is not an error, it is a client without the call.
 function FS.Sounds()
+    FS.soundsLater = nil
+    if not FS.Quiet() and FS.SoundsShut() then
+        FS.soundsLater = true
+        return false, "not in a fight - it is set when the fight ends"
+    end
     for _, id in ipairs(FS.soundIDs) do
         if C_UnitAuras and C_UnitAuras.RemoveAuraSound then pcall(C_UnitAuras.RemoveAuraSound, id) end
     end
@@ -761,6 +780,7 @@ function FS.Start()
         elseif event == "PLAYER_REGEN_ENABLED" and FS.badgeLater then
             FS.Badge()                -- asked for during a fight; now the client allows it
         end
+        if FS.soundsLater and not FS.SoundsShut() then FS.Sounds() end
     end)
     FS.frame = f
     FS.Check()
