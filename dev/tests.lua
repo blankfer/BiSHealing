@@ -27990,6 +27990,8 @@ end)()
     hear("player", "WOUND", "", 310, 4) hear("player", "WOUND", "", 320, 4)
     ok(#said("L") == 1 and said("L")[1].n == 3, "the same again and again is one line with a count", #said("L"))
     hear("player", "WOUND", "", 310, 32) ok(#said("L") == 2, "another school: its own line")
+    wash() hear("player", "HEAL") hear("player", "HEAL", "CRITICAL") ok(#said("R") == 2 and said("R")[1].n == 1, "a crit is never lost in a count", #said("R"))
+    wash() hear("player", "WOUND", "", 310, 4) hear("player", "WOUND", "", 310, 32) hear("player", "HEAL", "CRITICAL", 900)
     RD.SetSw("sparkpack", false) hear("player", "WOUND", "", 310, 32) ok(#said("L") == 3, "not packed: each its own line") RD.SetSw("sparkpack", true)
     local s = said("R")[1]
     local x = s.points[1][4] * s.__scale
@@ -28024,6 +28026,7 @@ end)()
     wash() hear("raid7", "HEAL") now = now + 1 SX.Landed(box("raid7"), nil, now) ok(not up("raid7"), "nor one from before")
     wash() hear("raid4", "HEAL") hear("raid5", "HEAL") PS.Path({ box("raid4"), box("raid5") })
     ok(up("raid4") and up("raid5") and not SX.wait, "Chain Heal: everybody on its path, and nothing more is waited for")
+    wash() PS.Path({ box("raid4") }) ok(not SX.wait and hear("raid4", "HEAL") == "kept", "a path is told late: the next heal there is not ours")
     local kName = C_Spell.GetSpellName
     C_Spell.GetSpellName = function(id) return id == 77 and "Prayer of Healing" or id == 78 and "Smite" or kName(id) end
     wash() SX.Cast(77) hear("raid11", "HEAL") hear("raid12", "HEAL") ok(up("raid11") and up("raid12"), "a prayer: all of them")
