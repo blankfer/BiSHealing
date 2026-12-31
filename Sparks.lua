@@ -164,9 +164,9 @@ end
 
 SX.ROW = { secs = 1.1, out = 0.35, dry = 2.6 }
 SX.INKS = {                                                         -- art (his sketch: light words on a deep ground of their own)
-    heal = { { 0.725, 1.000, 0.808 }, { 0.110, 0.353, 0.208 } },
-    hit = { { 1.000, 0.816, 0.792 }, { 0.416, 0.141, 0.125 } },
-    dry = { { 1.000, 0.850, 0.560 }, { 0.420, 0.270, 0.050 } },
+    heal = { { 0.725, 1.000, 0.808 }, { 0.110, 0.353, 0.208 } },      -- art
+    hit = { { 1.000, 0.816, 0.792 }, { 0.416, 0.141, 0.125 } },      -- art
+    dry = { { 1.000, 0.850, 0.560 }, { 0.420, 0.270, 0.050 } },      -- art
 }
 local function fader(f, hold, out)
     if not f.CreateAnimationGroup then return nil end
@@ -253,9 +253,9 @@ end
 
 SX.POP = { secs = 1.3, land = 0.12, out = 0.35, pack = 1.1, px = 24, step = 46, up = -10, crit = 1.45, from = 1.6 }
 SX.TONES = {                                                        -- art (a school's colour is its meaning)
-    heal = { 0.373, 0.878, 0.541 }, phys = { 1.000, 0.357, 0.302 }, holy = { 1.000, 0.886, 0.541 }, fire = { 1.000, 0.541, 0.239 },
-    nature = { 0.560, 0.860, 0.330 }, frost = { 0.498, 0.831, 1.000 }, shadow = { 0.725, 0.549, 1.000 }, arcane = { 1.000, 0.560, 0.900 },
-    miss = { 0.800, 0.840, 0.870 },
+    heal = { 0.373, 0.878, 0.541 }, phys = { 1.000, 0.357, 0.302 }, holy = { 1.000, 0.886, 0.541 }, fire = { 1.000, 0.541, 0.239 },      -- art
+    nature = { 0.560, 0.860, 0.330 }, frost = { 0.498, 0.831, 1.000 }, shadow = { 0.725, 0.549, 1.000 }, arcane = { 1.000, 0.560, 0.900 },      -- art
+    miss = { 0.800, 0.840, 0.870 },      -- art
 }
 SX.SCHOOL = { [1] = "phys", [2] = "holy", [4] = "fire", [8] = "nature", [16] = "frost", [32] = "shadow", [64] = "arcane" }
 --- How each school's sparks fly: speed, lift (up is plus), pull (down is minus), size, length of life, how long and thin.

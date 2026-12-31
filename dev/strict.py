@@ -226,7 +226,7 @@ def main():
         return c, r.stdout.decode('utf-8', 'replace')
     with cf.ThreadPoolExecutor(6) as ex:
         for c, o in ex.map(one, runs):
-            ls = [l for l in o.split('\n') if re.match(r'(!!|==|SOAK|WORLD boss|ERR|BLOCK|REFUSED)|.*lua(\.exe)?: ', l)]
+            ls = [l for l in o.split('\n') if re.match(r'(!!|==|SOAK|WORLD boss|WORLD sparks|ERR|BLOCK|REFUSED)|.*lua(\.exe)?: ', l)]
             print('--', ' '.join(c[1:])); print('\n'.join(l[:300] for l in ls))
     shutil.rmtree(to, ignore_errors=True)
 
