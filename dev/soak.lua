@@ -96,6 +96,7 @@ do
     local row, pop = SX.Row, SX.Pop
     SX.Row = function(...) local r = row(...) if r then HITS.under = (HITS.under or 0) + 1 end return r end
     SX.Pop = function(...) local r = pop(...) if r then HITS.pops = (HITS.pops or 0) + 1 end return r end
+    SX.Heard = (function(heard) return function(...) local r = heard(...) if r == "dry" then HITS.dry = (HITS.dry or 0) + 1 end return r end end)(SX.Heard)
     TE.Heard = function(...) if R(12) == 1 then HELD = R(N > 5 and N or 4) end local r = heard(...) if r then HITS[r] = HITS[r] + 1 end return r end
     TE.Face = function(...) local r = face(...) if r then HITS.face = HITS.face + 1 end return r end
     TE.Begin = function(...) HITS.cast = HITS.cast + 1 return begin(...) end
@@ -107,6 +108,7 @@ local function boot(e, ...) for _, f in ipairs({ unpack(FRAMES) }) do if f.__eve
 boot("ADDON_LOADED", "BiSHealing") boot("PLAYER_LOGIN") boot("PLAYER_ENTERING_WORLD", true, false)
 trap("grid", function() if NSX.FG.Build then NSX.FG.Build() end if NSX.FG.Layout then NSX.FG.Layout() end end)
 BLOCKED = {}
+NSX.SX.Role = function() return "heal" end
 trap("Arm", RD.Arm)
 RD.frame:Show()
 do      -- two trinkets on, nine in the bags, one or two of them cooling
@@ -277,6 +279,15 @@ for step = 1, STEPS do
         if turn < 24 and turn %% 4 == 0 then all("UNIT_COMBAT", whom, R(4) == 1 and "DODGE" or "WOUND", "", secretNumber(7), 1) end
         if turn == 37 and R(4) > 1 then all("UNIT_COMBAT", whom, "WOUND", "", secretNumber(7), 4) end
     end
+    -- THE NUMBERS THAT POP (Sparks.lua): everybody is healed and hit all the time, some of the heals are ours, before our cast is told or after
+    if fight then
+        local who = R(6) == 1 and "player" or (N > 5 and "raid" .. R(N) or "party" .. R(4))
+        local mine, first = R(3) == 1 and NSX.RD.BounceSpoke(who), R(2) == 1
+        if mine and first then trap("spark", NSX.SX.Landed, mine) end
+        all("UNIT_COMBAT", who, R(4) == 1 and "WOUND" or "HEAL", R(5) == 1 and "CRITICAL" or "", secretNumber(7), R(3) == 1 and 32 or 1)
+        if mine and not first then trap("spark", NSX.SX.Landed, mine) end
+        if R(200) == 1 then NSX.SX.Role = (function(r) return function() return r end end)(({ "heal", "tank", "damage", "heal" })[R(4)]) end
+    end
     -- the mouse walks over the deck; a click
     if R(3) == 1 then
         local f = FRAMES[R(#FRAMES)]
@@ -345,7 +356,7 @@ for step = 1, STEPS do
 end
 if fight then world(false) all("PLAYER_REGEN_ENABLED") end
 do local a, b, ev, t = 0, 0, 0, {} for _, f in ipairs(FRAMES) do if f.__scripts and f.__scripts.OnUpdate then a = a + 1 if f.__shown then b = b + 1 end end if f.__events and next(f.__events) then ev = ev + 1 end end
-print("WORLD sparks: under people", HITS.under or 0, "beside you", HITS.pops or 0) print("WORLD boss: blows", HITS.blow, "casts", HITS.cast, "landed", HITS.landed, "face shown", HITS.face, "green line set", HITS.line) print("WORLD deck", tostring(NSX.RU.On()), "look", tostring(NSX.FG.Look()), "OnUpdate frames", a, "shown", b, "listeners", ev, "eats", #NSX.EA.list, "spokes", #RD.spokes, "driver", tostring(NSX.FG.anchor), "active", tostring(RD.Active()), "frame", tostring(RD.frame:IsShown()), "ticker", tostring(RD.ticker), "timers", TIMERS, "waiting", #QUEUE, "protected", PROTN, "commands", SAID, "clicks", CLICKED, "back to the deck", CLASSIC) end
+print("WORLD sparks: under people", HITS.under or 0, "hit and no heal", HITS.dry or 0, "beside you", HITS.pops or 0) print("WORLD boss: blows", HITS.blow, "casts", HITS.cast, "landed", HITS.landed, "face shown", HITS.face, "green line set", HITS.line) print("WORLD deck", tostring(NSX.RU.On()), "look", tostring(NSX.FG.Look()), "OnUpdate frames", a, "shown", b, "listeners", ev, "eats", #NSX.EA.list, "spokes", #RD.spokes, "driver", tostring(NSX.FG.anchor), "active", tostring(RD.Active()), "frame", tostring(RD.frame:IsShown()), "ticker", tostring(RD.ticker), "timers", TIMERS, "waiting", #QUEUE, "protected", PROTN, "commands", SAID, "clicks", CLICKED, "back to the deck", CLASSIC) end
 print("WORLD keys held", PRESSED, "a first cure", CURED, "trinket menus", MENUS, "with names", NAMED)
 if PLACE == "pvp" then print("WORLD battleground: steps on", WHO, "rows shown", WHOROW, "red numbers", WHORED) end
 print(("SOAK %%s %%d seed %%d: %%d events, %%d fights, %%d updates, %%d frames, %%d kinds of error"):format(CLASS, N, SEED, fired, fights, updates, #FRAMES, #order))
