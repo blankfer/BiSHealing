@@ -323,6 +323,7 @@ function RU.Row(sp, M, c, kick, lvl)
         rb.icon:ClearAllPoints()
         rb.icon:SetPoint("CENTER", rb, "CENTER", 0, 0)
         rb.icon:SetSize(s * M.u, s * M.u)
+        NS.DM.Quiet(rb, sp.foot and sp.foot.placed and sp.foot)
         kr, cl = mid, mid + s
     end
     if kick then

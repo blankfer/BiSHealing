@@ -20196,6 +20196,40 @@ do
                     end
                 end
             end
+            do   -- REBIRTH ON THE ROW (30 Dec 2026, Arn's own picture: it lay on the mana's number, and on his own dead box)
+                local EN = NS.EN
+                local keepBI, keepSw, keepDead = NS.FM.BookIds, NS.DB().radar.sw and NS.DB().radar.sw.rez, _G.UnitIsDeadOrGhost
+                NS.FM.BookIds = function(n) if n == "Rebirth" then return { 20748 } end return keepBI(n) end
+                DM.RowButton = kRow
+                RD.SetSw("rez", true)
+                DM.Learn()
+                party()
+                RD.Arm()
+                local mine, other
+                for _, s2 in ipairs(RD.spokes) do if s2.unit and s2.ru then if NS.IsPlayer(s2.unit) then mine = mine or s2 else other = other or s2 end end end
+                ok(mine and other, "(your own box and somebody else's)")
+                local rb = other.rezBtn
+                ok(rb and rb:IsShown() and rb.quiet and rb.quiet:IsShown() and rb.quiet:GetFrameLevel() > other.foot:GetFrameLevel() and rb.quiet:GetFrameLevel() < rb:GetFrameLevel(),
+                   "Rebirth's button: a quiet ground over their mana, under everything that stands on the row", rb and rb.quiet and rb.quiet:GetFrameLevel())
+                ok(rb.quiet.__parent == rb.face and rb.face:GetAlpha() == 0, "alive: unseen, with the button's face")
+                local keepPl = _G.UnitIsPlayer
+                _G.UnitIsPlayer = function() return true end
+                _G.UnitIsDeadOrGhost = function() return true end
+                EN.Paint(other)
+                EN.Paint(mine)
+                ok(rb.face:GetAlpha() == 1 and other.en.dead:IsShown(), "dead: the button and the ground, the number gone under it")
+                ok(not (mine.rezBtn and mine.rezBtn:IsShown()) and not (mine.en.dead and mine.en.dead:IsShown()) and mine.en.status:IsShown() and mine.en.status:GetText() == "DEAD",
+                   "your own box: nobody can res themselves, the word DEAD stays")
+                _G.UnitIsDeadOrGhost, _G.UnitIsPlayer = keepDead, keepPl
+                STATE.inCombat = true
+                ok(DM.Quiet(rb, nil) == false and rb.quiet:IsShown(), "nothing laid in a fight")
+                STATE.inCombat = false
+                ok(DM.Quiet(rb, nil) == false and not rb.quiet:IsShown(), "no row, no ground")
+                NS.FM.BookIds = keepBI
+                RD.SetSw("rez", keepSw and true or false)
+                DM.Learn()
+                for _, s2 in ipairs(RD.spokes) do if s2.ru and s2.en then EN.Paint(s2) end end
+            end
             ok(seen > 200 and tight > 20 and #bad == 0, "two cures: three letters each in every box", seen .. " boxes, " .. tight .. " tight | " .. tostring(bad[1]) .. " | " .. #bad)
             FG.KickSpell, FG.KickCast, FA.Cures, DM.RowButton, _G.__RULER, NS.DB().radar.yours = kK, kC, kCu, kRow, kRuler, kYours
             party()
@@ -20278,10 +20312,28 @@ do
             ok(b.__scripts.OnMouseDown and b.__scripts.OnMouseUp and b.__scripts.PostClick, "it hears the press")
             b.__scripts.OnMouseDown(b, "LeftButton")
             ok(k.down and top() < up, "pressed, in a fight: the light edge goes dark")
+            ok(k.low.__color[1] == RU.INK[1] and (not b.ruBase or not b.ruBase.__coords or b.ruBase.__coords[4] < 0.92), "and the front edge gives way, the picture sunk")
             b.__scripts.PostClick(b, "LeftButton", true)
             ok(#later == 0, "the mouse holds it: nothing lets go by itself")
             b.__scripts.OnMouseUp(b, "LeftButton")
             ok(not k.down and top() == up, "let go: it stands out again")
+            do   -- THE FRONT EDGE (30 Dec 2026, "bottom of the mini action bar button cut off")
+                local lum = function(c) return c[1] + c[2] + c[3] end
+                ok(lum(k.low.__color) > lum(RU.GROUND) * 2 and k.low.__color[4] == 1, "a key's front edge is seen, not the deck's own dark")
+                local z, H, pics = select(2, RU.KeyDepth()) * M.u, b:GetHeight(), 0
+                for _, g in ipairs(RU.Buttons()) do for _, it in ipairs(g.items) do for _, n in ipairs({ "ruBase", "pic", "base", "icon" }) do
+                    local t = it.b[n]
+                    local c = type(t) == "table" and t.SetTexCoord and t.__coords
+                    if c and it.b:GetHeight() == H then
+                        pics = pics + 1
+                        local foot = c[3] + (c[4] - c[3]) * (H - z) / H
+                        if math.abs(foot - 0.92) > 0.002 or c[4] > 1 then ok(false, "the picture ends above the edge", it.kind .. " " .. n .. " " .. foot) end
+                    end
+                end end end
+                ok(pics > 0, "every picture whole above its edge", pics)
+                local box = spOf("party1") and spOf("party1").heal.ruKey
+                ok(not box or lum(box.low.__color) <= lum(RU.GROUND) + 0.01, "a person's box keeps the dark line: light there would look like health")
+            end
             b.__scripts.PostClick(b, "LeftButton", true)
             ok(k.down and #later == 1, "a bound key: it goes down too")
             later[1]()
@@ -20292,6 +20344,7 @@ do
             STATE.inCombat = false
             RD.SetSw("press", false) RD.Arm() RU.BarsCheck()
             for _, g in ipairs(RU.Buttons()) do for _, it in ipairs(g.items) do RU.Dress(it.b, it.kind, M) if it.b.ruKey:IsShown() then ok(false, "switched off: no key look") end end end
+            ok(not (b.ruBase and b.ruBase.__coords) or math.abs(b.ruBase.__coords[4] - 0.92) < 0.001, "off: the whole picture again")
             b.__scripts.OnMouseDown(b, "LeftButton") ok(not k.down, "off: nothing sinks") b.__scripts.OnMouseUp(b, "LeftButton")
             RD.SetSw("press", true) RD.Arm()
             for _, g in ipairs(RU.Buttons()) do for _, it in ipairs(g.items) do RU.Dress(it.b, it.kind, M) end end

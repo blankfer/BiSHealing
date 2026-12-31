@@ -171,6 +171,7 @@ function DM.Paint(sp)
     if not (DM.On() and unit and e.box:IsShown()) then hideMark(sp) return nil end
     local okP, isPlayer = pcall(UnitIsPlayer, unit)
     if not (okP and plain(isPlayer) == true) then hideMark(sp) return nil end   -- a dead mob or pet: no res for it
+    if NS.IsPlayer and NS.IsPlayer(unit) then hideMark(sp) return nil end       -- you cannot res yourself: the word DEAD (30 Dec 2026, his own box)
     local dead, hidden = DM.Dead(unit)
     if not hidden and not dead then hideMark(sp) return nil end          -- (a hidden answer may not be tested)
     local fight = combat()
@@ -274,7 +275,7 @@ end
 function DM.RowButton(sp, size, lvl)
     if not combat() and RD.Sw("rez") then DM.Learn() end         -- (a layout: what you know, read again)
     local r = sp and sp.rezBtn
-    local want = not combat() and DM.On() and DM.Rebirth() and sp and sp.unit and size and size > 0
+    local want = not combat() and DM.On() and DM.Rebirth() and sp and sp.unit and size and size > 0 and not (NS.IsPlayer and NS.IsPlayer(sp.unit))
     if not want then
         if r and not combat() then r:Hide() r:SetAttribute("*type1", nil) r:SetAttribute("*macrotext1", nil) end
         return nil
@@ -301,6 +302,27 @@ function DM.RowButton(sp, size, lvl)
     end
     r:Show()
     return r
+end
+
+--- The dead have no use for their mana: its row goes quiet under the Rebirth button, seen only with the button's face (30 Dec
+--- 2026, Arn's own screenshot: the picture lay on the "%"). On the row's level, under every sign, cast and cure. Out of a fight.
+function DM.Quiet(r, foot)
+    if not (r and r.face) or combat() then return false end
+    if not foot then if r.quiet then r.quiet:Hide() end return false end
+    local q = r.quiet
+    if not q then
+        q = CreateFrame("Frame", nil, r.face)
+        q.tex = q:CreateTexture(nil, "BACKGROUND")
+        q.tex:SetAllPoints(q)
+        r.quiet = q
+    end
+    q:ClearAllPoints()
+    q:SetAllPoints(foot)
+    local lvl = foot.GetFrameLevel and foot:GetFrameLevel()
+    if type(lvl) == "number" then q:SetFrameLevel(lvl + 1) end
+    NS.RU.Fill(q.tex, NS.RU.FOOT)
+    q:Show()
+    return true
 end
 
 -- ------------------------------------------------------------------ hooks and events

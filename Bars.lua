@@ -411,11 +411,18 @@ end
   top and left, a dark one along its bottom and right: it stands out and you see where it ends. The mouse on it: lit a little. Pressed:
   the lines swap, the picture sinks a pixel or two and goes darker; let go: a short flash. A key you bound does the same. All of it is
   one plain frame of ours over the button, its colours and the pictures' cut: nothing of the button itself moves, so a fight allows it. ]]
+RU.FRONT = { 0.27, 0.32, 0.36 }                                    -- art (a key's front edge: lighter than the deck, darker than a picture)
 RU.SINK, RU.TAP = 2, 0.12                                          -- how many screen pixels a picture sinks; a bound key's press, in seconds
 local function sink(b, M, down)
-    local d = down and 0.84 * select(3, RU.KeyDepth()) * M.u / math.max(8, b:GetHeight()) or 0
+    local _, z, deep = RU.KeyDepth()
+    local h = math.max(8, b:GetHeight())
+    local d = down and 0.84 * deep * M.u / h or 0
+    -- at rest the whole picture stands ABOVE the key's front edge, nothing of it under the edge
+    local k = b.ruKey
+    local edged = k and k:IsShown() and not (k.what and k.what.bare)
+    local more = edged and not down and math.min(0.08, 0.84 * z * M.u / math.max(8, h - z * M.u)) or 0
     for _, t in ipairs({ b.ruBase or false, b.pic or false, b.food or false, b.shieldIcon or false, b.base or false, b.icon or false }) do
-        if t and t.SetTexCoord then t:SetTexCoord(0.08, 0.92, 0.08 - d, 0.92 - d) end
+        if t and t.SetTexCoord then t:SetTexCoord(0.08, 0.92, 0.08 - d, 0.92 - d + more) end
     end
 end
 --- How deep a key is, in screen pixels: its light line, its dark line, how far a picture sinks ("Light", "Medium", "Deep").
@@ -444,7 +451,10 @@ function RU.KeyLook(k)
     local up = not k.down
     RU.Fill(k.top, up and RU.INK or RU.GROUND, up and (k.over and 0.6 or 0.3) or 0.9)
     RU.Fill(k.left, up and RU.INK or RU.GROUND, up and (k.over and 0.35 or 0.16) or 0.7)
-    RU.Fill(k.low, up and RU.GROUND or RU.INK, up and 0.8 or 0.3)
+    -- THE KEY'S FRONT EDGE IS SEEN (30 Dec 2026, Arn: "bottom of the mini action bar button cut off"): it was the deck's own dark over
+    -- the picture's foot, so every picture looked chopped. A health box keeps the dark line: light there would look like health.
+    local cap = k.wash and not (k.what and k.what.bare)
+    RU.Fill(k.low, up and (cap and RU.FRONT or RU.GROUND) or RU.INK, up and (cap and 1 or 0.8) or 0.3)
     RU.Fill(k.right, up and RU.GROUND or RU.INK, up and 0.6 or 0.16)
     if k.what and k.what.bare or not k.wash then                    -- (a health box: nothing over the health may look like lost health; pressed = its lines only, the dark one thick)
         if k.a then k.top:SetHeight(up and k.a or k.z) k.low:SetHeight(up and k.z or k.a) end
@@ -467,7 +477,7 @@ end
 function RU.Key(b, M, what)
     local k = b.ruKey
     if not RD.Sw(what and what.sw or "press") then
-        if k then RU.KeyPress(b, false) k:Hide() end
+        if k and k:IsShown() then RU.KeyPress(b, false) k:Hide() sink(b, M, false) end
         return nil
     end
     if not k then
@@ -514,6 +524,7 @@ function RU.Key(b, M, what)
     RU.KeyLines(k, M)
     keyLook(k)
     k:Show()
+    if not (what and what.bare) then sink(b, M, k.down) end
     return k
 end
 
