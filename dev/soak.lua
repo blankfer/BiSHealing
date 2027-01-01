@@ -49,7 +49,7 @@ if CLASS ~= "SHAMAN" and BOOKS then
 end
 if CLASS == "SHAMAN" then for i, n in ipairs({ "Cure Poison", "Cure Disease", "Earth Shock" }) do BOOK[480 + i] = { name = n, rank = "Rank 1" } end NSX.FM.BookChanged() end
 STATE.instance = %q
-for _, k in ipairs({ "eats", "rollboxes", "rollbars", "hotrow", "dotrow", "rollin", "gtag", "barwords", "tanktgt", "smart" }) do if RD.SwOn or true then pcall(RD.SetSw, k, true) end end
+for _, k in ipairs({ "eats", "rollboxes", "rollbars", "hotrow", "dotrow", "rollin", "gtag", "barwords", "tanktgt", "smart", "sparks", "sparkrow", "sparkdry", "sparklit" }) do if RD.SwOn or true then pcall(RD.SetSw, k, true) end end
 RD.Active = function() return true end
 AuraContainerSortMethod = { ExpirationOnly = 5 }
 AnchorUtil = { FlowDirection = { Right = 1, Up = 2 } }

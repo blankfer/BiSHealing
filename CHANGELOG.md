@@ -1,5 +1,10 @@
 # BiS Healing
 
+## 2.0.1
+
+- **The numbers that pop start off now.** That's the hits and heals beside you, the number under each person, "Hit, and no heal yet" and "A spell is ready, big". They were on for everybody in 2.0.0. If you liked them, turn them on in the settings under Combat.
+- The client's message about the keybindings heading at every login is gone.
+
 ## 2.0.0
 
 **New files: quit the game fully and start it again after updating** (a `/reload` is not enough).

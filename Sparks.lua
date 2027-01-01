@@ -24,22 +24,26 @@ local function clock() return GetTime and GetTime() or 0 end
 
 -- ------------------------------------------------------------------ the switches
 
+-- THE FOUR THAT SHOW SOMETHING START OFF (1 Jan 2027, Arn: "turn sparks off by default", a player had them without asking). The rest only
+-- says how they look, once they are on.
 local at
 for i, s in ipairs(RD.SW) do if s.key == "bump" then at = i end end
 SX.SWITCHES = {
-    { key = "sparks", name = "Numbers beside you", tip = "What hits you lands on your left, what heals you on your right." },
-    { key = "sparkrow", name = "Numbers under each person", tip = "The heal or the hit stands for a second in the bar under them. In a raid only your own heals." },
-    { key = "sparkdry", name = "Hit, and no heal yet", tip = "Somebody took three hits in a row and nobody healed them: the bar under them says so. In a raid five." },
+    { key = "sparks", off = true, name = "Numbers beside you", tip = "What hits you lands on your left, what heals you on your right." },
+    { key = "sparkrow", off = true, name = "Numbers under each person", tip = "The heal or the hit stands for a second in the bar under them. In a raid only your own heals." },
+    { key = "sparkdry", off = true, name = "Hit, and no heal yet", tip = "Somebody took three hits in a row and nobody healed them: the bar under them says so. In a raid five." },
     { key = "sparkpack", name = "Small ones on one line", tip = "The same thing again and again is one number with a count: +120 x4." },
     { key = "sparkstar", name = "A star on the big ones", tip = "Every crit, and everything over the size you pick." },
     { key = "sparkschool", name = "Each school its own sparks", tip = "Fire rises, frost splinters, shadow smokes, holy glows." },
     { key = "sparkrole", name = "Only what your role needs", tip = "A tank sees dodges and parries, a healer sees heals. Everybody sees what hits them." },
-    { key = "sparklit", name = "A spell is ready, big", tip = "When the game says you can use something right now (Overpower, Execute), its name lights up over you." },
+    { key = "sparklit", off = true, name = "A spell is ready, big", tip = "When the game says you can use something right now (Overpower, Execute), its name lights up over you." },
 }
 SX.MINE = {}
+RD.SW_OFF = RD.SW_OFF or {}
 for i, s in ipairs(SX.SWITCHES) do
     s.group, s.layout = "LOOK", true
     SX.MINE[s.key] = true
+    if s.off then RD.SW_OFF[s.key] = true end
     table.insert(RD.SW, (at or #RD.SW) + i, s)
 end
 local listed = RD.SwInList
