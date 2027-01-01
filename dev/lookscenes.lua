@@ -598,13 +598,17 @@ for _, z in ipairs({ { "trinkmenu2", 14, function() RD.SetSw("trinknames", false
 end
 SC[#SC + 1] = { "tabtrinkets", function()
     local TR = NSX.TR
-    local names = { [1] = "Hand of Justice", [2] = "Zandalarian Hero Charm", [3] = "Second Wind", [4] = "Briarwood Reed", [5] = "Talisman of Ephemeral Power" }
-    TR.Owned = function() return { 1, 2, 3, 4, 5 } end
+    local names = { "Hand of Justice", "Zandalarian Hero Charm", "Second Wind", "Briarwood Reed", "Talisman of Ephemeral Power", "Burst of Knowledge", "Carrot on a Stick", "Darkmoon Card: Blue Dragon", "Eye of the Beast", "Mark of the Chosen",
+        "Rune of the Guard Captain", "Dormant Heart of the Mountain", "Chained Essence of Eranikus" }
+    local all = {} for i = 1, #names do all[i] = i end
+    TR.Owned = function() return all end
     TR.Name = function(id) return names[id] end
     TR.Icon = function() return 134400 end
+    TR.Where = function(id) return "bag", 0, id end
+    TR.Left = function(id) return id == 3 and 72 or 0 end
     TR.Worn = function(slot) return slot == 13 and 2 or 4 end
-    TR.List = function(slot) return slot == 13 and { 2, 3 } or { 4 } end
-    tablet("bars") NSX.TB.open = "trinket13" NSX.TB.Reveal() NSX.TB.Paint()
+    TR.List = function(slot) return slot == 13 and { 2, 3, 12 } or { 4, 5 } end
+    tablet("trinkets")
 end, 2 }
 -- every class as the probe's own stage makes it (29 Dec): cls-druid, cls-druid-lines ... (Studio.lua, ST.Classes)
 for _, z in ipairs(NSX.Studio.Classes()) do

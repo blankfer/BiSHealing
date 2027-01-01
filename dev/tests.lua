@@ -24601,7 +24601,10 @@ do
     TR.SetIn(14, BURST, true)
     TR.SetIn(14, EYE, true)
     TR.SetIn(14, CHARM, true)
-    ok(TR.Choose(14) == BURST, "slot 14's list: Burst ready in the bag - first on the list", TR.Choose(14))
+    ok(TR.Choose(13) == BURST and TR.Choose(14) == EYE, "Burst first on both lists: the top slot takes it, the bottom one its next", TR.Choose(14))
+    TR.SetIn(13, BURST, false)
+    ok(TR.Choose(14) == BURST, "only on slot 14's list: ready in the bag - first on it", TR.Choose(14))
+    TR.SetIn(13, BURST, true)
     STATE.worn[13] = BURST
     for i, b in ipairs(BAG) do if b == BURST then BAG[i] = SCARAB end end
     ok(TR.Choose(14) == EYE, "Burst worn in the other slot: skipped, the next one (Eye)")
@@ -27115,24 +27118,118 @@ end)()
         RD.SetSw("buffwatch", false) if not RD.Sw("buffsound") then press("buffsound") else press("buffsound") press("buffsound") end
         ok(RD.Sw("buffsound") and RD.Sw("buffwatch"), "a sound for your buff: then it is watched")
 
-        -- trinkets: both slots, on the list or not, the order
-        local kO, kN, kW = TR.Owned, TR.Name, TR.Worn
-        local kL, kS, kM, lists = TR.List, TR.SetIn, TR.Move, { [13] = { 7, 8 }, [14] = {} }
-        TR.Owned, TR.Name, TR.Worn = function() return { 7, 8, 9 } end, function(id) return "T" .. id end, function(s) return s == 13 and 8 or nil end
-        TR.List = function(s) return lists[s] end
-        local did
-        TR.SetIn, TR.Move = function(s, id, on) did = s .. ":" .. id .. ":" .. tostring(on) end, function(s, id, by2) did = s .. ":" .. id .. ":" .. by2 end
-        TB.Show("bars")
-        ok(line("bars", "trinket13").says == "2 on the list" and line("bars", "trinket14").says == "No list", "each slot says how many", line("bars", "trinket13").says)
-        press("trinket13")
-        local l = line("bars", "tr:13:8")
-        ok(l.name == "2. T8" and l.says == "on you" and TB.IsOn(l) and l.up and line("bars", "tr:13:7").up == nil, "its place, and that you wear it", l.name)
-        l.up() ok(did == "13:8:-1", "Up", did)
-        press("trinket14") press("tr:14:9") ok(did == "14:9:true" and line("bars", "tr:13:8") == nil, "a press puts it on that slot's list", did)
-        TR.Owned, lists[13] = function() return {} end, {}
-        press("trinket13")
-        ok(line("bars", "You carry no trinket.").kind == "note", "none: it says so")
-        TR.Owned, TR.Name, TR.Worn, TR.List, TR.SetIn, TR.Move = kO, kN, kW, kL, kS, kM
+        -- YOUR TRINKETS, Arn's drawing (31 Dec 2026): squares, the drawer under them, drag and drop
+        do
+            local keep = { TR.Owned, TR.Name, TR.Worn, TR.Where, TR.Left, TR.IsTrinket, TR.Listen, TR.Soon, d.radar.trinketPrio, _G.GetCursorPosition, TR.Held, _G.GetCursorInfo, _G.ClearCursor, UIParent.GetEffectiveScale }
+            local own = { 7, 8, 9, 10 }
+            TR.Owned, TR.Name = function() return own end, function(id) return ({ [7] = "Serenity Field", [8] = "Eye of the Beast", [9] = "Burst of Knowledge", [10] = "Carrot on a Stick", [11] = "Left At Home" })[id] end
+            TR.Worn, TR.Where = function(s) return s == 13 and 8 or nil end, function(id) if id ~= 11 then return "bag", 0, id end end
+            TR.Left, TR.IsTrinket, TR.Listen, TR.Soon = function(id) return id == 7 and 72 or 0 end, function(id) return id ~= 99 end, function() end, function() end
+            d.radar.trinketPrio = { [13] = { 7, 8 }, [14] = {} }
+            _G.GetCursorPosition, UIParent.GetEffectiveScale = function() return 100, 200 end, function() return 0.5 end
+            TB.Show("bars")
+            ok(line("bars", "trinkets").says == "2 picked" and line("bars", "trinket13") == nil, "one line for them on Action bars", line("bars", "trinkets").says)
+            TB.Act(line("bars", "trinkets"))
+            local p = TB.f.pages.trinkets
+            local top, low, dr = p.cols[1], p.cols[2], p.drawer
+            ok(TB.page == "trinkets" and p:IsShown() and not TB.f.stage:IsShown() and TB.f.back:IsShown(), "it opens their page, over the whole width")
+            local function say(col) local o = "" for _, q in ipairs(col.sq) do o = o .. (q.b:IsShown() and q.b.said or "-") .. "|" end return o end
+            local function bag() local o = "" for _, b in ipairs(dr.b) do if b:IsShown() then o = o .. b.said .. "|" end end return o end
+            ok(say(top) == "Serenity Field|Eye of the Beast|-|-|-|" and say(low) == "-|-|-|-|-|", "the squares, in order", say(top))
+            ok(bag() == "Burst|Carrot|Eye|Serenity|" and dr.b[3].dull and not dr.b[1].dull, "the drawer: all you carry, by first word, quieter with a square", bag())
+            ok(top.sq[1].b.says:GetText() == "1:12" and top.sq[2].b.says:GetText() == "on you" and top.sq[3].empty:GetText() == "Empty" and top.sq[4].empty:GetText() == "", "the time left, the one you wear, the next free square", tostring(top.sq[1].b.says:GetText()))
+            -- the hand: over = the frames the mouse is on
+            local over = {}
+            for _, f in ipairs({ top, low, dr }) do f.IsMouseOver = function() return over[f] or false end for _, q in ipairs(f.sq or {}) do q.IsMouseOver = function() return over[q] or false end end end
+            local function drag(b, ...)
+                b.__scripts.OnDragStart(b)
+                over = {} for _, f in ipairs({ ... }) do over[f] = true end
+                TB.ghost.__scripts.OnUpdate(TB.ghost)
+                local lit = TB.aimed
+                ok(TB.lifted and TB.ghost:IsShown() and b.__alpha == 0.35 and TB.ghost.points[1][4] == 200 and TB.ghost.points[1][5] == 400, "in the hand, its picture at the mouse") 
+                b.__scripts.OnDragStop(b)
+                ok(not TB.lifted and not TB.ghost:IsShown() and b.__alpha == 1 and TB.aimed == nil, "let go: nothing stays behind")
+                over = {}
+                return lit
+            end
+            local function inn(slot) return table.concat(d.radar.trinketPrio[slot], ",") end
+            local lit = drag(dr.b[1], low)
+            ok(inn(14) == "9" and lit == low.sq[1] and dr.b[1].dull, "dropped on a column: the next empty square, and that one was lit", inn(14))
+            lit = drag(dr.b[2], low, low.sq[1])
+            ok(inn(14) == "10,9" and lit == low.sq[1], "onto a square that is taken: there, the others make room", inn(14))
+            drag(top.sq[1].b, top, top.sq[2]) ok(inn(13) == "8,7", "down in its own column", inn(13))
+            drag(top.sq[2].b, top, top.sq[1]) ok(inn(13) == "7,8", "and up again", inn(13))
+            lit = drag(top.sq[1].b, top, top.sq[5]) ok(inn(13) == "8,7" and lit == top.sq[3], "an empty square far down is the next empty one: no holes", inn(13))
+            drag(top.sq[2].b, low, low.sq[2]) ok(inn(13) == "8" and inn(14) == "10,7,9", "from one column to the other: moved", inn(13) .. "/" .. inn(14))
+            drag(dr.b[4], top) ok(inn(13) == "8,7" and inn(14) == "10,7,9", "the same one out of the drawer again: on both sides", inn(13) .. "/" .. inn(14))
+            drag(dr.b[4], top, top.sq[1]) ok(inn(13) == "7,8", "and on a side where it stands: it moves there", inn(13)) drag(top.sq[1].b, top, top.sq[2])
+            drag(low.sq[2].b) ok(inn(14) == "10,7,9", "let go beside everything: nothing moves", inn(14))
+            drag(low.sq[2].b, dr) ok(inn(14) == "10,9", "dropped on the drawer: back in it", inn(14))
+            drag(top.sq[2].b, dr)
+            top.sq[1].b.__scripts.OnClick(top.sq[1].b, "LeftButton") ok(inn(13) == "8", "a click moves nothing") 
+            top.sq[1].b.__scripts.OnClick(top.sq[1].b, "RightButton") ok(inn(13) == "" and not dr.b[3].dull, "a right-click sends it back to the drawer", inn(13))
+            dr.b[1].__scripts.OnClick(dr.b[1], "RightButton") ok(bag() == "Burst|Carrot|Eye|Serenity|" and inn(14) == "10,9", "in the drawer it does nothing")
+            -- out of a bag, on the game's own cursor
+            local gone = 0
+            _G.GetCursorInfo, _G.ClearCursor = function() return "item", 7 end, function() gone = gone + 1 end
+            over = { [top] = true } top.sq[1].__scripts.OnReceiveDrag(top.sq[1]) ok(inn(13) == "7" and gone == 1, "dragged out of a bag", inn(13))
+            _G.GetCursorInfo = function() return "item", 99 end top.sq[2].__scripts.OnMouseUp(top.sq[2]) ok(inn(13) == "7" and gone == 1 and TB.f.note:GetText() == "That is no trinket.", "a sword is no trinket, and stays in your hand")
+            _G.GetCursorInfo = nil over = {}
+            -- more than fit
+            d.radar.trinketPrio = { [13] = { 7, 8, 9, 10, 11 }, [14] = {} } TB.Squares()
+            top.__scripts.OnMouseWheel(top, -1) ok(top.sq[1].num:GetText() == "2" and top.sq[4].b.says:GetText() == "not with you" and top.sq[5].empty:GetText() == "Empty", "five of them: the wheel, and one empty square is always there", top.sq[1].num:GetText())
+            top.__scripts.OnMouseWheel(top, -1) ok(top.sq[1].num:GetText() == "2", "no further")
+            d.radar.trinketPrio = { [13] = {}, [14] = {} } own = {} for i = 1, 21 do own[i] = 100 + i end TR.Name = function(id) return "N" .. id .. " of X" end
+            top.at = 0 TB.Squares() ok(#dr.b == 16 and dr.b[16]:IsShown() and dr.title:GetText():find("wheel"), "more than the drawer holds: it says so")
+            for _ = 1, 5 do dr.__scripts.OnMouseWheel(dr, -1) end ok(dr.b[1].said == "N109" and dr.b[13]:IsShown() and not dr.b[14]:IsShown(), "and rolls to the last one", dr.b[1].said)
+            own = {} TB.Squares() ok(dr.title:GetText() == "You carry no trinket.", "none: it says so")
+            -- one on both lists: where it comes up first
+            do
+                local P, ready, worn, kH = d.radar.trinketPrio, {}, {}, TR.Held
+                TR.Left, TR.Worn, TR.Held = function(id) return ready[id] and 0 or 90 end, function(s) return worn[s] end, function() return nil end
+                local function both(a, b, on, w, held) ready = {} for _, id in ipairs(on) do ready[id] = true end worn = w or {} TR.Held = function(s) return held and held[s] end P[13], P[14] = a, b return tostring(TR.Choose(13)) .. "/" .. tostring(TR.Choose(14)) end
+                ok(both({ 7, 9 }, { 9, 8 }, { 7, 8, 9 }) == "7/9", "the top's first is ready: the other goes below")
+                ok(both({ 7, 9 }, { 9, 8 }, { 8, 9 }) == "nil/9", "the top's first is not: it stands higher below, so below gets it", both({ 7, 9 }, { 9, 8 }, { 8, 9 }))
+                ok(both({ 9, 7 }, { 9, 8 }, { 7, 8, 9 }) == "9/8", "first on both: the top one, and the other takes its next")
+                ok(both({ 7, 10, 9 }, { 8, 9 }, { 9 }) == "nil/9" and both({ 7, 9 }, { 8, 10, 9 }, { 9 }) == "9/nil", "whichever side it stands higher on")
+                ok(both({ 9, 7 }, { 9, 8 }, { 7, 8, 9 }, { [14] = 9 }) == "7/9", "worn below already: it stays, no changing sides")
+                ok(both({ 9, 7 }, { 9, 8 }, { 7, 8, 9 }, nil, { [13] = 9 }) == "nil/8", "put on by hand on top: below passes it over")
+            end
+            -- used: it stays on until its effect is over (Arn and Second Wind)
+            do
+                local P, kH, kWh, kL, kCd, kAu, kSp, kDe, kEq, kTm, kT, kQ, kC = d.radar.trinketPrio, TR.Held, TR.Where, TR.Left, _G.GetInventoryItemCooldown, _G.C_UnitAuras, C_Item.GetItemSpell, C_Spell.GetSpellDescription, TR.Equip, _G.C_Timer, _G.GetTime, TR.queue, STATE.inCombat
+                local clock, used, dur, says, aura, on, waits = 1000, 1000, 120, "Restores 30 mana every 1 sec for 10 sec.", nil, {}, {}
+                _G.GetTime = function() return clock end
+                _G.GetInventoryItemCooldown = function(_, slot) if slot == 13 then return used, dur, 1 end return 0, 0, 1 end
+                _G.C_UnitAuras = { GetPlayerAuraBySpellID = function(id) return id == 555 and aura or nil end }
+                C_Item.GetItemSpell, C_Spell.GetSpellDescription = function() return "X", 555 end, function() return says end
+                TR.Worn, TR.Where, TR.Left, TR.Held = function(s) return s == 13 and 7 or nil end, function(id) return id == 7 and "worn" or "bag", 13 end, function(id) return id == 7 and math.max(0, used + dur - clock) or 0 end, function() return nil end
+                TR.Equip = function(s, id) on[#on + 1] = s .. ":" .. id return true end
+                _G.C_Timer = { After = function(t, fn) waits[#waits + 1] = { t, fn } end }
+                TR.Soon = keep[8]                                      -- (the real one: this page's checks run without it)
+                STATE.inCombat = false P[13], P[14], TR.secs, TR.last, TR.soon, TR.queue = { 7, 9 }, {}, {}, nil, nil, {}
+                ok(not TR.Check("used") and #on == 0 and waits[1] and TR.why == "its effect still runs: 10 s" and waits[1][1] > 10 and waits[1][1] < 10.5, "just used: it stays, and the next look is when the effect ends", TR.why)
+                clock = 1006 ok(not TR.Check("x") and #on == 0 and TR.Running(13) == 4, "four seconds left: still on", TR.Running(13))
+                clock = 1010.2 ok(TR.Check("x") and on[1] == "13:9", "the effect over: the next one goes on", on[1])
+                clock, aura = 1012, { expirationTime = 1030 } ok(TR.Running(13) == 18, "a buff that runs longer than the text says: until it ends") aura = nil
+                clock, dur = 1001, 30 ok(TR.Running(13) == 0, "only put on, not used: nothing to wait for") dur = 120
+                TR.secs, says = {}, "Calls three friends who fight for you for 10 min." ok(TR.Running(13) == 0, "somebody it calls stays without it")
+                TR.secs, says = {}, "" ok(TR.Running(13) == 0 and not TR.secs[7], "no words yet: asked again") says = "Increases haste by 20% for the next 15 sec." ok(TR.Running(13) == 14, "and then known", TR.Running(13))
+                TR.secs, says = {}, "Heals 50 every 12 sec for 8 sec." ok(TR.Running(13) == 7, "its beat is not its end", TR.Running(13)) TR.secs, says = {}, "For the next 15 sec." TR.Running(13)
+                TR.queue, on, waits = { [13] = 9 }, {}, {} ok(TR.RunQueue() == 0 and TR.queue[13] == 9 and #on == 0 and #waits == 1, "picked in the fight: after the effect too")
+                clock = 1016 waits[1][2]() ok(on[1] == "13:9" and not TR.queue[13], "then it goes on", on[1])
+                TR.Held, TR.Where, TR.Left, _G.GetInventoryItemCooldown, _G.C_UnitAuras, C_Item.GetItemSpell, C_Spell.GetSpellDescription, TR.Equip, _G.C_Timer, _G.GetTime, TR.queue, STATE.inCombat = kH, kWh, kL, kCd, kAu, kSp, kDe, kEq, kTm, kT, kQ, kC
+                TR.secs, TR.soon, TR.last, TR.Soon = {}, nil, nil, function() end
+            end
+            -- shut with one in the hand; the clock
+            own = { 7 } TB.Squares() dr.b[1].__scripts.OnDragStart(dr.b[1]) p.__scripts.OnHide(p) ok(not TB.lifted and not TB.ghost:IsShown(), "the window shut: nothing in the hand")
+            local n, paint = 0, TB.PAINT.trinkets TB.PAINT.trinkets = function(x) n = n + 1 return paint(x) end
+            p.t = 0 for _ = 1, 25 do p.__scripts.OnUpdate(p, 0.1) end ok(n == 2, "looked at once a second", n) TB.PAINT.trinkets = paint
+            TR.Owned, TR.Name, TR.Worn, TR.Where, TR.Left, TR.IsTrinket, TR.Listen, TR.Soon, d.radar.trinketPrio, _G.GetCursorPosition, TR.Held, _G.GetCursorInfo, _G.ClearCursor, UIParent.GetEffectiveScale =
+                keep[1], keep[2], keep[3], keep[4], keep[5], keep[6], keep[7], keep[8], keep[9], keep[10], keep[11], keep[12], keep[13], keep[14]
+            TB.Show("bars")
+            ok(TB.f.stage:IsShown() and not p:IsShown(), "another page: the pretend people are back")
+        end
 
         -- your own buffs: the list, why not, and what happens when one is missing
         TB.Show("buffs")
@@ -27204,7 +27301,7 @@ end)()
 
         -- THE SEARCH: what you know it by, the old names too
         local function best(typed) local f = TB.Find(typed)[1] return f and f.e.key end
-        for typed, key in pairs({ kick = "kicks", ["interr"] = "kicks", trinket = "trinket13", ["font"] = "letters", ["keybind"] = "mouse", ["gamepad"] = "pad", ["dispel"] = "cures", ["overheal"] = "overword",
+        for typed, key in pairs({ kick = "kicks", ["interr"] = "kicks", trinket = "trinkets", ["font"] = "letters", ["keybind"] = "mouse", ["gamepad"] = "pad", ["dispel"] = "cures", ["overheal"] = "overword",
             ["scale"] = "scale", ["resurrect"] = "rez", ["totem order"] = "totemorder", ["LOS"] = "sight", ["export"] = "export", ["profile"] = "export", ["water shield"] = "watch", ["raid group"] = "gtag" }) do
             ok(best(typed) == key or not TB.For(TB.BY[key]), "typed " .. typed, tostring(best(typed)))
         end
@@ -27347,7 +27444,7 @@ end)()
         local kCU, kFM, kCFG, old = CU.Open, FM.Toggle, NS.CFG.Toggle, 0
         CU.Open, FM.Toggle, NS.CFG.Toggle = function() old = old + 1 end, function() old = old + 1 end, function() old = old + 1 end
         for _, x in ipairs({ { "the button on the deck", RD.ToggleSwitches }, { "the options word and the minimap", NS.DO.options }, { "the binds", NS.DO.mouse, "clicks" },
-            { "trinkets", NS.DO.trinkets, "bars", "trinket13" }, { "the cues word", function() CU.Slash("") end, "buffs" }, { "the buffs word", function() NS.DO.rollin("") end, "buffs", "watch" } }) do
+            { "trinkets", NS.DO.trinkets, "trinkets" }, { "the cues word", function() CU.Slash("") end, "buffs" }, { "the buffs word", function() NS.DO.rollin("") end, "buffs", "watch" } }) do
             TB.Close() TB.page, TB.open = x[4] and "layout" or "bars", nil
             x[2]()
             ok(TB.f:IsShown() and TB.page == (x[3] or "bars") and TB.open == x[4] and old == 0, x[1] .. ": the one window", TB.page, tostring(TB.open), old)
@@ -27369,7 +27466,7 @@ end)()
         STATE.inCombat = false
         FG.anchor = kGrid
         TB.Show("bars") NS.DO.trinkets()
-        ok(TB.f:IsShown() and TB.open == "trinket13", "on its page, but the list was shut: it opens the list")
+        ok(TB.f:IsShown() and TB.page == "trinkets", "from Action bars it turns to them") TB.Show("frames") TB.Go(TB.BY.trinkets) ok(TB.page == "trinkets", "found by the search: straight to them")
         TB.Show("combat") NS.DO.mouse()
         ok(TB.f:IsShown() and TB.page == "clicks", "open on another page: it turns to that one")
         TB.Close()

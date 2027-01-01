@@ -210,26 +210,12 @@ put{ keys = { "ctimers" }, name = "Your big cooldowns", tip = "Innervate, Tranqu
 put{ keys = { "eats" }, name = "Consumables in dungeons", tip = "Potions, oil, elixirs and flask, with how many you carry.", also = "consumes raid runes" }
 
 at("bars", "Trinkets")
-for _, t in ipairs({ { 13, "Top trinket" }, { 14, "Bottom trinket" } }) do
-    local slot = t[1]
-    put{ key = "trinket" .. slot, own = true, name = t[2], also = "slot swap priority", tip = "Out of a fight the first one that is ready goes on.",
-        says = function()
-            local n = 0
-            for _, r in ipairs(TR.Rows(slot)) do if r.place then n = n + 1 end end
-            return n == 0 and "No list" or n .. " on the list"
-        end,
-        lines = function(out)
-            local worn, rows = TR.Worn(slot), TR.Rows(slot)
-            for _, r in ipairs(rows) do
-                local id = r.id
-                out[#out + 1] = { kind = "switch", key = "tr:" .. slot .. ":" .. id, icon = TR.Icon(id) or 134400, item = id,
-                    name = (r.place and r.place .. ". " or "") .. (TR.Name(id) or "item " .. id), says = id == worn and "on you" or nil,
-                    get = function() return TR.InList(slot, id) and true or false end, set = function(on) TR.SetIn(slot, id, on) end,
-                    up = r.place and r.place > 1 and function() TR.Move(slot, id, -1) end or nil }
-            end
-            if #rows == 0 then out[#out + 1] = { kind = "note", name = "You carry no trinket." } end
-        end }
-end
+put{ key = "trinkets", own = true, opens = "trinkets", name = "Trinket order", also = "trinket top bottom slot swap priority list order", tip = "Which one goes on first, top and bottom. A right-click on a trinket on the bars opens it too.",
+    says = function()
+        local n = #TR.List(13) + #TR.List(14)
+        return n == 0 and "None picked" or n .. " picked"
+    end,
+    act = function() return TB.Show("trinkets") end }
 
 put{ key = "trinknames", keys = { "trinknames" }, name = "The menu on Shift", tip = "Hold Shift over a trinket on the bars.", also = "swap pop out drop down names pictures",
     pick = { { true, "Names and times", "As wide as the boxes." }, { false, "Pictures only", "A small block." } },
@@ -622,6 +608,7 @@ function TB.Found(typed)
 end
 --- To that setting: its page, lit, in sight.
 function TB.Go(e)
+    if e.opens then return TB.Show(e.opens) end                         -- (it has a page of its own)
     if e.rare then TB.more[e.page] = true end
     TB.Show(e.page)
     TB.lit = e.key

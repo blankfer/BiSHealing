@@ -130,6 +130,47 @@ function TR.Left(id, kind, a, b)
     return math.max(0, start + dur - now())
 end
 
+--[[ UNTIL ITS EFFECT IS OVER (31 Dec 2026, Arn: "i use second wind to regen mana and to move on to the next trinket but it auto switches and i dont get the mana back"). A
+trinket just used stays on as long as its effect runs: how long = the seconds in the game's own text ("for 10 sec"), counted from when its cooldown began; or, out of a fight,
+the buff on you, if it is there longer. Minutes in a text are mostly somebody it calls (they stay without it): only a buff on you holds it that long. ]]
+TR.LONGEST, TR.secs = 60, {}
+function TR.EffectSecs(id)
+    local known = TR.secs[id]
+    if known then return known[1], known[2] end
+    local spellOf, tell = C_Item and C_Item.GetItemSpell or GetItemSpell, C_Spell and C_Spell.GetSpellDescription
+    if not (spellOf and tell) then return 0 end
+    local ok, _, sid = pcall(spellOf, id)
+    sid = ok and plain(sid) or nil
+    if type(sid) ~= "number" then return 0 end
+    local okT, text = pcall(tell, sid)
+    text = okT and plain(text) or nil
+    if type(text) ~= "string" or text == "" then return 0, sid end          -- (not loaded yet: asked again)
+    local most = 0
+    for word, n in text:lower():gmatch("(%a+) (%d+) sec") do                 -- ("every 5 sec" is its beat, not its end)
+        if word ~= "every" and tonumber(n) <= TR.LONGEST then most = math.max(most, tonumber(n)) end
+    end
+    TR.secs[id] = { most, sid }
+    return most, sid
+end
+--- Seconds the effect of what a slot wears still runs; 0 = none.
+function TR.Running(slot)
+    local id = TR.Worn(slot)
+    if not id or not GetInventoryItemCooldown then return 0 end
+    local ok, start, dur = pcall(GetInventoryItemCooldown, "player", slot)
+    if not ok then return 0 end
+    start, dur = plain(start), plain(dur)
+    if type(start) ~= "number" or type(dur) ~= "number" or start <= 0 or dur <= TR.EQUIP_WAIT + 0.5 then return 0 end     -- (30 s = it was only put on)
+    local secs, sid = TR.EffectSecs(id)
+    local left = start + secs - now()
+    local aura = sid and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+    if aura and not fight() then
+        local okA, a = pcall(aura, sid)
+        local till = okA and type(a) == "table" and plain(a.expirationTime)
+        if type(till) == "number" and till > 0 then left = math.max(left, till - now()) end
+    end
+    return math.max(0, left)
+end
+
 -- ----------------------------------------------------------------- the list
 
 function TR.List(slot) return db()[slot] or {} end
@@ -158,6 +199,26 @@ function TR.Move(slot, id, dir)
     TR.Changed()
     return true
 end
+--- Into a place of a slot's list, the ones from there on make room (past its end: the end). `from` = the list it was dragged out of. (31 Dec 2026, Arn's drawing)
+function TR.Put(slot, id, place, from)
+    local p = db()
+    local list = p[slot]
+    if not list or type(id) ~= "number" then return false end
+    for _, s in ipairs({ slot, from }) do
+        local at = p[s] and TR.InList(s, id)
+        if at then table.remove(p[s], at) end
+    end
+    table.insert(list, math.max(1, math.min(place or #list + 1, #list + 1)), id)
+    TR.Changed()
+    return true
+end
+--- Every one you carry, by name: the drawer.
+function TR.Drawer()
+    local out, name = TR.Owned(), {}
+    for _, id in ipairs(out) do name[id] = TR.Name(id) or "~" end
+    table.sort(out, function(a, b) if name[a] ~= name[b] then return name[a] < name[b] end return a < b end)
+    return out
+end
 function TR.Any()
     for _, s in ipairs(TR.SLOTS) do if #TR.List(s) > 0 then return true end end
     return false
@@ -185,19 +246,31 @@ function TR.Held(slot)
 end
 TR.hold, TR.queue = {}, {}
 
-function TR.Choose(slot)
-    if TR.Held(slot) then return nil end
-    local other = slot == 13 and 14 or 13
-    local otherWorn = TR.Worn(other)
-    for i, id in ipairs(TR.List(slot)) do
-        if id ~= otherWorn then
-            local kind, a, b = TR.Where(id)
-            if kind then
-                local left = TR.Left(id, kind, a, b)
-                if left and left <= TR.EQUIP_WAIT + 0.05 then return id, left, i end
+--- ONE TRINKET ON BOTH LISTS GOES WHERE IT COMES UP FIRST (31 Dec 2026, Arn: "they can put the same trinket from the drawer on left and right, and the engine will use where ever
+--- it comes up first"): the first of both lists, then the second of both ...; the top slot wins a tie. What one slot gets, the other passes over.
+function TR.Plan()
+    local want, gone = {}, {}
+    local open = {}
+    for _, slot in ipairs(TR.SLOTS) do
+        local held = TR.Held(slot) or TR.Running(slot) > 0 and TR.Worn(slot)
+        if held then gone[held] = true else open[slot] = TR.List(slot) end
+    end
+    local most = math.max(#(open[13] or {}), #(open[14] or {}))
+    for i = 1, most do
+        for _, slot in ipairs(TR.SLOTS) do
+            local id = open[slot] and open[slot][i]
+            if id and not want[slot] and not gone[id] and id ~= TR.Worn(slot == 13 and 14 or 13) then
+                local kind, a, b = TR.Where(id)
+                local left = kind and TR.Left(id, kind, a, b)
+                if left and left <= TR.EQUIP_WAIT + 0.05 then want[slot] = { id, left, i } gone[id] = true end
             end
         end
     end
+    return want
+end
+function TR.Choose(slot)
+    local w = TR.Plan()[slot]
+    if w then return w[1], w[2], w[3] end
     return nil
 end
 --- When a better trinket than the one worn comes within the wait: seconds from now, or nil.
@@ -239,7 +312,9 @@ function TR.Check(why)
         end
     end
     if casting then TR.why = "casting: in a moment" TR.Soon(1) return false end
-    local t = now()
+    local t, runs = now(), 0
+    for _, slot in ipairs(TR.SLOTS) do runs = math.max(runs, #TR.List(slot) > 0 and TR.Running(slot) or 0) end
+    if runs > 0 then TR.Soon(runs + 0.2) end
     for _, slot in ipairs(TR.SLOTS) do
         local pick, left, place = TR.Choose(slot)
         local worn = TR.Worn(slot)
@@ -261,7 +336,7 @@ function TR.Check(why)
             return ok
         end
     end
-    TR.why = "both slots wear their best (" .. (why or "a look") .. ")"
+    TR.why = runs > 0 and ("its effect still runs: %d s"):format(math.ceil(runs)) or "both slots wear their best (" .. (why or "a look") .. ")"
     TR.Timer()
     return false
 end
@@ -338,6 +413,7 @@ function TR.Changed()
     TR.last = nil
     TR.Listen()
     if TR.page and TR.page:IsShown() then TR.Paint() end
+    if NS.TB and NS.TB.Squares then NS.TB.Squares() end
     if TR.Any() then TR.Soon() end
 end
 TR.boot = CreateFrame("Frame")
@@ -699,7 +775,10 @@ function TR.RunQueue()
     local n = 0
     for _, slot in ipairs(TR.SLOTS) do
         local id = TR.queue[slot]
-        if id then
+        local runs = id and TR.Running(slot) or 0
+        if runs > 0 then
+            if C_Timer and C_Timer.After then C_Timer.After(runs + 0.2, function() TR.RunQueue() end) end      -- (picked in the fight: after the effect too)
+        elseif id then
             TR.queue[slot] = nil
             if TR.Worn(slot) ~= id and TR.Equip(slot, id) then n = n + 1 end
         end

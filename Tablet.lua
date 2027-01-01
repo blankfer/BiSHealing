@@ -19,9 +19,9 @@ TB.PAGES = { { key = "frames", word = "Frames" }, { key = "layout", word = "Layo
              { key = "buffs", word = "Buffs and debuffs" }, { key = "combat", word = "Combat" }, { key = "sound", word = "Sound" }, { key = "connected", word = "Connected" },
              { key = "general", word = "General" } }
 --- Pages behind one of them: the word on top, and whose key at the side stays lit.
-TB.BEHINDS = { share = { "Share", "general" }, find = { "Search" } }
+TB.BEHINDS = { share = { "Share", "general" }, find = { "Search" }, trinkets = { "Your trinkets", "bars" } }
 --- What the older words open: the page, and what stands open on it.
-TB.DOORS = { trinkets = { "bars", "trinket13" }, cues = { "buffs" }, buffs = { "buffs", "watch" } }
+TB.DOORS = { cues = { "buffs" }, buffs = { "buffs", "watch" } }
 TB.more = {}                                                      -- the pages whose rare settings are shown
 TB.query = ""
 function TB.PageWord(key)
@@ -233,7 +233,8 @@ end
 
 -- ------------------------------------------------------------------ the window
 local G
-TB.HINT = { "Point at a setting to read what it does.", clicks = "Pick a click, then a spell beside it.", share = "" }
+TB.HINT = { "Point at a setting to read what it does.", clicks = "Pick a click, then a spell beside it.", share = "",
+            trinkets = "Drag them. Out of a fight the first one that is ready goes on. The same one may stand on both sides. Right-click takes it out." }
 function TB.Say(text)
     local f = TB.f
     if f then f.note:SetText(text and text ~= "" and text or TB.HINT[TB.page] or TB.HINT[1]) end
@@ -832,6 +833,197 @@ function TB.PAINT.share(p)
         if out then p.edit:HighlightText() end
     end
 end
+-- ------------------------------------------------------------------ your trinkets (31 Dec 2026, Arn's own drawing)
+-- Two columns of squares, top and bottom, the first one first; under them the drawer: all you carry, by the first word of their name. "only drag and drop": onto
+-- a square = that place, anywhere else on a column = the next empty one; "right clicking a trinket on the top or bottom trinket sends them back to the trinket drawer".
+TB.SQUARES = { rows = 5, high = 38, across = 4, down = 4, drawer = 248 }
+local function tile(p, w, h)
+    local b = TB.Key(p, { w = w, h = h, size = 14, left = true })
+    b.pic = b.face:CreateTexture(nil, "ARTWORK") b.pic:SetSize(h - 9, h - 9) b.pic:SetPoint("LEFT", b.face, "LEFT", 4, 0) b.pic:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    b.word:ClearAllPoints() b.word:SetPoint("LEFT", b.face, "LEFT", h + 3, 0)
+    b:RegisterForDrag("LeftButton")
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:SetScript("OnDragStart", function(self) TB.Lift(self) end)
+    b:SetScript("OnDragStop", function() TB.Land() end)
+    b:SetScript("OnReceiveDrag", function() TB.FromBag() end)
+    b:SetScript("OnClick", function(self, button)
+        if TB.FromBag() then return end
+        if button == "RightButton" and self.slot then NS.TR.SetIn(self.slot, self.id, false) end
+    end)
+    b:HookScript("OnEnter", function(self)
+        if TB.lifted or not (GameTooltip and self.id) then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        if GameTooltip.SetHyperlink and pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. self.id) then GameTooltip:Show() else GameTooltip:Hide() end
+    end)
+    b:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+    return b
+end
+local function dress(b, id, word)
+    b.id = id
+    b.pic:SetTexture(NS.TR.Icon(id) or 134400)
+    b:Say(word or "...")                                           -- (a name the game has not loaded yet: the next look has it)
+end
+function TB.BUILD.trinkets(p, w)
+    local S = TB.SQUARES
+    w = w + TB.SIDE - 10
+    local cw = (w - 20) / 2
+    p.cols = {}
+    for c, slot in ipairs(NS.TR.SLOTS) do
+        local col = CreateFrame("Frame", nil, p)
+        col:SetPoint("TOPLEFT", p, "TOPLEFT", (c - 1) * (cw + 20), 0) col:SetSize(cw, 24 + S.rows * S.high)
+        col.slot, col.at, col.sq = slot, 0, {}
+        text(col, 15, "ink", 24, 0, cw - 24, { how = "LEFT", text = slot == 13 and "Top trinket" or "Bottom trinket" })
+        for i = 1, S.rows do
+            local q = well(CreateFrame("Frame", nil, col), 7)
+            q:SetPoint("TOPLEFT", col, "TOPLEFT", 24, -24 - (i - 1) * S.high) q:SetSize(cw - 24, S.high - 5)
+            q.num = text(col, 14, "dim", 0, -24 - (i - 1) * S.high - 9, 18, { how = "CENTER" })
+            q.empty = text(q, 13, "dim", 12, -9, cw - 60)
+            q:EnableMouse(true)
+            q:SetScript("OnReceiveDrag", function() TB.FromBag() end)
+            q:SetScript("OnMouseUp", function() TB.FromBag() end)
+            local b = tile(q, cw - 24, S.high - 5)
+            b:SetPoint("TOPLEFT", q, "TOPLEFT", 0, 0)
+            b.word:SetWidth(cw - 24 - S.high - 70)
+            b.says = G.Text(b.face, 13, "accent", { how = "RIGHT" }) b.says:SetPoint("RIGHT", b.face, "RIGHT", -10, 0)
+            b.slot, q.b = slot, b
+            col.sq[i] = q
+        end
+        col:EnableMouseWheel(true)
+        col:SetScript("OnMouseWheel", function(_, d) col.at = col.at - d TB.Squares() end)
+        p.cols[c] = col
+    end
+    local d = well(CreateFrame("Frame", nil, p), 10)
+    p.drawer = d
+    d:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -S.drawer + 22) d:SetSize(w, 28 + S.down * S.high)
+    d.title = text(d, 13, "dim", 10, -6, w - 20)
+    d.at, d.b = 0, {}
+    local tw = (w - 16 - (S.across - 1) * 6) / S.across
+    for i = 1, S.across * S.down do
+        local b = tile(d, tw, S.high - 5)
+        b:SetPoint("TOPLEFT", d, "TOPLEFT", 8 + ((i - 1) % S.across) * (tw + 6), -25 - math.floor((i - 1) / S.across) * S.high)
+        b.word:SetWidth(tw - S.high - 8)
+        d.b[i] = b
+    end
+    d:EnableMouse(true) d:EnableMouseWheel(true)
+    d:SetScript("OnMouseWheel", function(_, by) d.at = d.at - by TB.Squares() end)
+    p:SetScript("OnUpdate", function(self, gone)                       -- cost: once a second, only while this page is open (the times)
+        self.t = (self.t or 0) + gone
+        if self.t >= 1 and not TB.lifted then self.t = 0 TB.Squares() end
+    end)
+    p:SetScript("OnHide", function() TB.PutDown() end)
+end
+function TB.PAINT.trinkets(p)
+    local TR, S = NS.TR, TB.SQUARES
+    for _, col in ipairs(p.cols) do
+        local list, worn = TR.List(col.slot), TR.Worn(col.slot)
+        col.at = math.max(0, math.min(col.at, #list + 1 - S.rows))         -- (one empty square is always in reach)
+        for i, q in ipairs(col.sq) do
+            local place = col.at + i
+            local id = list[place]
+            q.place = place
+            q.num:SetText(tostring(place))
+            q.empty:SetText(id and "" or place == #list + 1 and "Empty" or "")
+            q.b:SetShown(id and true or false)
+            if id then
+                dress(q.b, id, TR.Name(id))
+                local kind, a, b = TR.Where(id)
+                local left = kind and TR.Left(id, kind, a, b)
+                local says = not kind and "not with you" or left and left > 0 and TR.RowSays(col.slot, id, left) or id == worn and "on you" or ""
+                q.b.says:SetText(says)
+                q.b:Kind("card", not kind)
+            end
+        end
+    end
+    local d, all, n = p.drawer, TR.Drawer(), S.across * S.down
+    local most = math.max(0, math.ceil((#all - n) / S.across))
+    d.at = math.max(0, math.min(d.at, most))
+    d.title:SetText(#all == 0 and "You carry no trinket." or most > 0 and "In your bags. More of them: roll the wheel here." or "In your bags")
+    for i, b in ipairs(d.b) do
+        local id = all[d.at * S.across + i]
+        b:SetShown(id and true or false)
+        if id then 
+            dress(b, id, RD.TrinketWord(TR.Name(id), true))
+            b:Kind("card", TR.InList(13, id) or TR.InList(14, id))         -- (one that has a square already: quieter)
+        end
+    end
+end
+--- Painted again, if it is the page that is open.
+function TB.Squares()
+    local p = TB.f and TB.f:IsShown() and TB.page == "trinkets" and TB.f.pages.trinkets
+    if p then TB.PAINT.trinkets(p) end
+    return p and true or false
+end
+--- Where the mouse is: slot, place | "drawer" | nil. On a column beside its squares, or on an empty one: the next empty place.
+function TB.Aim()
+    local p = TB.f and TB.f.pages.trinkets
+    if not p then return nil end
+    for _, col in ipairs(p.cols) do
+        if col:IsMouseOver() then
+            local n = #NS.TR.List(col.slot)
+            for _, q in ipairs(col.sq) do if q:IsMouseOver() and q.place <= n then return col.slot, q.place, q end end
+            for _, q in ipairs(col.sq) do if q.place == n + 1 then return col.slot, n + 1, q end end
+            return col.slot, n + 1
+        end
+    end
+    return p.drawer:IsMouseOver() and "drawer" or nil
+end
+local function aimed(q)
+    if TB.aimed == q then return end
+    if TB.aimed then wear(TB.aimed.well, "well") TB.aimed.b:SetAlpha(1) end
+    TB.aimed = q
+    if q then wear(q.well, "fill") q.b:SetAlpha(0.6) end
+end
+--- In the hand: its picture goes with the mouse until it is let go.
+function TB.Lift(b)
+    if not b.id then return false end
+    local g = TB.ghost
+    if not g then
+        g = CreateFrame("Frame", nil, UIParent)
+        TB.ghost = g
+        g:SetSize(34, 34) g:SetFrameStrata("TOOLTIP")
+        g.pic = g:CreateTexture(nil, "ARTWORK") g.pic:SetAllPoints(g) g.pic:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        g:Hide()
+        g:SetScript("OnUpdate", function(self)                          -- cost: every frame, only while a trinket is in the hand
+            local x, y = GetCursorPosition()
+            local s = UIParent:GetEffectiveScale()
+            self:ClearAllPoints() self:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / s, y / s)
+            local _, _, q = TB.Aim()
+            aimed(q)
+        end)
+    end
+    TB.lifted = { id = b.id, from = b.slot, b = b }
+    b:SetAlpha(0.35)
+    if GameTooltip then GameTooltip:Hide() end
+    g.pic:SetTexture(NS.TR.Icon(b.id) or 134400)
+    g:Show()
+    return true
+end
+function TB.PutDown()
+    local l = TB.lifted
+    TB.lifted = nil
+    aimed(nil)
+    if l then l.b:SetAlpha(1) TB.ghost:Hide() end
+    return l
+end
+--- Let go: into the square under the mouse, back into the drawer, or nothing.
+function TB.Land()
+    local slot, place = TB.Aim()
+    local l = TB.PutDown()
+    if not l then return false end
+    if slot == "drawer" then return l.from and NS.TR.SetIn(l.from, l.id, false) == false or false end
+    if not slot then return false end
+    return NS.TR.Put(slot, l.id, place, l.from)                     -- (out of the drawer it may stand on both sides; from a side it moves)
+end
+--- A trinket on the game's own cursor, out of a bag.
+function TB.FromBag()
+    if not GetCursorInfo then return false end
+    local kind, id = GetCursorInfo()
+    if kind ~= "item" then return false end
+    local slot, place = TB.Aim()
+    if not NS.TR.IsTrinket(id) then TB.Say("That is no trinket.") return true end
+    if type(slot) == "number" then ClearCursor() NS.TR.Put(slot, id, place) end
+    return true
+end
 --- That page, for "export" or "import". nil = no window here: the caller has an older one.
 function TB.ShareShow(mode)
     if not glass() then return nil end
@@ -1018,7 +1210,9 @@ function TB.Paint(see)
     local home = TB.BEHINDS[TB.page] and TB.BEHINDS[TB.page][2] or TB.page
     for i, page in ipairs(TB.PAGES) do local on = page.key == home f.nav[i]:Kind(on and "fill" or "card") f.nav[i]:Stay(on) end
     local clicks = TB.page == "clicks"
-    f.stage:SetShown(not clicks) f.side.pane:SetShown(not clicks)
+    local wide = TB.page == "trinkets"                              -- (it takes the whole width: nobody stands beside it)
+    f.stage:SetShown(not clicks and not wide) f.side.pane:SetShown(not clicks and not wide)
+    f.note:SetWidth(f.pageW + (wide and TB.SIDE or 0))
     if f.pick then f.pick:SetShown(clicks) end
     f.title2:SetText(TB.PageWord(TB.page))
     f.back:SetShown(TB.BEHINDS[TB.page] ~= nil)
@@ -1086,7 +1280,7 @@ function TB.Cut(f, out)
     for _, c in ipairs({ f:GetChildren() }) do TB.Cut(c, out) end
     return out
 end
-TB.SHOTS = { { "frames" }, { "frames", "more" }, { "frames", "colour" }, { "layout", "more" }, { "controls", "more" }, { "clicks" }, { "clicks", "pick" }, { "bars" }, { "bars", "trinket13" },
+TB.SHOTS = { { "frames" }, { "frames", "more" }, { "frames", "colour" }, { "layout", "more" }, { "controls", "more" }, { "clicks" }, { "clicks", "pick" }, { "bars" }, { "trinkets" },
              { "bars", "more" }, { "buffs", "watch" }, { "buffs", "rip" }, { "buffs", "more" }, { "combat" }, { "combat", "more" }, { "sound", "cuesound" }, { "connected" }, { "general", "more" },
              { "share" }, { "find", "kick" }, { "find", "mana" } }
 --- { id, title, wait, Stage, Clear, Say }. It opens pages and lines and picks a click to look at: nothing is set.
