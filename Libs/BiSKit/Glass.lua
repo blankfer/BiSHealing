@@ -23,7 +23,7 @@
 ]]
 BiSTheme = BiSTheme or {}
 local T = BiSTheme
-local MINOR = 7                                            -- 7 (26 Dec): slide to power off (G.PowerSlide), the power sign
+local MINOR = 8                                            -- 7 (26 Dec): slide to power off (G.PowerSlide), the power sign
                                                            -- 6 (26 Dec): a UI scale set after the login (G.Scaled)
                                                            -- 5 (26 Dec): words in the letters the player picked (Letters.lua)
 if (T.GLASS_MINOR or 0) >= MINOR or not T.Letters then return end
@@ -632,7 +632,6 @@ local function veil(over, o)
   v.stay:SetPoint("TOP", t, "BOTTOM", 0, -74)
   v.no = G.Text(v, 12, "ink", { how = "CENTER", night = true, text = "Cancel" })
   v.no:SetPoint("TOP", v.stay, "BOTTOM", 0, -6)
-  v:SetScript("OnEvent", function() G.SlideAway() end)
   v:SetScript("OnHide", function() G.SlideAway() end)
   v:SetScript("OnUpdate", tick)
   return v
@@ -659,19 +658,21 @@ function G.PowerSlide(over, o)
   v.at, v.grab, v.t, v.idle, v.full, v.l, v.done, v.gone = 0, nil, 0, 0, nil, nil, o.done, o.gone
   G.slide = v
   v:Show()
-  pcall(v.RegisterEvent, v, "PLAYER_REGEN_DISABLED")
   lay(v)
   G.SlidePaint(v)
   c:Show()
   return true
 end
+-- A fight puts it away. Heard from the first moment on and for good (8, 31 Dec 2026): the slide opens out of a timer, and a sign-up from a timer is answered with "blocked" while the gamepad's own screen is on.
+G.slideEar = G.slideEar or CreateFrame("Frame")
+pcall(G.slideEar.RegisterEvent, G.slideEar, "PLAYER_REGEN_DISABLED")
+G.slideEar:SetScript("OnEvent", function() if G.slide then G.SlideAway() end end)
 --- Put away; nobody is logged out by this.
 function G.SlideAway()
   local v, c = G.slide, G.slideCatch
   if c and not ask(InCombatLockdown) then c:Hide() end
   if not v then return false end
   G.slide = nil
-  pcall(v.UnregisterEvent, v, "PLAYER_REGEN_DISABLED")
   v:Hide()
   if v.gone then v.gone() end
   return true

@@ -31,7 +31,7 @@
 ]]
 BiSTheme = BiSTheme or {}
 local T = BiSTheme
-local MINOR = 4
+local MINOR = 6
 if (T.ASK_MINOR or 0) >= MINOR then return end
 T.ASK_MINOR = MINOR
 T.Ask = T.Ask or { by = {}, kinds = {} }
@@ -238,6 +238,7 @@ Q.Means{
   vip = "somebody you keep at the top; important; first", mvp = "the best player of the match; best player", bg = "a battleground; battlegrounds", xp = "experience: what you need for the next level; experience; level", afk = "away from the keyboard; away", ah = "the auction house; auction",
   lfg = "looking for a group; group", lfm = "looking for more people; group; jobs", wts = "somebody wants to sell; sell", wtb = "somebody wants to buy; buy", npc = "somebody the game plays, not a person", alt = "your other character", ui = "the windows and buttons of the game; windows", fm = "the radio; music; radio",
   innervate = "a druid gives you mana; mana", totem = "what a shaman puts on the ground", trinket = "a small thing you wear that you can use", macro = "one button that does what you wrote", griefer = "a player who spoils it for others", rival = "an enemy player you want to meet again", crosshair = "the mark round a target; mark; aim",
+  logout = "leave the game",
   keybind = "what a key or a click does; bind", clique = "an addon that lets you heal by clicking", rank = "how strong a spell you use", tank = "who the boss hits", mats = "what goes into it; materials", pet = "an animal that fights with you",
 }
 --- What a term means, when that is what is asked: "what is a proc", "what does hot mean".
@@ -293,23 +294,28 @@ function Q.Near1(a, b)
   if la < lb then return a:sub(i) == b:sub(i + 1) end
   return a:sub(i + 1) == b:sub(i + 1) or a:sub(i, i) == b:sub(i + 1, i + 1) and a:sub(i + 1, i + 1) == b:sub(i, i) and a:sub(i + 2) == b:sub(i + 2)
 end
+--- TWO WORDS THAT ARE ONE TERM ("log out"; the probe, 31 Dec 2026: "log" alone found the fight recorder): written together they are a term somebody explained in Q.Means. Then the first word alone counts only a little.
+local function pairOf(said, i) local s = said[i + 1] and Q.Stem(said[i] .. said[i + 1]) return s and Q.MEANS[s] and s or nil end
 local function terms(ix, line)
   local out, had, info, before = {}, {}, { missed = {} }, nil
   local said = wordsOf(line)
   for i, w in ipairs(said) do if Q.WANTS[w] and not (w == "how" and Q.COUNT[said[i + 1] or ""]) then info.wants = true end end
-  for _, w in ipairs(said) do
+  for k, w in ipairs(said) do
     local s = Q.Stem(w)
     if Q.OFF[w] then info.off = true elseif Q.ON[w] or w == "on" and before == "turn" then info.on = true end
     if Q.THIS[w] then info.this = true end
     if w == "my" or w == "your" or w == "our" then info.mine = true end
     if not (Q.SMALL[w] or Q.OFF[w] or Q.ON[w]) and not had[s] then
       had[s] = true
-      local t = { w = w, as = { [s] = 1 } }
+      local two = pairOf(said, k)
+      local t = { w = w, as = { [s] = two and 0.4 or 1 } }
+      if two then t.as[two] = 1 end
       if before == "too" or before == "more" or before == "less" or #w > 4 and w:sub(-2) == "er" and #s <= #w - 2 then t.amount = ix.grow[s] end      -- (bigger, too small, wider: a word some number has; "too busy" is none)
       local df = ix.df[s] or 0
-      if #s >= 4 then for _, o in ipairs(ix.all) do if o ~= s and (o:sub(1, #s) == s or s:sub(1, #o) == o) then t.as[o] = 0.7 df = df + ix.df[o] end end end
+      if two then df = ix.df[two] or 0 end
+      if not two and #s >= 4 then for _, o in ipairs(ix.all) do if o ~= s and (o:sub(1, #s) == s or s:sub(1, #o) == o) then t.as[o] = 0.7 df = df + ix.df[o] end end end
       if df == 0 and #s >= 4 and not ix.called[s] then for _, o in ipairs(ix.all) do if Q.Near1(s, o) then t.as[o] = 0.75 df = df + ix.df[o] end end end
-      local m = Q.MEANS[s]
+      local m = Q.MEANS[two or s]
       if m then                                                -- (a term: each way to say it is as good as the word)
         t.ways = {}
         for one in m.all:gmatch("[^;]+") do local way, least = {}, nil for _, v in ipairs(wordsOf(one)) do if not Q.SMALL[v] then local vs = Q.Stem(v) way[#way + 1] = vs local n = ix.df[vs] or 0 if not least or n < least then least = n end end end if way[1] and #way <= 3 and least > 0 then t.ways[#t.ways + 1] = way df = math.max(df, least) end end
@@ -557,11 +563,48 @@ function Q.Fill(typed, max)
         end
       end
     end
+    if #words >= 3 then                                      -- (and what only one thing can be done with: "badl" -> Go to Badlands)
+      for _, x in ipairs(index) do
+        if Q.Only(x) and x.e.takes ~= "player" then
+          for _, v in ipairs(values(x, words)) do
+            local name = v[1]:lower()
+            if v.on ~= false and name:sub(1, #words) == words and #out < max then
+              local at = #x.name + 2
+              out[#out + 1] = { text = whole(x, v[1]), sub = v.sub, line = whole(x, v[1]), at = at, to = at + #words - 1, x = x, value = v[1] }
+            end
+          end
+        end
+      end
+    end
   end
   return out
 end
 
 ---------------------------------------------------------------------------------------------------------------- the whole line --
+--- The name as it is written, for one typed by hand ("the badlands" -> "Badlands"); nil = nobody here knows it.
+function Q.Called(kind, words)
+  local low = trim(tostring(words or "")):lower():gsub("%s+", " "):gsub("^the ", ""):gsub("[%.!?]+$", "")
+  if low == "" then return nil end
+  for _, v in ipairs(values({ e = { takes = kind } }, low)) do
+    if v.on ~= false and v[1]:lower():gsub("^the ", "") == low then return v[1] end
+  end
+end
+--- A NAME AND NOTHING ELSE (31 Dec 2026, Arn typed "badlands" and had to say "i want to go to badlands"): when there is one thing only that can be done with what is called so, and it costs nothing, that is meant. -> entry, name
+function Q.Bare(line)
+  for _, x in ipairs(Q.Index()) do
+    if Q.Only(x) then
+      local name = Q.Called(x.e.takes, line)
+      if name then return x, name end
+    end
+  end
+end
+--- The only one for its kind, and free?
+function Q.Only(x)
+  local kind = x.e.takes
+  if x.quiet or not kind or kind == "onoff" or kind == "choice" or x.e.care ~= "free" or type(x.e.run) ~= "function" then return false end
+  for _, o in ipairs(Q.Index()) do if o ~= x and not o.quiet and o.e.takes == kind then return false end end
+  return true
+end
 function Q.Read(line)
   local low = trim(line):lower():gsub("%s+", " ")
   if low == "" then return nil end
@@ -581,6 +624,7 @@ end
 --- Your Enter on a whole line. nil = not one of these (or its owner answers itself).
 function Q.Do(line)
   local x, value = Q.Read(line)
+  if not x then x, value = Q.Bare(line) end
   if not x then return nil end
   if type(x.e.run) ~= "function" or not CARE[x.e.care or ""] then Q.Took(x, value, 2) return nil end
   if Q.Fight() then return { text = "Not in a fight.", ink = "warn" } end

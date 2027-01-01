@@ -1,7 +1,10 @@
-# BiS Healing — CurseForge page text (1.15.0)
+# BiS Healing — CurseForge page text (2.0.0)
 
 Paste everything below the line into the project description
 (CurseForge → BiS Healing, project 1703250 → Edit → Description).
+
+Changed since the 1.15.0 text (31 Dec, 2.0.0): nearly all of it. The deck from the ground up, one window for
+everything, clicks and trinkets in squares, no macro; the classic cells, PvP mode and BiS> now are one short section.
 
 Changed since the 1.12.0 text (11 Dec, 1.15.0; the 1.13.0 and 1.14.0 features had not reached the page): "The deck"
 gains the name header (mana in it, your heals over time at its end), the class row for druids, priests, paladins and
@@ -110,35 +113,46 @@ the first time it matters rather than in a list. Add it to the page once it has 
 
 # BiS Healing
 
-**Click-cast healing frames for any healer on WoW Forever.**
+**Your group in one window you heal with a click. For WoW Forever.**
 
-Forty names on the screen and one of them is about to die. You do not want a spellbook. You want your mouse on their name and a heal on the button. Drag a spell onto a picture of a mouse. Click a name. That's the addon.
+Forty names on the screen and one of them is about to die. You do not want a spellbook. You want your mouse on their name and a heal on the button. Drag a spell onto a click. Click a name. That's the addon.
 
-## Your mouse, or Clique — your choice
+Every class can use it. Healers get their heals, and everybody gets interrupts, cleanses, buffs and trinkets on the same frames.
 
-**Use ours:** left-click the minimap button or type `/bish mouse`. You get a drawn mouse: drop a spell on the button you want to press. Left, right, middle, two thumb buttons, wheel up and wheel down, each with no modifier, Shift, Ctrl or Alt: 28 places.
+## NEW in 2.0: the deck, built again
 
-- **Your heals, ready to drag.** A row of your trained healing spells sits in the window, each at your highest rank — drag one onto a button.
-- **Ranks are kept.** Drop Rank 4 and you get Rank 4, not the biggest one you know — the same bar for a third of the mana, through a login or a spec switch too. Click the little number on a slot to step through your ranks.
-- **Nature's Swiftness first, in one press.** Drop Nature's Swiftness onto a button that already holds a heal: that button pops it, then casts the heal on whoever you clicked. The slot shows half of each icon. On cooldown you simply get the normal heal; drop the heal again to take it off. Inner Focus (priest) and Divine Favor (paladin) work the same way.
-- **Binds only heal.** A cooling trinket inside a bind stops the whole press, heal and all, so trinkets live on the deck instead (below).
-- **Macros, too.** Drag a macro from your macro window (Esc > Macros) onto any button, heal side or hostile side. Write `[@mouseover]` in the macro to aim it at the cell you click.
-- **Anything not bound targets the unit.** Leave a button empty and clicking a name selects them, like Blizzard's own frames.
-- **Right-click a slot** to clear it.
+- **The whole health bar heals.** Nothing sits on it that takes a click.
+- **The bar under the health** tells you what matters about that person: their mana, a spell on its way to them, your interrupt, your cleanse. Those two fill their whole piece of the bar, so they're easy to hit.
+- **The order makes sense.** The main tank on top and bigger, with the target beside it, then tanks, melee, ranged, healers. It only changes between fights.
+- **Who gets hit next.** A line under your mana fills up to the boss's next swing. Press your heal at the green mark and it lands right after the hit.
+- **The boss's face** on whoever its spell is for, and what the boss does next, a few seconds before.
+- **Numbers that pop:** what hits you on your left, what heals you on your right, and the heal under each person for a second.
+- **A missing buff rolls in on top,** one at a time, ready to press. Your own list.
+- **One window for every setting,** with a search and a pretend party that shows each change at once.
+- **The first time, it introduces itself,** one piece at a time: yes, no, or try it.
 
-**Already use Clique?** Keep it. Tick **"let Clique handle clicks"** (or `/bish clique`) and BiS Healing steps aside entirely. Untick it and your own binds are back.
+Already using it? Your clicks, your trinkets and your place come along, and a bare deck stays bare. Some of this is young, so every piece has its own switch.
 
-## A second mouse, for enemies
+*New files in 2.0.0: quit the game fully and start it again after updating.*
 
-At the top of the mouse window sits a switch: **heal | hostile**. The hostile side is tinted red. Drop damage spells on it — Lightning Bolt, Smite, Wrath, Hex — and a click on an **enemy** casts those instead of your heals: a mob in your target cell, or an enemy in PvP mode. A friend still gets your heal, on the same button.
+## Your clicks, or Clique: your choice
 
-- **The wheel too.** An enemy under the cursor gets the hostile spell, anyone else the heal.
-- **Your damage spells, ready to drag.** Along the bottom of the hostile side sit your trained damage and control spells (Lightning Bolt, Smite, Wrath, Hammer of Justice...) at their top rank. Drag one straight on, no spellbook needed.
-- **The game picks the side at the click**, from its own answer to "is that an enemy", so it works in every fight.
+**Use ours:** type `/bish mouse`. At the top, a friend or an enemy. Under it No key, Shift, Ctrl and Alt. Then the seven places of a mouse: left, right, middle, wheel up, wheel down and two thumb buttons. At the bottom, your own spells. Drag one onto a click.
+
+- **Ranks are kept.** Every spell shows its rank, and a press on it takes the next one. Rank 4 is the same bar for a third of the mana.
+- **Nature's Swiftness first, in one press.** Drop it onto a heal: it goes off first, then the heal. Inner Focus and Divine Favor work the same way. On cooldown you simply get the heal.
+- **Drag from click to click** to move or swap. Right-click takes one off. Your spellbook and your macro window work too.
+- **Enemies have their own seven.** A click on an enemy casts your damage spell, on a friend your heal, with the same button. The game decides which at the click.
+- **Pings,** on any click you like. Whoever you click is who it pings.
+- **An empty click targets them,** like Blizzard's own frames.
+
+**Already use Clique?** Keep it. Tick **Clique has my clicks** and ours step aside.
+
+**Every character keeps their own clicks, and so does every spec.** Change spec and they change with you. Older versions also wrote them into a macro called `BiSHealing`. That isn't needed any more: the game saves them itself, and you can delete that macro.
 
 ## Mana for mana: which heal to spam
 
-Should you spam your biggest Healing Wave, or a smaller rank that costs half? Press **open** on "which heal, mana for mana" in the options (or `/bish efficiency`). A window opens beside them with every rank of every heal you know, read from your spells as they are right now — your gear, +healing and talents are already in the game's numbers:
+Should you spam your biggest Healing Wave, or a smaller rank that costs half? Press **Open** on "Which heal is best" under Controls (or `/bish efficiency`). A window opens with every rank of every heal you know, read from your spells as they are right now — your gear, +healing and talents are already in the game's numbers:
 
 - **heal, mana, per mana, per second** for each rank, with your crit included. The best per mana and the fastest are lit.
 - **dry in:** how long you can spam that rank from a full mana bar, counting the mana you get back while casting.
@@ -146,174 +160,46 @@ Should you spam your biggest Healing Wave, or a smaller rank that costs half? Pr
 - **Drag the answer.** The recommended rank's icon sits beside it — drag it onto an action bar or one of your mouse buttons. **mouse binds** opens the mouse right beside it.
 - **Group heals and heal-then-HoT spells** (Prayer of Healing, Holy Nova, Regrowth, Tranquility) show with a `*` and aren't ranked yet - they heal more than one number can say.
 
-## Pings, on any button you like
+## The deck, piece by piece
 
-The game's ping wheel is good and slow — you hold a key, move the mouse, pick. In a fight you want one press.
+- **On top:** your tank, then your target and who it hits.
+- **Your group** as boxes with their names, in class colors or green to red by health, with heals on their way in cyan. Pets get a small box with a paw.
+- **Under each person:** your interrupt, on the box of whoever the caster is after, and your cleanse, lit when they carry something you can remove. A cast nobody can stop is grey.
+- **Your heals over time** with their time. The line turns yellow when it's time for the next one.
+- **Shields** as a pale line on the health, drawn by the game itself.
+- **Debuffs that change what you do:** do not cure this, heals land weaker, must be healed above a line, Hellfire.
+- **Your best next heal** is marked: Chain Heal on your Riptide, Holy Light on Oath of Light, Holy Shock on Light's Vigil, Swiftmend on Rejuvenation or Regrowth.
+- **Chain Heal's path:** a line across everybody it healed, with a star on each crit. Prayer of Healing and Wild Growth glow on everybody they reached.
+- **Out of sight, out of reach, too much healing:** said in the row of the person it's about.
+- **You're stunned or silenced:** it counts down, and can tell your group once.
+- **Click a dead friend** to revive them. Hold Shift over the button to see who should get up first.
+- **Your mana against the boss:** which of you two runs out first.
 
-Open `/bish mouse` and there are four chips along the bottom: **Assist**, **Attack**, **Warning**, **On My Way**, wearing the game's own icons. Click one, then click any mouse button — including the **wheel** — and it lives there.
+**In battlegrounds:** the enemy each of you is on, who most of you are on in gold, a red number on a friend with two or more enemies on them, and your side's best healer and killer (with BiS>OS).
 
-**The cell you click is who it pings.** Alt-click your own cell to ping Assist on yourself; put Attack on a button and click the target cell with a mob in it. Same gesture as healing, no radial menu, no mouse travel.
+## Mini action bars
 
-## Every healer keeps their own binds — and every spec
+Under the deck, as wide as the boxes: mana, food, your totems or your class's buffs, your big cooldowns, your trinkets, and in dungeons your potions, oil and elixirs with how many you carry. The first time, they ask what you want there. Point at one and it says why it lights up.
 
-Your druid and your priest never share: each character keeps its own binds and settings. BiS Healing also writes them into a macro called `BiSHealing` in **each character's own macro tab**, so they come back even after a crash. Please don't rename it. (`/bish keep` shows what's in it.)
+- **Trinkets, dragged in order.** Your first choice first, top and bottom. Out of a fight it puts on the first one that's ready. The same trinket can stand on both sides, and a used one stays on until its effect is over. Five sets: on the page, in the menu on Shift, or `/bish trinkets 2` in a macro.
+- **Totems** with their time. Hold Shift over one to swap it, or over CALL to see every set.
+- **Buffs:** a press finds whoever is missing it.
 
-**Dual spec? Each spec keeps its own binds.** Change spec and your mouse changes with you. The first time you're in a spec it starts with the binds you had, so nothing changes until you bind something there. The bind window shows which spec you're looking at. One spec: nothing changes.
+## Sounds and voices
 
-## Cockpit colours for classic
-
-Classic can wear cockpit colours: every cell drawn like one screen on an aircraft's instrument panel, with one colour rule: **green is fine, amber is a caution, red is a warning, cyan is information, magenta is what you've selected.**
-
-- **A dark screen** with a thin steel border.
-- **The name big on top**, in white, behind a small **lamp in their class colour**.
-- **Health as a gauge tape along the bottom**, in a dark track with quarter marks — **green, then amber, then red** as they get hurt.
-- **What they still need** in amber digits on the right, just above the tape.
-- **Heals on their way in cyan, a shield in white, overheal in orange** — all riding the tape.
-- **Your target in magenta**; **DEAD** in red, **OFFLINE** in amber.
-
-Cockpit colours are a choice inside classic, in the options' look row; plain classic puts every cell back at once. New installs start in plain classic.
-
-## The deck
-
-The deck puts **everything a healer looks at in one window**, and lets you switch off whatever you don't want.
-
-- **Across the top:** your tank, then **TARGET** and **ITS TARGET** - the enemy you're on in red, and whoever it is hitting. The tank spot goes to the game's tank, else BiS> now's, else the toughest player in your group.
-- **Your group** as health boxes with their names, in class colours, with heals on their way in cyan. Pets get a small box with a paw. Click to heal; every bind works on them.
-- **Under each person:** an interrupt for their target - it lights the moment that target casts, and the enemy's cast bar fills the row - and a box for each cure you have, lit when they carry something you can remove. A cast you can't interrupt wears a grey shield.
-- **The top row:** **LOS**, **RNG** and **OVH** light when a heal fails or would be wasted; a box shows when **you** are stunned, silenced or locked out, with a countdown. Tick **Say when I'm locked out** and your group hears "Stunned", "Silenced" or "Locked out" once - never closer than 10 seconds apart.
-- **The name header:** each name sits on a dark strip at the top of its box. Tick **Mana in name header** and the strip fills with that person's mana (rage for warriors, energy for rogues), with the percent at the right. **Your heals over time** - Rejuvenation, Regrowth, Renew, Power Word: Shield, Riptide and the rest - sit at its right end with the game's own countdown sweep. Only your own casts.
-- **The mana strip:** your mana, and a thin bar for each mana user in your group once they drop under half. When everyone is under, **Mana Tide glows**.
-- **Your tools:** your shield, Mana Tide, a mana potion, Mana Spring, a drink and food - each lights when it would keep you off empty. A **red outline** means click it now, **amber** means getting close. **Smart lit** keeps them dim until you need them; switch it off for **always lit**. They line up in columns over the totems: trinkets, the blue mana box, then your shield, food, Grounding and rez in an amber box.
-- **Your trinkets:** each one you wear sits in a pink box with its icon and the first word of its name. Click to use it; while it cools the time left takes the word's place and the box goes faint, and it flashes once when it's ready. **Hold Shift** over one and the trinkets in your bags drop down: pick one and it goes on (in a fight, it waits for the end). A **priority list** per slot (the TRINKETS tab) keeps your best one on: out of a fight it wears the best trinket that is ready or 30 seconds from it. A mana trinket lights up as your mana drops.
-- **Debuff cues:** a debuff that matters shows as one word across that person's bar - **HEAL PAST**, **DON'T HEAL**, **DISPEL** or **DON'T DISPEL** - and only what your class can act on. Icons for the rest sit after the name. Tank armor procs show on every box. A **heal past** line (off to start) marks how far to heal through a debuff like Grievous Garrote.
-- **Mana Tide, quietly:** one click drops it; click again to ping the totem so your group knows where to stand. Nothing goes in chat. Other BiS Healing users see a tag under your name.
-- **Heal cues:** the middle of a person's bar says heal them now, with this - **Chain Heal** on whoever has your Riptide, **Holy Light** on a paladin's Oath of Light, **Holy Shock** on Light's Vigil, **Swiftmend** on a druid's Rejuvenation or Regrowth while it's ready. On every box that person is in.
-- **A warlock hurting himself:** Hellfire shows as a fire under his name with the game's own countdown, and his box flashes; Life Tap shows a **TAP** tag.
-- **Revelation:** a gold **CRIT** on the synergy bar while the enchant says your next heal will crit.
-- **The synergy bar** on top: how many of your casts still land before that window closes, counted from your own cast time, haste and lag.
-- **DEAD, OFFLINE, AFK** in the middle of the bar, in dark red, grey and white.
-- **Dead at a glance (off to start, "Res icon"):** a dead box shows your res spell's icon - dim, lighting up with a red ring when you're in reach after the fight. Click the box to res them. Someone else already ressing (with a BiS addon) shows their name under it. A druid's Rebirth sits in the dead box while it's ready.
-- **Boss warnings (off to start):** when the game's own boss warning names someone in your group, their box lights up - a pulsing outline, red for the big warnings and amber for the rest, with the warning's icon in the middle, for a few seconds.
-- **Raids:** a **G1, G2...** tag in each box's corner, sort by tanks, group, class or health, groups as rows or columns - and when the boxes get small, the extras go first and the health bar stays.
-- **In a battleground:** a gold **MVP** square on the box of your side's best healer and best killer (with BiS>OS).
-- **Shamans:** your four totem buttons with timers - **hold Shift** over one and the other totems of its element drop down; let go on one to make the box drop it next - CALL / BRING / RECALL (hold **Shift** over CALL to see every Call with its totems: click one to make CALL drop that one, or **hold left-click** to save your four totem boxes into it), and after each Chain Heal **a bolt across the people it landed on** - gold for 3, amber for 2, red for 1, a star on each crit, and a fanfare when all three crit. **JMP** (off to start) keeps the fight's average of how many people each Chain Heal hit.
-- **Druids, priests, paladins and mages: the class row** (off to start, "Class buttons" and "Class timers"). Your group buffs as buttons in the middle - Mark of the Wild, Thorns, Fortitude, Divine Spirit, Shadow Protection, Arcane Intellect, your Seal. A click buffs the best person; the outline goes amber when someone's buff is nearly out and red when it's gone; Shift + click casts the raid version when you have its reagent, and **holding Shift** shows who needs it. Your big cooldowns - Innervate, Rebirth, Nature's Swiftness, Power Infusion, Fear Ward, Lay on Hands and more - count down in boxes either side, and a click casts them. Your spellbook decides what's on it.
-- **The black box** along the bottom.
-- **One window, four tabs:** the SWITCHES button opens **DECK** (BARE / LEAN / FULL and a switch for every part, plus width and height sliders and RESET), **CUES**, **DEBUFFS** and **TRINKETS**. It opens where you left it. Narrow it down to party-frame size and it stacks instead of overlapping.
-- **Move it** by its top strip; **resize** by dragging the bottom-right corner (Shift-drag for width). Out of a fight.
-
-Pick **the deck** in the options' look row. It and classic are the two looks.
-
-## BiS Cues: your cues, your way
-
-The deck window's **CUES** tab is one card for every cue - Hellfire, Life Tap, Revelation and the heal cues:
-
-- **Its look:** a word, the spell's icon, or a turning 3D model.
-- **Its sound and its voice:** a game sound, the spell or the person's name spoken, or nothing.
-- **The order** the cues stand in, and which are on. Only your class's cues are listed.
-- **Share it:** EXPORT gives a string, IMPORT takes one.
-- **Class effects**, each its own switch: a paladin's **Light's Vigil burst**, a priest's **Prayer of Mending hops** and **Prayer of Healing pulse**, a druid's **Wild Growth bloom** - drawn across the boxes your heal reached.
-
-Every cue starts off for a new player.
+A sound when your shield drops, when your best next heal changes, when Chain Heal crits on all three, or a voice that says the spell. All on one page, and you hear each one as you pick it.
 
 ## Heal with a controller
 
 `/bish pad on`, or **heal with a controller** in the options. The D-pad steps through your group (left and right jump a group of five), and A, B, X and Y are your left, right, middle and thumb binds on whoever is lit - with the pad's shift for your Shift binds. It works in a fight.
 
-## The cells
+## Classic
 
-One per person, and the groups can run **down or across**. Options: **groups: down / across / tanks**.
+The simple cells from before are still here: pick **Classic** under Frames. One cell per person, groups down, across or by role, the number they still need, heals on their way, cure boxes, and a click on a dead friend to revive them. They can wear cockpit colors, and these work there too:
 
-- **The first name on the top line** — "Kumlust", not "Kumlust Surname".
-- **A number on the bottom line: what they still need.** It counts heals already on their way, so two healers stop filling the same gap. Shortened (`3.2K`), and **blank at full health**. Prefer a **percentage**? Or nothing? Your choice.
-- **Heals on their way, and the overheal.** Incoming heals fill the missing health (cyan with cockpit colours, green in plain classic) and stop at the cell's edge. The part of a heal that would land on nobody shows as a bold band over the end of their health (orange with cockpit colours, magenta in plain classic), with a white tick where it starts — that is how much damage they can take before your heal stops being wasted. Mid-cast, cancel and re-cast until there is no magenta left - then every point of it lands.
-- **See your heal before you cast it.** Rest your mouse on someone and a fainter copy of the incoming colour shows how much your heal would add; if it runs into the cell's edge, that part would be overheal. Hold Shift, Ctrl or Alt to see that heal instead.
-- **Coloured by health**: green, amber below 70%, red below 35% — always with cockpit colours; in plain classic, class colour or by health, your pick.
-- **Cure boxes, down the left edge.** One small box per cure you know: Cure Poison and Cure Disease for a shaman, Dispel Magic and Cure Disease for a priest, Remove Curse and Cure Poison for a druid, Cleanse for a paladin. Click the box to cure that person, mid-fight too. When they pick up something that box can remove, the game draws its icon in the box and the box pulses teal, with the stack count in the corner. On Forever a cure takes one stack off, so the number is how many clicks are left. Each box lights only for its own kind, so the one lit is the one to click. Your mouse buttons stay free for heals. `/bish cures off` puts back a single marker instead.
-- **Your heals over time, with a countdown**: Renew for priests, Rejuvenation and Regrowth for druids, and **Riptide for shamans** — only your own casts, every rank. Each is found by name in your own spellbook, so it appears the day you train it and never before.
-- **Marker size**, 6 to 20 pixels.
-- **Dimmed when they're out of range** of your longest-reaching heal — every heal you have bound, plus your class's own — **including during a fight**, which is when you need it. The game keeps "can you reach them" secret in combat, so it is handed back to the game to pick the brightness from; the addon never learns who is reachable. You and your target are never dimmed. **How far it dims is yours**: `out of range` in the options, 20% to 90% (30% on a fresh install).
-- **Click a corpse to res it.** Out of combat, every click on a dead player's cell (any button, any modifier, even one with nothing bound) casts your res: Ancestral Spirit, Resurrection, Redemption, and for druids **Revive**, Forever's out-of-combat res. Rebirth is never cast for you; its long cooldown stays yours for a battle res. The moment they're up, or a fight starts, the cell is your binds again. `/bish res off` turns it off.
-- **No double res.** When another BiS healer starts a res, the corpse's cell says who: `rez: Chain`, until it lands or fails. Your own res casts are told to them the same way. Inside an instance fight the game hides these messages, and the cell just says DEAD.
-- **Role icons**, and the raid's Main Tank counts as a tank.
-- **A pyramid** (`/bish pyramid`): tanks on top, then damage, healers at the bottom. Melee sit above casters inside each band, and the bottom rows go half-width so a 40-man still reads as a pyramid.
-- **Size**: 60% to 160%. **Put it anywhere** — drag the header above the cells.
-
-## Who is who: the crosshairs
-
-Thick corner brackets with a tick in from each side, outlined so they read on any class colour.
-
-- **Gold on you** — or, with `/bish ring target` (**gold ring: me / target** in the options), **on whoever you have targeted** (magenta with cockpit colours, red in plain classic): their raid cell, the target cell and the tot cell when they are the same person.
-- **White on whoever your mouse is on** — hover a party or raid member's character in the world and their cell lights up, so you can see who that is on your frames.
-- **Target and mouse on the same person**: the corners stay red and the four ticks turn white.
-
-All of it keeps working inside dungeons and raids, where the game will not tell an addon who anyone is: the question is handed to the game and the game draws the mark. The mouse crosshair starts off on a new install: "mouse crosshair" in the options, or `/bish hover on`.
-
-## Cells you can add
-
-Each is a block of its own with a small `BiS>` bar: **drag it anywhere**, or **shift-click the bar** to send it round the grid. Two blocks never share a side. In the options window they are one row of switches — **cells: target · tot · mana**.
-
-- **target** — a cell for whoever you have targeted, taking your mouse binds like any other.
-- **tot** — and one beside it for *their* target. Useful for watching a tank's target.
-- **mana** — one short row per healer in the group, name and percent, you included.
-
-> The game keeps another player's mana secret from addons, even out of combat. This addon never learns the number — it asks the game for the percentage and hands it straight to the screen.
-
-## PvP mode: see what your team is hitting
-
-Switch on **PvP mode** in the options, or type `/bish pvp on` — or `/bish pvp bg` to have it only in battlegrounds and arenas.
-
-Beside each player's cell sits a small one with whoever **they** are targeting. Your groups keep the shape you picked: down (columns of 5), across or tanks.
-
-- **Click it and your binds cast on that target**, so you can hit what your team is hitting — your hostile binds on an enemy, your heals on a friend.
-- **Red for an enemy, green for a friend**, with the target's health on the bar. Hover it for the full name.
-- **The focus gets a gold edge.** When two or more of your team are on the same enemy, and more than on any other, that enemy's cells are edged in gold.
-- **Your interrupt, ready to press.** Each target cell carries your class's interrupt icon — Earth Shock, Kick, Pummel, Counterspell, Hammer of Justice, Silence, Bash, Spell Lock or Scatter Shot. It sits dim, and **lights up the moment that target starts casting or channelling** — with a gold glow, a bounce, or both (your pick: "cast alert" in the options). **Click the icon** and it casts your interrupt, at its cheapest rank, at that target — no bind needed. After you use it, a **cooldown sweep** runs over the icon until it's ready again. A cast the game marks as one you **can't interrupt** gets a grey shield over the icon. It only appears on enemies; a teammate targeting a friend keeps a plain cell. The game keeps the spell itself hidden from addons; this only tells you a cast is happening.
-
-Off by default for everyone. `/bish pvp off` turns it off.
-
-## A buff to watch on the whole group
-
-`/bish watch Lightning Shield` names a spell **you have trained**, and between pulls the header tells you when it is not up on anyone. `/bish watch off` stops it. Nothing is watched until you ask, and it never nags about a spell you do not have.
-
-**It works in a dungeon, which is the point.** The buff is asked for by spell id rather than by reading a unit's whole list of auras — and by id is the one aura question this client still answers inside an instance, where listing auras is refused outright even between pulls.
-
-**And it never reports a guess as a fact.** If the game is hiding a buff, that is "we cannot tell", not "it is not up". A hidden buff and a missing one look identical from here, and the difference matters when the addon is about to tell your raid something.
-
-## BiS> now — the button for the moment you are in
-
-**On the deck, BiS> now is part of the deck**: your shield, the res, food, drink, Mana Tide and the rest sit in its own button row, so there is nothing extra to place. In classic it is a small block you can drag anywhere - switch it on with `/bish now`.
-
-It starts with one button: **help**. It is faint while you are well, warms to amber as your health drops, and goes solid red low down, with its outline following — and **the colour is chosen by the game**, from health this addon is never allowed to read. Click it to ping for help at yourself. On your corpse it keeps a dimmer, slower glow, so somebody looking to res you can find you.
-
-More buttons arrive as you need them. Each earns its place the first time its moment happens, and the order learns: what keeps coming up drifts to the front, and help stays first.
-
-**Your shield, live in a fight.** A shaman gets a **Water Shield** button (a priest Inner Fire, and so on: whatever `/bish buff` watches). Full charges: the plain icon. Two left: it washes **yellow**. One: **orange**. Gone: the icon pulses **red**. Click it to put the shield back, mid-fight too. Your own buffs are secret to addons in a fight, so the addon never looks — the game draws the icon and picks the colour.
-
-**The next res, already aimed.** After a wipe, BiS> now carries your res with a name on it: the best person to get up next. Healers first, then priest, paladin, shaman, druid, mage, warlock, hunter, warrior, rogue. It skips anyone another healer is already ressing, anyone with a res on the way, and anyone who released. Click, and it moves on to the next. It is only there out of combat, while someone is down.
-
-**Weapon oil.** With a mana or wizard oil in your bags, an **Oil** button appears wearing its icon. One click puts your best oil on your main hand. It is lit while the weapon has none and dims once it does. Hover it for what the oil gives, read from the game itself, and how long it has left.
-
-**Buff buttons, for the group's buffs.** Type `/bish buffs` and BiS> now gets a button for each group buff you have trained: Power Word: Fortitude, Divine Spirit and Shadow Protection for a priest, Mark of the Wild and Thorns for a druid, Arcane Intellect for a mage. Your spellbook decides which, never your class, so a button turns up the day you train the spell.
-
-- **Only when it is needed.** A button shows out of combat, while someone in reach is missing that buff or has under 5 minutes of it left. Everyone covered: it goes.
-- **One click, the right person.** Missing it before running low, then tanks, then healers. Hover it to see who it is aimed at. Anyone AFK still gets the buff, but last.
-- **The rank they can take**, so a low-level player doesn't get "Target is too low level".
-- **Only in reach.** The game casts a buff on *you* when the person it was aimed at is out of range, and says nothing. So a button only aims at someone the game says you can reach, and looks again as people move.
-- **Thorns on tanks, Intellect and Spirit on mana users.** Shadow Protection is off until you want it (`/bish buffs shadow on`); any of them can be switched off the same way.
-- **Never a guess.** If the game is hiding someone's buffs, they count as "we cannot tell", not "missing". No button for a buff that might already be up.
-
-Off by default. Paladins are left out on purpose: Pally Power does blessings.
-
-## The header talks to you
-
-**Out of combat, the buff you keep forgetting.** `no Water Shield`, right there — one per healing class to start with, and only if you have actually trained it. `/bish buff <name>` watches something else. With BiS> now switched on, its shield button shows this instead, live, so the header stays quiet about it.
-
-**And a sound when it drops.** Your own buffs are secret to addons during a fight, so nothing can *look* — but the game will still make a noise for you. Switch it off in the options, or open the **sound id** drawer to put a different one in, with a **hear** button to try it.
-
-**In a fight, the five second rule.** Spend mana and a bar drains across the header over the five seconds until your regeneration comes back: `regen 100%` between casts, `regen 62%` while they're ticking. The numbers come from your own character sheet.
-
-> Honest about what it can't see: this client hides your own regeneration once a fight starts, so the header shows the last figure it was given, and says `regen ?` if it has never had one.
+- **PvP mode** (`/bish pvp on`, or `bg` for battlegrounds only): beside each cell, whoever that person is targeting, with your interrupt on it. The enemy two or more of you are on gets a gold edge.
+- **BiS> now** (`/bish now`): a small block with the button for the moment: your shield, food, a weapon oil, the next person to revive, and a ping for help.
+- **More cells:** your target, its target, and a row for each healer's mana.
 
 ## Quiet by default
 
@@ -323,41 +209,19 @@ One exception, and it is there so you are never left guessing: on some PCs the g
 
 ## Settings
 
-Left-click the minimap button for your mouse binds, right-click it for the options window — two columns, everything in it. Right-click again to close it. Hover the button and it says which click is which.
+Click the minimap button (the tablet), or type `/bish`. Nine pages: Frames, Layout, Controls, Action bars, Buffs and debuffs, Combat, Sound, Connected, General. Type what you want in its search. **Simple, Normal or Everything** sets it all in one press, and your own mix is kept.
 
-**Or find it in the game's options: Esc > Options > AddOns > BiS>.** Every BiS addon you have is listed there with what it has on. **BiS> Healing** has a full-page dashboard of its own: every section down the left — frames, binds & clicks, look, layout, target & pets, BiS> now, buff buttons, buff reminder, the channel — and the one you pick, big and readable on the right, with a big "mouse binds" button.
-
-**A new install starts quiet:** only the main job is on — the cells, your binds, cure boxes, your heals over time, click-a-dead-friend res and the gold ring. The mouse crosshair, the LOS flash, the buff-drop sound and the buff reminder start off, each one a switch away in the options. Already using it? Everything you had stays as it was.
-
-Or type:
+Out of a fight, drag the frames by their top strip, or by the corner to resize.
 
 | command | does |
 |---|---|
-| `/bish` | the options window |
-| `/bish mouse` | the mouse binds, heal and hostile side, and the ping chips |
-| `/bish efficiency` | mana for mana: every rank of your heals, and which one to spam |
+| `/bish` | the one window |
+| `/bish mouse` | your clicks |
+| `/bish trinkets` · `/bish trinkets 2` | your trinkets · put on set 2 |
+| `/bish setup` | the questions from the first time, on a pretend party |
+| `/bish efficiency` | every rank of your heals, and which one to spam |
 | `/bish clique` | let Clique handle the clicks, or take them back |
-| `/bish trinkets` | your trinket priority list — `why` says what it did last |
-| `/bish bosswarn on` · `off` · `test` | boss warnings on the deck boxes — `test` lights your own box |
-| `/bish now` | the BiS> now block |
-| `/bish buffs` | the buff buttons in BiS> now — `on`, `off`, or one buff: `fort`, `spirit`, `shadow`, `mark`, `thorns`, `int` with `on` or `off` |
-| `/bish cures` · `/bish res` | the cure boxes, and click-a-corpse-to-res: `on` or `off` |
-| `/bish watch <spell>` | a buff to watch on the group — `off` stops it |
-| `/bish target` · `/bish tot` · `/bish mana` | the cells you can add |
-| `/bish pets grid` · `own` · `off` | where pets go |
-| `/bish pvp on` · `bg` · `off` | PvP mode: each player's target beside them, always or only in battlegrounds and arenas |
-| `/bish buff Water Shield` | a buff on yourself: the shield button in BiS> now, or the header when that is off |
-| `/bish buffsound` | the sound when it drops — an id, `off`, `on`, `default`, `test` |
-| `/bish across` · `/bish grid` · `/bish pyramid` | groups across, down, or by role |
-| `/bish missing` · `/bish percent` · `/bish number off` | the number on the cells |
-| `/bish colour` · `/bish hots` · `/bish markers 14` · `/bish scale 90` | how it looks |
-| `/bish ring me` · `/bish ring target` | the crosshair on you, or red on your target |
-| `/bish hover on` · `off` | the white crosshair on whoever your mouse is on |
-| `/bish dim 40` | how far out-of-range cells dim, 20 to 90 |
 | `/bish center` · `/bish hide` · `/bish show` | where it is |
-| `/bish scan` · `/bish range` · `/bish regen` · `/bish overheal` | what this client will tell me right now |
-| `/bish byid` · `/bish ping` · `/bish curve` · `/bish control` · `/bish hits` | the same, in detail — for bug reports |
-| `/bish keep` | what's saved in your `BiSHealing` macro |
 | `/bish cpu` | which addons make your game hitch, and whether it is us |
 
 ## Why it works the way it does

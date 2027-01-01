@@ -1,5 +1,48 @@
 # BiS Healing
 
+## 2.0.0
+
+**New files: quit the game fully and start it again after updating** (a `/reload` is not enough).
+
+**The deck, built again from the ground up, for every class.** Your clicks, your trinkets and your place come along. A bare deck stays bare. If you like the classic cells, they're still here.
+
+**The boxes**
+
+- **The whole health bar heals.** Nothing sits on it that takes a click. What needs a press stands in the bar under it or on top of the deck.
+- **The bar under the health tells you what matters about that person:** their mana, a cast on its way to them, your interrupt, your cleanse. An interrupt or a cleanse fills its whole piece of the bar, so it's easy to hit.
+- **Heals over time, with their time.** Which one of yours runs out first, and a line that turns yellow when it's time for the next heal.
+- **Shields, drawn by the game itself,** and healing that a debuff will swallow.
+- **The order makes sense.** The main tank on top and bigger, with the target beside it, then tanks, melee, ranged, healers. It changes only between fights.
+- **Battlegrounds:** the enemy each of you is on, who most of you are on, and a red number on a friend with two or more enemies on them.
+
+**In a fight**
+
+- **Who gets hit next.** A line under your mana fills up to the boss's next swing. Press your heal at the green mark and it lands right after the hit. Off for a boss it can't read.
+- **The boss's face** on whoever its spell is for, and what the boss does next, a few seconds before.
+- **Numbers that pop.** What hits you on your left, what heals you on your right, and the heal under each person for a second. Try it: Combat > Show me.
+- **A missing buff rolls in on top**, one at a time, ready to press. Your own list, any class.
+- **You're stunned or silenced:** it counts down.
+
+**Your buttons**
+
+- **Mini action bars** under the deck: mana, totems, buffs to give, cooldowns, trinkets, and in dungeons your potions and oils with how many you carry. They ask you what you want there.
+- **Trinkets: drag them in order.** Squares for the top and the bottom one, first choice first. The same trinket can stand on both sides. Right-click sends it back. A used trinket stays on until its effect is over. Five sets, also in the menu on Shift, or `/bish trinkets 2` in a macro.
+- **Your clicks: drag your spells on.** Friend or enemy on top, then No key, Shift, Ctrl and Alt. Drop Nature's Swiftness onto a heal and it goes off first, then the heal.
+
+**One window for all of it**
+
+- `/bish` opens it. Nine pages, a search, and a pretend party beside it that shows each change at once. Simple, Normal or Everything in one press, and your own mix is kept.
+- **The first time, the deck introduces itself,** one piece at a time: yes, no, or try it.
+
+**Also**
+
+- **Your clicks no longer need a macro.** They are in the game's own saved file. If you have an old macro called BiSHealing, you can delete it. The roster's macro stays.
+- **Res after a wipe:** who is on whom, and a list on Shift.
+- **A minimap button you can tell apart:** a tablet with your spec's sign.
+- Names the game keeps secret in battlegrounds no longer stop the deck half way.
+
+Some of this is young. If a piece gets in your way, every one of them has a switch.
+
 ## 1.15.0
 
 - **Boss warnings on the deck (off to start):** tick "Boss warnings" in the deck window's BOSS group. When the game's own boss warning names someone in your group, their box lights up: a pulsing outline, red for the big warnings and amber for the rest, with the warning's icon in the middle, for 3 to 8 seconds. Nothing goes to chat.
