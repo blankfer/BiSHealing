@@ -12,7 +12,10 @@
     G.Picture(owner, layer, r)    a picture with round corners over its whole owner: p:Cover(file, w/h of what is painted, fx, fy, { l, r, t, b } = where it sits in its file) = cut to fit, never stretched (minor 2; the last one 4)
     G.Text(parent, size, name)    words
     G.Key(parent, o)              a key: { word, fn, kind = "fill" | "card" | "quiet", tip = { a, b }, w, h, size }
-    G.Window(o)                   { name, title, w, h, min = {w, h}, place = fn(pos) -> pos, max = fn(on), size = fn(w, h), close = fn, night }
+    G.Line(parent, size, o)       A LINE THAT SAYS WHAT IS GOING ON and rolls to the next thing (minor 10): l:Say("3 to go") or l:Say({ "last call, ", { "5", "gold" } });
+                                  only the piece that is different rolls. You anchor it LEFT and RIGHT, it cuts at its right edge. o = { night, name = colour, cursor }
+    G.Window(o)                   `says = true` = its top line is such a line after a gold BiS>: f.line (anchor its RIGHT to your leftmost key), f:Say(words)
+                                  { name, title, w, h, min = {w, h}, place = fn(pos) -> pos, max = fn(on), size = fn(w, h), close = fn, night }
                                   f:Into(host, at) = it stands INSIDE another window from now on (a laptop's desktop; minor 2), f:Into(nil) = on the screen again;
                                   f:Front() = before its neighbours
     G.OnLook(fn)                  told after a change
@@ -23,7 +26,7 @@
 ]]
 BiSTheme = BiSTheme or {}
 local T = BiSTheme
-local MINOR = 8                                            -- 7 (26 Dec): slide to power off (G.PowerSlide), the power sign
+local MINOR = 10                                           -- 7 (26 Dec): slide to power off (G.PowerSlide), the power sign
                                                            -- 6 (26 Dec): a UI scale set after the login (G.Scaled)
                                                            -- 5 (26 Dec): words in the letters the player picked (Letters.lua)
 if (T.GLASS_MINOR or 0) >= MINOR or not T.Letters then return end
@@ -69,7 +72,19 @@ function G.Hex(name, night)
   if name == "onFill" and not hex.onFill then name = "ground" end      -- (a look from before: its key is gold, and white on gold cannot be read)
   return hex[name] or hex[A[name]] or T.hex and (T.hex[name] or T.hex[A[name]]) or hex.ink or T.hex and T.hex.ink or "ffffff"
 end
+local readable = {}
 function G.rgb(name, night)
+  local cc = type(name) == "string" and name:match("^%u+$") and RAID_CLASS_COLORS and RAID_CLASS_COLORS[name]
+  if type(cc) == "table" and type(cc.r) == "number" then       -- (minor 9: a class is a colour here too, made readable on the ground it stands on)
+    local on, K = G.Hex("sunken", night), T.DeckLook
+    local x = readable[name]
+    if not x or x.on ~= on then
+      local r, g, b = tonumber(on:sub(1, 2), 16) / 255, tonumber(on:sub(3, 4), 16) / 255, tonumber(on:sub(5, 6), 16) / 255
+      x = K.Readable and { K.Readable(cc.r, cc.g, cc.b, on, r + g + b < 1.5) } or { cc.r, cc.g, cc.b }
+      x.on = on readable[name] = x
+    end
+    return x[1], x[2], x[3]
+  end
   local h = G.Hex(name, night)
   return tonumber(h:sub(1, 2), 16) / 255, tonumber(h:sub(3, 4), 16) / 255, tonumber(h:sub(5, 6), 16) / 255
 end
@@ -304,6 +319,156 @@ function G.Text(parent, size, name, o)
   return s
 end
 
+--- THE TOP LINE AS A TERMINAL (Arn, 1 Jan 2027: "the only thing i like about the old window is the header looks like a real terminal that changes
+--- depending on what the game is doing"; picked ROLLED of three, https://claude.ai/artifact/PFeuQVmLpuPjCQ9AHNB8Cb). Words in pieces: as many pieces
+--- as before = only those that are different roll up, the others stand or step aside; another number of pieces = the whole line rolls.
+--- Nothing runs while nothing rolls. The cursor blinks by the client's own animation.
+G.LINE = { secs = 0.32, space = 0.3 }
+local function pieces(words, name)
+  local out = {}
+  for _, p in ipairs(type(words) == "table" and words or { words }) do
+    local s, ink = p, name
+    if type(p) == "table" then s, ink = p[1], p[2] or name end
+    s = tostring(s == nil and "" or s)
+    -- (spaces at a piece's ends are a gap of ours: the client does not count them alike everywhere)
+    local a, mid, z = s:match("^( *)(.-)( *)$")
+    if mid ~= "" then out[#out + 1] = { s = mid, ink = ink, before = #a, after = #z } elseif out[#out] then out[#out].after = out[#out].after + #a end
+  end
+  return out
+end
+function G.Line(parent, size, o)
+  o, size = o or {}, size or 13
+  local l = CreateFrame("Frame", nil, parent)
+  l:SetHeight(o.h or size + 9)
+  if l.SetClipsChildren then l:SetClipsChildren(true) end
+  local box = CreateFrame("Frame", nil, l)                 -- (a frame cuts its children: the words are a child's)
+  box:SetAllPoints(l)
+  l.now, l.old, l.free, l.said = {}, {}, {}, ""
+  if o.cursor ~= false then
+    l.cur = G.Wear(box:CreateTexture(nil, "ARTWORK"), "ground", "dim", 1, o.night)
+    l.cur:SetSize(math.floor(size * 0.55), 2)
+    local g = ask(l.cur.CreateAnimationGroup, l.cur)
+    local on = g and ask(g.CreateAnimation, g, "Alpha")
+    local off = g and ask(g.CreateAnimation, g, "Alpha")
+    if on and off then
+      on:SetFromAlpha(1) on:SetToAlpha(1) on:SetDuration(0.5) on:SetOrder(1)
+      off:SetFromAlpha(0) off:SetToAlpha(0) off:SetDuration(0.5) off:SetOrder(2)
+      g:SetLooping("REPEAT")
+      l.blink = g
+    end
+  end
+  local function wide(fs, s)
+    local v = ask(fs.GetUnboundedStringWidth or fs.GetStringWidth, fs)
+    return type(v) == "number" and v > 0 and v or #s * size * 0.55
+  end
+  local function put(p, x, y)
+    if p.x == x and p.y == y then return end
+    p.x, p.y = x, y
+    p.fs:ClearAllPoints()
+    p.fs:SetPoint("LEFT", box, "LEFT", x, y)
+  end
+  local function drop(list) for i = #list, 1, -1 do local p = list[i] p.fs:Hide() l.free[#l.free + 1] = p.fs list[i] = nil end end
+  local function cursor(x) if l.cur and l.curX ~= x then l.curX = x l.cur:ClearAllPoints() l.cur:SetPoint("LEFT", box, "LEFT", x, 3 - math.floor(size / 2)) end end
+  local function stand(k)                                   -- 0 = as it was, 1 = as it is
+    local high, e = l:GetHeight() or size + 9, 1 - (1 - k) ^ 3
+    for _, p in ipairs(l.old) do put(p, p.x, high * e) end
+    for _, p in ipairs(l.now) do put(p, p.from and p.from + (p.to - p.from) * e or p.to, p.new and high * (e - 1) or 0) end
+    cursor((l.endFrom or l.endAt) + (l.endAt - (l.endFrom or l.endAt)) * e)
+  end
+  local function done()
+    l:SetScript("OnUpdate", nil)
+    l.t = nil
+    drop(l.old)
+    for _, p in ipairs(l.now) do p.new, p.from = nil, nil end
+    l.endFrom = nil
+    stand(1)
+  end
+  local function room() local v = ask(l.GetWidth, l) return type(v) == "number" and v > 1 and v - (l.cur and size * 0.55 + 3 or 0) or nil end
+  --- Where every piece stands, and what has no room cut: the piece at the edge ends in "...", the ones after it go.
+  local function lay(list)
+    local x, most, gap = 0, room(), size * G.LINE.space
+    for i, p in ipairs(list) do
+      p.to = x + p.before * gap
+      p.fs:SetText(p.s)
+      local w = wide(p.fs, p.s)
+      if most and p.to + w > most then
+        local s = p.s
+        while s ~= "" and p.to + wide(p.fs, s .. "...") > most do
+          s = s:gsub("[%z\1-\127\194-\244][\128-\191]*$", "")
+          p.fs:SetText(s .. "...")
+        end
+        local bare = s == "" and i > 1                     -- (not even one letter: it ends before this piece)
+        x = bare and p.to - p.before * gap or p.to + wide(p.fs, s .. "...")
+        for j = #list, bare and i or i + 1, -1 do list[j].fs:Hide() l.free[#l.free + 1] = list[j].fs list[j] = nil end
+        l.cut = true
+        break
+      end
+      x = p.to + w + p.after * gap
+    end
+    l.endAt = x + 2
+  end
+  --- Say this from now on. Answers whether it is something else than before. `still` = just there, without the roll.
+  function l:Say(words, still)
+    local list, key = pieces(words, o.name or "ink"), {}
+    for i, p in ipairs(list) do key[i] = (" "):rep(p.before) .. p.s .. (" "):rep(p.after) end
+    local said = table.concat(key):gsub("^ +", ""):gsub(" +$", "")
+    for i, p in ipairs(list) do key[i] = p.ink .. ":" .. key[i] end
+    key = table.concat(key, "\1")
+    if key == self.key then return false end
+    if self.t then done() end
+    local was = self.now
+    local same, first = #was == #list and #list > 0, self.key == nil
+    self.key, self.said, self.words, self.cut, self.now = key, said, words, nil, list
+    self.endFrom = self.endAt
+    for i, p in ipairs(list) do
+      local w = same and was[i] or nil
+      if w and w.s == p.s and w.ink == p.ink then
+        p.fs, p.x, p.y, p.from = w.fs, w.x, w.y, w.x
+      else
+        p.fs = table.remove(self.free) or G.Text(box, size, p.ink, { how = "LEFT", night = o.night })
+        G.Wear(p.fs, "ink", p.ink, nil, o.night)
+        p.new = true
+        p.fs:Show()
+        if w then self.old[#self.old + 1] = w end
+      end
+    end
+    if not same then for _, w in ipairs(was) do self.old[#self.old + 1] = w end end
+    lay(list)
+    if still or first or not self:IsVisible() then done() return true end
+    self.t = 0
+    stand(0)
+    self:SetScript("OnUpdate", function(_, elapsed)
+      self.t = self.t + elapsed
+      if self.t >= G.LINE.secs then done() else stand(self.t / G.LINE.secs) end
+    end)
+    return true
+  end
+  --- Measured again: other letters, another width.
+  function l:Again()
+    if not self.key then return end
+    local words = self.words
+    drop(self.old) drop(self.now)
+    self.key = nil
+    self:Say(words, true)
+  end
+  T.Letters.OnChange(function() l:Again() end)
+  l:SetScript("OnSizeChanged", function(_, w) 
+    w = math.floor((w or 0) + 0.5)
+    if w == l.wide then return end
+    l.wide = w
+    local most = room()
+    if l.cut or l.endAt and most and l.endAt - 2 > most then l:Again() end      -- (what fits goes on rolling: a key beside it grew)
+  end)
+  l:SetScript("OnShow", function()
+    if l.blink then l.blink:Play() end
+    l:Again()
+    if not l.asked and C_Timer and C_Timer.After then l.asked = true C_Timer.After(0.6, function() l:Again() end) end      -- (a font file may come late: measured once more)
+  end)
+  l:SetScript("OnHide", function() if l.t then done() end end)
+  if l.blink then l.blink:Play() end
+  return l
+end
+
 --- A thin round rim and the ground in it: what stands on another ground of nearly the same colour.
 function G.Pane(f, name, radius, o)
   o = o or {}
@@ -424,13 +589,19 @@ function G.Window(o)
     local now = ask(GetTime) or 0
     if f.tapped and now - f.tapped < 0.35 then f.tapped = nil f:Max(not f.isMax) else f.tapped = now end
   end)
-  f.title = G.Text(h, 13, "ink", { how = "LEFT", text = o.title, night = o.night })
+  f.title = G.Text(h, 13, o.says and "gold" or "ink", { how = "LEFT", text = o.title or o.says and "BiS>" or nil, night = o.night })
   f.title:SetPoint("LEFT", h, "LEFT", 14, 0)
   f.x = G.Sign(h, "x", function() if o.close then o.close() else f:Hide() end end, { "Close" }, o.night)
   f.x:SetPoint("RIGHT", h, "RIGHT", -8, 0)
   if o.max then
     f.big = G.Sign(h, "max", function() f:Max(not f.isMax) end, { "The whole screen, and back" }, o.night)
     f.big:SetPoint("RIGHT", f.x, "LEFT", -6, 0)
+  end
+  if o.says then                                           -- (no mouse of its own: the top line is still what you drag the window by)
+    f.line = G.Line(h, 13, { night = o.night })
+    f.line:SetPoint("LEFT", f.title, "RIGHT", 6, 0)
+    f.line:SetPoint("RIGHT", f.big or f.x, "LEFT", -10, 0)
+    function f:Say(words, still) return self.line:Say(words, still) end
   end
   f.body = CreateFrame("Frame", nil, f)
   f.body:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -G.HEAD) f.body:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 0, 0)

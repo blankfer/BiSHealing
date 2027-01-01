@@ -42,8 +42,8 @@
 ]]
 BiSTheme = BiSTheme or {}
 local T = BiSTheme
-if (T.SETTINGS_MINOR or 0) >= 4 then return end
-T.SETTINGS_MINOR = 4
+if (T.SETTINGS_MINOR or 0) >= 5 then return end
+T.SETTINGS_MINOR = 5      -- 5 (1 Jan 2027): a key whose name changed keeps what the player bound (T.Keys, at the foot)
 
 -- palette fallback: only when this file is embedded and no other BiSTheme file ran (as the others do)
 if not T.rgb then
@@ -836,4 +836,102 @@ function T.OpenSettings(addon)
   local id = categoryID(cat)
   if id == nil then return false end
   return pcall(S.OpenToCategory, id) and true or false
+end
+
+-- ------------------------------------------------------------------ THE KEYS (1 Jan 2027)
+-- The game's keybindings page reads _G["BINDING_NAME_<key>"] outside securecall; a global an addon wrote taints the rest of
+-- that draw, and the push-to-talk row is then refused with that addon's name on it. So a key of ours carries its readable
+-- text AS its name (<Binding name="Shell console">) and no global. Its old name stays in Bindings.xml with hidden="true":
+-- a key saved under it works on, whatever happens here. This moves it to the new name, once:
+--
+--   BiSTheme.Keys("BiSShell", { { key = "Shell console", old = "BISSHELL_CONSOLE" },
+--                               { key = "Res the next one", old = "CLICK BiSHealingResNext:LeftButton", click = "BiSHealingResNext" } })
+--
+-- `click`: a secure button cannot be pressed from a key's own script. The line on the page then only HOLDS the key, and the key
+-- is pointed at the button by an override. Never in a fight (a binding is protected there): it is done when the fight ends.
+-- While the game's options stand open nothing is moved: saving would save what the player has not said OK to yet.
+T.keySets = T.keySets or {}
+T.keyOwners = T.keyOwners or {}
+T.keysMoved = T.keysMoved or {}
+
+local function keysOf(name)
+  local get = rawget(_G, "GetBindingKey")
+  if not get then return {} end
+  local all = { pcall(get, name) }
+  local out = {}
+  if all[1] then
+    for i = 2, #all do
+      if type(all[i]) == "string" and all[i] ~= "" then out[#out + 1] = all[i] end
+    end
+  end
+  return out
+end
+
+local function optionsOpen()
+  local sp = rawget(_G, "SettingsPanel")
+  if not (sp and sp.IsShown) then return false end
+  local okS, shown = pcall(sp.IsShown, sp)
+  return (okS and shown) and true or false
+end
+
+local function moveKey(e)
+  local set = rawget(_G, "SetBinding")
+  if not (e.old and set) then return 0 end
+  local n = 0
+  for _, k in ipairs(keysOf(e.old)) do
+    local okM, done = pcall(set, k, e.key)
+    if okM and done ~= false then
+      n = n + 1
+      T.keysMoved[e.key] = k
+    end
+  end
+  return n
+end
+
+local function pointKey(e)
+  local clear, point = rawget(_G, "ClearOverrideBindings"), rawget(_G, "SetOverrideBindingClick")
+  if not (e.click and clear and point and rawget(_G, e.click)) then return false end
+  local keys = keysOf(e.key)
+  local now = table.concat(keys, " ")
+  local o = T.keyOwners[e.key]
+  if not o then
+    if now == "" then return false end
+    o = CreateFrame("Frame")
+    T.keyOwners[e.key] = o
+  end
+  if o.now == now then return false end      -- (an override is an UPDATE_BINDINGS too: only what changed)
+  o.now = now
+  clear(o)
+  for _, k in ipairs(keys) do point(o, false, k, e.click, "LeftButton") end
+  return true
+end
+
+--- All of them, now. Answers how many keys were moved, or nil in a fight.
+function T.KeysNow()
+  if T.keysBusy then return 0 end
+  if InCombatLockdown and InCombatLockdown() then return nil end
+  T.keysBusy = true
+  local moved, open = 0, optionsOpen()
+  for _, list in pairs(T.keySets) do
+    for _, e in ipairs(list) do
+      if not open then moved = moved + moveKey(e) end
+      pointKey(e)
+    end
+  end
+  if moved > 0 then
+    local which, save = rawget(_G, "GetCurrentBindingSet"), rawget(_G, "SaveBindings")
+    local okW, set = pcall(which)
+    if save and okW and (set == 1 or set == 2) then pcall(save, set) end
+  end
+  T.keysBusy = nil
+  return moved
+end
+
+function T.Keys(addon, list)
+  T.keySets[addon] = list
+  if T.keyFrame then return end
+  local f = CreateFrame("Frame")
+  T.keyFrame = f
+  for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "UPDATE_BINDINGS", "PLAYER_REGEN_ENABLED" }) do f:RegisterEvent(ev) end
+  f:SetScript("OnEvent", function() T.KeysNow() end)
 end

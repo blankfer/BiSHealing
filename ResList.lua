@@ -286,7 +286,8 @@ function RL.MakeKey()
     return b
 end
 RL.MakeKey()
-if BiSTheme and BiSTheme.Keys then BiSTheme.Keys("BiSHealing", RL.KEYS) end
+function RL.TellKeys() if BiSTheme and BiSTheme.Keys then BiSTheme.Keys("BiSHealing", RL.KEYS) return true end end
+RL.TellKeys()
 
 -- the deck's RES button picks again at the press too (its tick re-aims every 2 s; a press cannot wait for it)
 local function hookRes()

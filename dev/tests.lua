@@ -10449,7 +10449,13 @@ do
         ok(xml:find('<Binding name="' .. e.key .. '"', 1, true), "on the page: " .. e.key)
         ok(e.click == "BiSHealingResNext" or xml:find('<Binding name="' .. e.old .. '" hidden="true">', 1, true), "its old name still works, hidden: " .. e.old)
     end
-    ok(BiSTheme.keySets and BiSTheme.keySets.BiSHealing == RL.KEYS, "the library moves what the player bound")
+    do      -- (the library is not loaded in this suite: a stand-in hears what it is told)
+        local had, heard = rawget(_G, "BiSTheme"), nil
+        _G.BiSTheme = { Keys = function(who, list) heard = { who, list } end }
+        RL.TellKeys()
+        _G.BiSTheme = had
+        ok(heard and heard[1] == "BiSHealing" and heard[2] == RL.KEYS, "the library is told what moved")
+    end
     ok(select(2, xml:gsub('header="', "")) == 1, "its heading is named once: the client warns about a second one at every login")
     key:GetScript("PreClick")(key)
     ok(key:GetAttribute("unit") == "party3" and key:GetAttribute("*spell1") == "Ancestral Spirit", "press 1: the priest",
