@@ -1409,7 +1409,7 @@ local ALLOWED_GLOBALS = {
     -- it here (the source check "no file writes a Blizzard global outright" guards the client side)
     SlashCmdList = true,
     -- the res key's line in the game's Key Bindings, under BiS>Keybinds (ResList.lua + Bindings.xml, 14 Dec 2026)
-    BINDING_HEADER_BISHEALING = true, BINDING_NAME_BISHEALING_VIP = true, ["BINDING_NAME_CLICK BiSHealingResNext:LeftButton"] = true,
+    BINDING_HEADER_BISHEALING = true,
 }
 do
     local leaked = {}
@@ -10441,10 +10441,15 @@ do
     -- THE KEY: the pick is made AT THE PRESS - press, press, press walks the list
     local key = _G.BiSHealingResNext
     ok(key and RL.key == key, "the hidden res key exists by name (for the binding)")
-    ok(_G["BINDING_NAME_" .. RL.BINDING] == "Res the next one", "named in the game's Key Bindings")
+    ok(RL.BINDING == "Res the next one" and _G["BINDING_NAME_" .. RL.BINDING] == nil, "its name IS the words in the game's Key Bindings: no Lua global, it would taint that page")
     local f = assert(io.open("Bindings.xml"))
     local xml = f:read("*a") f:close()
     ok(xml:find(RL.BINDING, 1, true) and xml:find("BiS&gt;Keybinds", 1, true), "Bindings.xml puts it under BiS>Keybinds")
+    for _, e in ipairs(RL.KEYS) do
+        ok(xml:find('<Binding name="' .. e.key .. '"', 1, true), "on the page: " .. e.key)
+        ok(e.click == "BiSHealingResNext" or xml:find('<Binding name="' .. e.old .. '" hidden="true">', 1, true), "its old name still works, hidden: " .. e.old)
+    end
+    ok(BiSTheme.keySets and BiSTheme.keySets.BiSHealing == RL.KEYS, "the library moves what the player bound")
     ok(select(2, xml:gsub('header="', "")) == 1, "its heading is named once: the client warns about a second one at every login")
     key:GetScript("PreClick")(key)
     ok(key:GetAttribute("unit") == "party3" and key:GetAttribute("*spell1") == "Ancestral Spirit", "press 1: the priest",
