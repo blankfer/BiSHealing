@@ -1,4 +1,4 @@
-# BiS Healing — CurseForge page text (2.0.0)
+# BiS Healing — CurseForge page text (2.0.1)
 
 Paste everything below the line into the project description
 (CurseForge → BiS Healing, project 1703250 → Edit → Description).
@@ -126,7 +126,7 @@ Every class can use it. Healers get their heals, and everybody gets interrupts, 
 - **The order makes sense.** The main tank on top and bigger, with the target beside it, then tanks, melee, ranged, healers. It only changes between fights.
 - **Who gets hit next.** A line under your mana fills up to the boss's next swing. Press your heal at the green mark and it lands right after the hit.
 - **The boss's face** on whoever its spell is for, and what the boss does next, a few seconds before.
-- **Numbers that pop:** what hits you on your left, what heals you on your right, and the heal under each person for a second.
+- **Numbers that pop:** what hits you on your left, what heals you on your right, and the heal under each person for a second. Off until you turn it on, under Combat.
 - **A missing buff rolls in on top,** one at a time, ready to press. Your own list.
 - **One window for every setting,** with a search and a pretend party that shows each change at once.
 - **The first time, it introduces itself,** one piece at a time: yes, no, or try it.

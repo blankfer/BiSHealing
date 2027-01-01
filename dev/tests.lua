@@ -28275,6 +28275,12 @@ end)()
     local function up(u) local w = box(u).spark return w and w:IsShown() and w or nil end
     local function said(side) local out = {} for _, s in ipairs(SX.f and SX.f.slots[side] or {}) do if s:IsShown() then out[#out + 1] = s end end return out end
 
+    -- nobody asked for them: off, and it hears nothing (1 Jan 2027: a player had them without turning them on)
+    people(5)
+    for _, k in ipairs({ "sparks", "sparkrow", "sparkdry", "sparklit" }) do ok(RD.Sw(k) == false, k .. " starts off") end
+    ok(SX.ev.UNIT_COMBAT ~= true and SX.ev.casts ~= true and SX.ev.COMBAT_TEXT_UPDATE ~= true, "off: it hears nothing")
+    for _, k in ipairs({ "sparks", "sparkrow", "sparkdry", "sparklit" }) do RD.SetSw(k, true) end
+
     -- five people: every number shows, under whom it happened to
     people(5)
     ok(SX.ev.UNIT_COMBAT == true and SX.ev.casts == true, "it listens")
