@@ -145,6 +145,7 @@ local function db()
     -- Arn, twice in ten minutes - "it did it to left click i put it back on mousewheel", then
     -- "reloaded and it put it back on left click". Asking Keep first means a remembered bind
     -- makes the mouse non-empty, and seeding never runs at all.
+    if NS.FK and NS.FK.FileBack() then FM.asked = true end         -- (this character's saved file came back: an empty mouse in it is meant, no old macro fills it. FK.Needed)
     if not FM.asked and not next(d.binds) then
         if NS.FK and NS.FK.Ready and NS.FK.Ready() then
             local kept, settings = nil, nil
@@ -1186,13 +1187,7 @@ local function keep(d)
     -- since. The next session's FM.Reconsider then took their ranks for our guess (see there).
     d.bindsSeeded = nil
     if NS.FK and NS.FK.Save then
-        -- SAID, NOT SILENT (14 Oct 2026, Arn's cousin: a Nature's Swiftness bind "not saving").
-        -- A full macro sheds its LAST binds, and they were gone at the next load with no word.
-        local done, dropped = NS.FK.Save(d.binds)
-        if done and type(dropped) == "number" and dropped > 0 and NS.Print then
-            NS.Print("|cfff08cb0%d bind(s) did not fit in the save macro|r and will be gone after a reload"
-                .. " - /bish keep shows which", dropped)
-        end
+        NS.FK.Save(d.binds)                                   -- (the saved file keeps them; the macro only where that file is missing)
     end
     if NS.Announce then NS.Announce("BiSHealing_BindsChanged") end   -- API.lua, for other addons
 end

@@ -209,6 +209,7 @@ function FI.Save(simple)
     FI.trial, FI.step = nil, nil
     FI.Pause()
     FI.waits = nil
+    if NS.TB and r.setup ~= "open" then NS.TB.KeepMix() end
     local apply = RD.SwApply
     RD.SwApply = function() end
     for k, v in pairs(t) do if k ~= "sort" then RD.SetSw(k, v) end end
@@ -217,8 +218,25 @@ function FI.Save(simple)
     r.setup, r.later = "done", next(later) and later or nil
     local kept = AS.Kept()
     for _, k in ipairs({ "ctimers", "cbtns" }) do if not later.mini then kept[k] = t[k] and "yes" or "no" end end
+    if simple and NS.TB then                                  -- (the same as "Simple" in the settings)
+        local mix = r.mix
+        NS.TB.SetHowMuch("bare")
+        r.simple, r.mix = nil, mix
+    end
     RD.SwApply()
     AS.Look()
+    return true
+end
+--- Somebody opens the settings, hides the deck or picks the old frames while the questions stand: they are over. What was answered stays; the rest is theirs to find. (31 Dec 2026, the bug hunt: the
+--- presses were saved unseen, and the next answer wrote over them.)
+function FI.Close()
+    if FI.closing or not FI.Wants() then return false end
+    FI.closing = true
+    if radar().setup == "open" then
+        FI.Save(next(FI.asked) == nil)
+        radar().later = nil
+    else FI.Stop() end                                        -- (asked for again by you: nothing was changed yet)
+    FI.closing = nil
     return true
 end
 

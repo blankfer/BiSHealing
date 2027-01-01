@@ -213,6 +213,7 @@ local function newFrame(kind, name, parent)
         self.__unitFilter[e] = units
     end
     function f:UnregisterEvent(e) if self.__events then self.__events[e] = nil end end
+    function f:IsEventRegistered(e) return self.__events ~= nil and self.__events[e] == true end
     function f:SetAttribute(k, v) self.__attrs[k] = v end
     function f:GetAttribute(k) return self.__attrs[k] end
     -- (23 Nov 2026: OnShow / OnHide run, as the client's do - a tag hidden by its own timer put the cue back only in the client)
@@ -1392,6 +1393,9 @@ do
     toc:close()
 end
 ok(#LOADED >= 8, "the TOC's files all load: " .. #LOADED)
+-- THE SPARE MACRO (Keep.lua, FK.Needed): these tests were written for a game that gives no saved file back, and still play it; the section KEEPFILE plays the one there is
+STATE.fkReal = { Needed = NS.FK.Needed, FileBack = NS.FK.FileBack }
+NS.FK.Needed, NS.FK.FileBack = function() return true end, function() return false end
 -- TWO DECKS (27 Dec 2026): everything up to THE RULER'S DECK at the end checks the old one (`/bish deck old`)
 NS.RU.old = true
 
@@ -6408,21 +6412,6 @@ do
         for i = 10, 13 do BOOK[i] = nil end
         FM.Clear("shift-", "left")
         FM.Set("", "left", "Spell331")        -- as the checks below this one left it
-    end
-    -- A FULL SAVE MACRO SAYS SO (14 Oct 2026): binds that do not fit used to vanish at the next load
-    -- with no word (Arn's cousin, a Nature's Swiftness bind "not saving")
-    do
-        local keepSave, from = NS.FK.Save, #SAID
-        NS.FK.Save = function() return true, 2 end
-        FM.Set("alt-", "button5", "Healing Wave")
-        local said = table.concat(SAID, " / ", from + 1)
-        ok(said:find("2 bind(s) did not fit in the save macro", 1, true), "binds that did not fit: said, with /bish keep to see which", said)
-        from = #SAID
-        NS.FK.Save = function() return true, 0 end
-        FM.Set("alt-", "button5", "Healing Wave")
-        ok(#SAID == from, "everything fits: nothing said")
-        NS.FK.Save = keepSave
-        FM.Clear("alt-", "button5")
     end
 
     FM.Set("shift-", "right", "Chain Heal")
@@ -21357,7 +21346,8 @@ do
         ;(function()
             local FI, AS, ST, FG2, EN, say = NS.FI, NS.AS, NS.Studio, NS.FG, NS.EN, SlashCmdList.BISHEALING
             local r = NS.DB().radar
-            local keep = { sw = r.sw, asks = r.asks, sort = r.deckSort, act = RD.Active, ig = _G.IsInGroup, kick = FG2.KickSpell, cast = FG2.KickCast, look = NS.DB().look, tm = _G.C_Timer, inst = STATE.instance, yours = r.yours }
+            local keep = { sw = r.sw, asks = r.asks, sort = r.deckSort, act = RD.Active, ig = _G.IsInGroup, kick = FG2.KickSpell, cast = FG2.KickCast, look = NS.DB().look, tm = _G.C_Timer, inst = STATE.instance, yours = r.yours, on = NS.CU.DB().on, voice = NS.CU.DB().voice }
+            do local a, b = {}, {} for k, v in pairs(keep.on) do a[k] = v end for k, v in pairs(keep.voice) do b[k] = v end NS.CU.DB().on, NS.CU.DB().voice = a, b end
             local GROUP, KICK = false, "Earth Shock"
             _G.IsInGroup = function() return GROUP end
             FG2.KickSpell = function() return KICK end
@@ -21584,6 +21574,7 @@ do
 
             _G.IsInGroup, FG2.KickSpell, FG2.KickCast, RD.Active, _G.C_Timer = keep.ig, keep.kick, keep.cast, keep.act, keep.tm
             r.sw, r.asks, r.deckSort, r.setup, r.later, r.yours = keep.sw, keep.asks, keep.sort, nil, nil, keep.yours
+            NS.CU.DB().on, NS.CU.DB().voice, r.simple, r.mix = keep.on, keep.voice, nil, nil
             NS.DB().look, STATE.instance = keep.look, keep.inst
             AS.Hide()
             RD.Arm()
@@ -23602,9 +23593,10 @@ do
                 CLS.party1 = "PRIEST"
                 EN.ArmHeadMana(true)
                 RD.SetSw("headmana", false)
+                local kBar = RD.Sw("resbar") RD.SetSw("resbar", false)
                 ok(EN.ArmHeadMana(true) == 0 and not EN.events.__events.UNIT_POWER_UPDATE and not e.hm:IsShown(),
                    "switched off: the fill goes and the events are let go")
-                RD.SetSw("headmana", true)
+                RD.SetSw("headmana", true) RD.SetSw("resbar", kBar)
                 ok(EN.ArmHeadMana(false) == 0 and not EN.events.__events.UNIT_POWER_UPDATE, "out of the deck: nothing heard")
                 RD.spokes = keepSp
                 _G.UnitClass, STATE.power.party1 = keepClass, nil
@@ -25350,6 +25342,7 @@ end)()
 -- WHAT THE BOSS DOES NEXT (27 Dec 2026, BossTimes.lua + BossBook.lua, dev/bosslearn.py)
 ;(function()
     local BT, RD, DC, SG, CU, FA = NS.BT, NS.RD, NS.DC, NS.SG, NS.CU, NS.FA
+    local kDeckOn = RD.On RD.On = function() return true end  -- (the line stands over the deck)
     ok(BT and NS.BOSSBOOK and NS.BOSSBOOK.pulls > 100, "the book the learner wrote is loaded")
     local n, bad = 0, 0
     for id, e in pairs(NS.BOSSBOOK.bosses) do
@@ -25483,6 +25476,7 @@ end)()
     _G.C_Secrets, _G.Enum, DC.open, DC.MyTypes = keep.sec, keepEnum, keepOpen, keep.types
     SG.list, SG.listAt = nil, nil
     _G.GetTime, NS.BOSSBOOK, _G.IsInRaid = keep.T, keep.book, keep.raid
+    RD.On = kDeckOn
 end)()
 
 -- ROLLIN: a missing buff of yours rolls in, any class (Arn, 28 Dec 2026)
@@ -28294,6 +28288,122 @@ end)()
     d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.units, STATE.classes, STATE.instance, STATE.roles, d.radar.deckW, d.radar.spark, STATE.inCombat = unpack(kd, 1, 12)
     SX.role = nil
     RD.Apply()
+end)()
+
+-- LASTHUNT: the clicks live in the saved file, the settings keep what is yours, no sign-up for nothing (Arn, 31 Dec 2026)
+;(function()
+    local FK, FM, RD, TB, CU, FI, BT, d = NS.FK, NS.FM, NS.RD, NS.TB, NS.CU, NS.FI, NS.BT, NS.DB()
+    local G = { "CreateMacro", "EditMacro", "GetMacroBody", "GetMacroInfo", "GetNumMacros", "GetMacroIndexByName", "BiSHealingCharDB" }
+    local kg = {} for _, n in ipairs(G) do kg[n] = _G[n] end
+    d.radar = d.radar or {}
+    local r, c = d.radar, CU.DB()
+    local keep = { Needed = FK.Needed, Back = FK.FileBack, loaded = NS.loaded, asked = FM.asked, binds = d.binds, seeded = d.bindsSeeded, look = d.look, sw = r.sw, simple = r.simple, mix = r.mix, yours = r.yours,
+        setup = r.setup, later = r.later, new = r.swNew, on = c.on, voice = c.voice, sort = r.deckSort, old = NS.RU.old, hidden = r.hidden, fight = STATE.inCombat, pending = FK.pending }
+    local function dup(t) local o = {} for k, v in pairs(t or {}) do o[k] = v end return o end
+    STATE.inCombat, NS.RU.old, r.hidden = false, false, nil
+    _G.BiSTheme = _G.BiSTheme or {}
+    if not BiSTheme.Glass then BiSTheme.GLASS_MINOR = nil for _, n in ipairs({ "Letters", "DeckLook", "Glass" }) do assert(loadfile("Libs/BiSKit/" .. n .. ".lua"))("BiSHealing", {}) end end
+    d.look = "radar" TB.Show("frames") TB.Close()
+
+    -- THE CLICKS: no macro any more
+    local wrote, list = 0, {}
+    _G.CreateMacro = function() wrote = wrote + 1 return 121 end
+    _G.EditMacro = function(i, _, _, body) wrote = wrote + 1 list[i].body = body return i end
+    _G.GetMacroInfo = function(i) local m = list[i] if m then return m.name, 1, m.body end end
+    _G.GetMacroBody = function(i) return list[i] and list[i].body end
+    _G.GetNumMacros = function() return 0, 1 end
+    _G.GetMacroIndexByName = function(n) for i, m in pairs(list) do if m.name == n then return i end end return 0 end
+    FK.Needed, FK.FileBack = STATE.fkReal.Needed, STATE.fkReal.FileBack
+    NS.loaded, d.binds = { char = true }, {}
+    local chat, heard = _G.DEFAULT_CHAT_FRAME, {}
+    _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, t) heard[#heard + 1] = t end }
+    for _, m in ipairs(FM.MODS) do for _, s in ipairs(FM.SLOTS) do FM.Set(m.key, s.key, "A Very Long Spell Name " .. m.key .. s.key .. "(Rank 11)") end end
+    ok(wrote == 0 and #heard == 0, "a full mouse: no macro is written and nobody is told it does not fit", wrote .. " / " .. #heard)
+    local n = 0 for _ in pairs(d.binds) do n = n + 1 end
+    ok(n == 28, "the saved file holds all of them", n)
+    list[121] = { name = "BiSHealing", body = FK.Encode({ left = "Healing Wave(Rank 2)" }) }
+    local body = list[121].body
+    FM.Set("", "left", "Chain Heal") ok(wrote == 0 and list[121].body == body, "a macro from before is left as it is")
+    d.binds, FM.asked, d.bindsSeeded = {}, nil, true
+    ok(FM.Get("", "left") == nil and FM.asked, "a mouse you emptied stays empty: the old macro does not fill it", tostring(FM.Get("", "left")))
+    heard = {}
+    NS.DO.keep()
+    local said = table.concat(heard, " / ")
+    ok(said:find("saved file", 1, true) and said:find("you can delete it", 1, true), "and /bish keep says so", said)
+    _G.DEFAULT_CHAT_FRAME = chat
+    -- the file did not come back: the macro steps in, and is kept up until it does
+    NS.loaded, d.binds, FM.asked = { char = false }, {}, nil
+    ok(FK.Needed() and FM.Get("", "left") == "Healing Wave(Rank 2)", "a new computer: the clicks out of the macro", tostring(FM.Get("", "left")))
+    FM.Set("", "right", "Chain Heal") ok(wrote > 0 and list[121].body:find("Chain Heal", 1, true), "and it is written while the file is missing")
+    list, wrote, d.binds = {}, 0, {}
+    FM.Set("", "left", "Chain Heal") ok(wrote == 0 and not FK.Needed(), "somebody new: no macro is ever made")
+    for _, g in ipairs(G) do _G[g] = kg[g] end
+    FK.Needed, FK.FileBack, NS.loaded, FM.asked, d.binds, d.bindsSeeded, FK.pending = keep.Needed, keep.Back, keep.loaded, keep.asked, keep.binds, keep.seeded, keep.pending
+
+    -- YOUR OWN MIX
+    d.look, r.setup, r.mix, r.simple, r.yours = "radar", "done", nil, nil, { num = "lost" }
+    c.on, c.voice = dup(c.on), dup(c.voice)
+    r.sw = { names = true, kicks = true, cures = false, target = true, resbar = true, eats = false }
+    RD.SwApply()
+    local row = TB.BY.how or TB.BY.howmuch
+    for _, e in pairs(TB.CAT) do if e.set == TB.SetHowMuch then row = e end end
+    local function offers(k) for i, p in ipairs(row.pick()) do if p[1] == k then return i end end return nil end
+    ok(TB.HowMuch() == nil and not offers("mix") and #row.pick() == 4, "a mix of yours: nothing to go back to yet")
+    TB.SetHowMuch("classic")
+    ok(r.mix and d.look == "classic" and offers("mix") == 4 and row.pick()[5][1] == "classic", "off to the old frames: your mix is kept and offered")
+    TB.SetHowMuch("full") ok(TB.HowMuch() == "full" and RD.Sw("cures") and r.mix.sw.cures == false, "everything on: the kept one is not touched")
+    TB.SetHowMuch("mix")
+    ok(RD.Sw("cures") == false and RD.Sw("kicks") and RD.Sw("resbar") and not RD.Sw("eats") and row.get() == "mix", "your own mix: as it was, switch by switch", tostring(row.get()))
+    RD.SetSw("kicks", false) TB.SetHowMuch("mix") ok(not RD.Sw("kicks"), "pressed while you are on it: what you just changed stays")
+    TB.SetHowMuch("bare") ok(TB.HowMuch() == "bare" and r.mix.sw.kicks == false, "Simple keeps the newest one")
+    TB.Reset() ok(r.mix.sw.kicks == false, "back to normal from Simple: your mix is still there")
+    -- the heal effects' four are in everybody's save: no sign of a deck of your own
+    ok(not TB.Used({ fxvigil = true, fxwild = false }) and TB.Used({ fxvigil = true, kicks = true }) and not TB.Used(nil), "who had a deck before")
+    local came, kF = 0, NS.YO.FromClassic
+    NS.YO.FromClassic = function() came = came + 1 end
+    d.look, r.sw, r.yours = "classic", { fxvigil = true }, nil
+    TB.SetHowMuch("full") ok(came == 1, "over from classic: its colours come along", came)
+    NS.YO.FromClassic = kF
+
+    -- BARE AND LEAN FROM 1.15 stay that way
+    for _, how in ipairs({ "bare", "lean" }) do
+        d.look, r.swNew, r.sw = "radar", nil, {}
+        RD.SwPreset(how)
+        for _, k in ipairs(TB.SEEN) do r.sw[k] = nil end
+        r.sw.names = true r.sw.kicks = r.sw.kicks == true
+        ok(RD.Sw("resbar") and TB.OldDeck() == how and not RD.Sw("resbar") and not RD.Sw("eats") and RD.Sw("names"), "an old " .. how .. " deck: nothing new turns up on it", tostring(r.sw.resbar))
+        ok(TB.OldDeck() == false, "looked at once")
+    end
+    r.swNew, r.sw = nil, { kicks = true, cures = true, target = false } ok(TB.OldDeck() == false and RD.Sw("resbar"), "a mix of somebody's: as it comes")
+
+    -- THE FIRST QUESTIONS ARE OVER when you go your own way
+    local kS, kP = FI.Stop, FI.asked
+    r.sw = FI.Bare() r.sw.sort = nil r.setup, FI.trial, FI.step, FI.asked = "open", FI.Bare(), 1, {}
+    TB.Show("frames") ok(r.setup == "done" and not FI.Wants() and r.later == nil and TB.HowMuch() == "bare", "the settings opened with nothing answered: Simple, and nobody asks again", tostring(TB.HowMuch()))
+    TB.Close()
+    r.setup, FI.trial, FI.step, FI.asked = "open", FI.Bare(), 2, { pow = true } FI.trial.resbar = true
+    NS.DO.look("classic") ok(r.setup == "done" and r.sw.resbar == true and d.look == "classic" and r.later == nil, "the old frames picked half way: what was answered stays, and they stay")
+    local stopped = 0
+    FI.Stop = function() stopped = stopped + 1 FI.on = nil end
+    r.setup, FI.on = "done", true ok(FI.Close() and stopped == 1, "asked for again by you: put back, nothing saved")
+    ok(FI.Close() == false and stopped == 1, "nothing stands: nothing to close")
+    FI.Stop, FI.asked, FI.trial, FI.step, FI.on, FI.waits = kS, kP, nil, nil, nil, nil
+
+    -- the line over the deck goes with the deck; a voice brings its warning
+    d.look, r.sw = "radar", { bosstimes = true }
+    ok(BT.On(), "what the boss does next: on, over the deck") r.hidden = true ok(not BT.On(), "not with the deck away") r.hidden = nil d.look = "classic" ok(not BT.On(), "nor on the old frames") d.look = "radar"
+    c.on.hell = false RD.SetSw("hellvoice", true) ok(CU.On("hell") and RD.Sw("hellvoice"), "its voice on: the warning too")
+
+    -- SIGNED UP ONLY WHEN IT CHANGES SOMETHING
+    local calls, has = {}, {}
+    local f = { IsEventRegistered = function(_, e) return has[e] or false end, RegisterEvent = function(_, e) has[e] = true calls[#calls + 1] = "+" .. e end,
+                UnregisterEvent = function(_, e) has[e] = nil calls[#calls + 1] = "-" .. e end, RegisterUnitEvent = function(_, e, u) has[e] = true calls[#calls + 1] = "+" .. e .. ":" .. u end }
+    ok(NS.Hear(f, "A", true) and not NS.Hear(f, "A", true) and NS.Hear(f, "B", true, "player") and not NS.Hear(f, "C", nil) and NS.Hear(f, "A", false) and not NS.Hear(f, "A", false), "on once, off once")
+    ok(table.concat(calls, " ") == "+A +B:player -A", "and not a call more", table.concat(calls, " "))
+    f.IsEventRegistered = nil ok(NS.Hear(f, "A", true) and has.A and NS.Hear(nil, "A", true) == false, "a game that cannot say: asked anyway")
+
+    d.look, r.sw, r.simple, r.mix, r.yours, r.setup, r.later, r.swNew, c.on, c.voice, r.deckSort, NS.RU.old, r.hidden, STATE.inCombat = keep.look, keep.sw, keep.simple, keep.mix, keep.yours, keep.setup, keep.later, keep.new, keep.on, keep.voice, keep.sort, keep.old, keep.hidden, keep.fight
+    RD.SwApply() RD.Apply()
 end)()
 
 do

@@ -600,21 +600,23 @@ function RI.Build()
     return done
 end
 function RI.Soon()
+    RI.Listen()                                               -- (at once, in the game's own event or your click: from the timer the gamepad UI refuses it, and the row stayed deaf)
     if RI.armed or not (C_Timer and C_Timer.After) then return false end
     RI.armed = true
-    C_Timer.After(0.3, function() RI.armed = nil RI.Build() RI.Listen() end)
+    C_Timer.After(0.3, function() RI.armed = nil RI.Build() end)
     return true
 end
-RI.EVENTS = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "SPELLS_CHANGED", "PLAYER_EQUIPMENT_CHANGED", "COMBAT_TEXT_UPDATE" }
 local ev = CreateFrame("Frame")
 RI.ev = ev
+RI.EVENTS = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "PLAYER_DEAD", "PLAYER_ALIVE", "PLAYER_UNGHOST", "SPELLS_CHANGED", "PLAYER_EQUIPMENT_CHANGED", "COMBAT_TEXT_UPDATE" }
 --- Off = deaf.
 function RI.Listen()
     local on = RI.Want()
     if on == ev.on then return on end
     ev.on = on
-    for _, e in ipairs(RI.EVENTS) do pcall(on and ev.RegisterEvent or ev.UnregisterEvent, ev, e) end
-    if on then pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_SUCCEEDED", "player") else pcall(ev.UnregisterEvent, ev, "UNIT_SPELLCAST_SUCCEEDED") end
+    if on then RI.fighting = fight() end                      -- (switched on in the middle of a fight: it did not hear the pull)
+    for _, e in ipairs(RI.EVENTS) do NS.Hear(ev, e, on) end
+    NS.Hear(ev, "UNIT_SPELLCAST_SUCCEEDED", on, "player")
     return on
 end
 ev:SetScript("OnEvent", function(_, e, a, _, id)

@@ -44,7 +44,7 @@ if RD.SW_PRESETS and RD.SW_PRESETS.full then RD.SW_PRESETS.full.bosstimes = true
 
 local function secret(v) return NS.Secret and NS.Secret(v) or false end
 local function plain(v) if v == nil or secret(v) then return nil end return v end
-function BT.On() return RD.Sw("bosstimes") and true or false end
+function BT.On() return RD.Sw("bosstimes") and RD.On() and true or false end      -- (over the deck: on classic, or with the deck hidden, there is none)
 
 -- ------------------------------------------------------------------ the clock of one row (dev/bosslearn.py: play)
 

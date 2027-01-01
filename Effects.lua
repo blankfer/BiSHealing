@@ -375,7 +375,7 @@ FX.castEv:SetScript("OnEvent", function(_, event, _, a2, a3, a4)
 end)
 FX.combatEv:SetScript("OnEvent", function(_, _, unit, action) FX.Heard(unit, action) end)
 pcall(FX.loginEv.RegisterEvent, FX.loginEv, "PLAYER_LOGIN")
-FX.loginEv:SetScript("OnEvent", function() FX.Stamp() FX.Arm() end)
+FX.loginEv:SetScript("OnEvent", function() FX.Stamp() if NS.TB and NS.TB.OldDeck then NS.TB.OldDeck() end FX.Arm() end)
 -- a switch flipped (RD.SetSw / RD.SwPreset / RESET all go through RD.SwApply): listen, or stop
 if RD and RD.SwApply then
     local swApply = RD.SwApply

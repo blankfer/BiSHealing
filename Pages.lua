@@ -69,15 +69,66 @@ function TB.HowMuch()
     for _, k in ipairs(TB.SEEN) do if RD.Sw(k) then return nil end end
     return "bare"
 end
+--- YOUR OWN MIX is kept before a set of ours goes over it, and stands beside them as a fifth choice (31 Dec 2026: one look at the old frames cost it).
+local function copy(t) local out = {} for k, v in pairs(type(t) == "table" and t or {}) do out[k] = v end return out end
+function TB.Mixed()
+    local now = RD.SwPresetNow()
+    if now and now ~= "bare" then return false end
+    for _, s in ipairs(RD.SW) do if not s.layout and RD.Sw(s.key) ~= (s.key == "names") then return true end end
+    for _, k in ipairs(TB.SEEN) do if RD.Sw(k) then return true end end
+    return false
+end
+--- Did this character ever have a deck of its own? (the heal effects' four are written for everybody at login)
+function TB.Used(sw)
+    for k in pairs(type(sw) == "table" and sw or {}) do if not tostring(k):find("^fx") then return true end end
+    return false
+end
+function TB.KeepMix()
+    local r, c = radar(), CU.DB()
+    if not (TB.Used(r.sw) and TB.Mixed()) then return false end
+    r.mix = { sw = copy(r.sw), on = copy(c.on), hell = c.voice.hell }
+    return true
+end
+function TB.UseMix()
+    local r, c = radar(), CU.DB()
+    if type(r.mix) ~= "table" then return false end
+    r.sw, c.on, c.voice.hell, r.simple = copy(r.mix.sw), copy(r.mix.on), r.mix.hell, nil
+    RD.SwApply()
+    return true
+end
+--- Once: whoever had the deck on BARE or LEAN in 1.15 and earlier keeps it that way. What came since starts on for everybody else.
+TB.OLD = { "head", "edges", "pets", "attn", "target", "kicks", "cures", "cast", "alerts", "cc", "fuel", "tools", "totems", "timers", "bb", "rip", "mana", "bounce", "bsound", "oath", "vigil", "swift", "hell", "tap", "crit" }
+function TB.OldDeck()
+    local r = radar()
+    if r.swNew then return false end
+    r.swNew = 1
+    if not TB.Used(r.sw) or r.sw.kicks == nil or r.sw.resbar ~= nil then return false end
+    for _, how in ipairs({ "bare", "lean" }) do
+        local same = true
+        for _, k in ipairs(TB.OLD) do if RD.Sw(k) ~= (RD.SW_PRESETS[how][k] == true) then same = false break end end
+        if same then
+            local names = RD.Sw("names")
+            RD.SwPreset(how)
+            for _, k in ipairs(TB.SEEN) do r.sw[k] = false end
+            r.sw.names = names
+            RD.SwApply()
+            return how
+        end
+    end
+    return false
+end
 --- Simple keeps what it turned off and hands it back when you leave it: a look around costs nobody their settings.
 function TB.SetHowMuch(how)
+    if how == "mix" and RD.Picked() and TB.HowMuch() == nil then return end       -- (it is what you see)
+    if how ~= "mix" then TB.KeepMix() end
     if how == "classic" then NS.DO.look(NS.Dress()) return end
     local r = radar()
     if not RD.Picked() then
-        local new = r.sw == nil and r.yours == nil                          -- (never on the deck before: what classic was set to comes along)
+        local new = not TB.Used(r.sw) and r.yours == nil                          -- (never on the deck before: what classic was set to comes along)
         NS.DO.look("deck")
         if new then YO.FromClassic(NS.DB()) end
     end
+    if how == "mix" then return TB.UseMix() end
     if how == TB.HowMuch() then return end
     if how == "bare" then
         local kept = {}
@@ -96,9 +147,13 @@ end
 
 at("frames", "View")
 put{ key = "howmuch", opt = "look", both = true, own = true, name = "Show on each box", also = "classic deck preset minimal clean look style cockpit", mix = "Your own mix",
-    pick = { { "bare", "Simple", "Names and health, nothing else." }, { "lean", "Normal", "Also your target, interrupts, cures and totems." }, { "full", "Everything" },
-             { "classic", "Classic, the old frames", "The plain grid from before. The rest of this window is for the new frames." } },
-    get = TB.HowMuch, set = TB.SetHowMuch }
+    pick = function()
+        local out = { { "bare", "Simple", "Names and health, nothing else." }, { "lean", "Normal", "Also your target, interrupts, cures and totems." }, { "full", "Everything" } }
+        if radar().mix then out[4] = { "mix", "Your own mix", "As you had it, switch by switch." } end
+        out[#out + 1] = { "classic", "Classic, the old frames", "The plain grid from before. The rest of this window is for the new frames." }
+        return out
+    end,
+    get = function() return TB.HowMuch() or radar().mix and "mix" or nil end, set = TB.SetHowMuch }
 
 at("frames", "Colours")
 put{ key = "colour", opt = "colour", name = "Health colour", tip = "By health goes from green to red as they get hurt.", also = "bar class green red theme health color",
@@ -394,7 +449,7 @@ put{ opt = "minimap", own = true, both = true, name = "Minimap button", tip = "/
 put{ keys = { "bb" }, rare = true, name = "Fight recorder", tip = "The black box under the frames.", also = "blackbox log" }
 at("general", "Start over")
 put{ opt = "setup", own = true, name = "Set it up again", says = "Start", tip = "The questions from the first time, on pretend people. Your data stays.", also = "onboarding wizard first", act = function() TB.Close() NS.DO.setup() end }
-put{ key = "reset", own = true, name = "Everything back to normal", says = "Reset", tip = "Your clicks, your trinkets and your buff list stay.", also = "default factory",
+put{ key = "reset", own = true, name = "Everything back to normal", says = "Reset", tip = "Everything on, as it comes. Your clicks, your trinkets and your buff list stay.", also = "default factory",
     lines = function(out) out[#out + 1] = { kind = "option", name = "Yes, put it all back", act = function() TB.open = nil TB.Reset() return "Everything is back to normal." end } end }
 at("general", "Share")
 put{ key = "export", own = true, name = "Copy my settings", says = "Copy", tip = "One line, for a friend or your other character. Your clicks and trinkets are not in it.", also = "export profile import string cues",
@@ -402,6 +457,7 @@ put{ key = "export", own = true, name = "Copy my settings", says = "Copy", tip =
 put{ key = "import", own = true, name = "Paste a friend's", says = "Paste", tip = "It takes the place of yours. Copy yours first.", also = "import profile string cues", act = function() TB.ShareShow("import") end }
 
 function TB.Reset()
+    TB.KeepMix()
     RD.SwReset()
     YO.Reset()
     radar().simple = nil

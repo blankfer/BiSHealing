@@ -382,6 +382,7 @@ end
 
 --- Something changed: one look, half a second later, however many events came.
 function EA.Soon(wait)
+    EA.Listen()                                               -- (at once, not from the timer: the gamepad UI refuses a sign-up there)
     if EA.armed or not (C_Timer and C_Timer.After) then return false end
     EA.armed = true
     C_Timer.After(wait or 0.5, function()
@@ -398,15 +399,11 @@ function EA.Listen()
     local on = EA.On()
     if on == EA.heard then return on end
     EA.heard = on
-    local f = on and "RegisterEvent" or "UnregisterEvent"
-    pcall(EA.events[f], EA.events, "BAG_UPDATE_COOLDOWN")
-    pcall(EA.events[f], EA.events, "BAG_UPDATE_DELAYED")
-    if on then
-        pcall(EA.events.RegisterUnitEvent, EA.events, "UNIT_AURA", "player")
-        for _, e in ipairs(EA.CASTS) do pcall(EA.events.RegisterUnitEvent, EA.events, e, "player") end
-    else
-        pcall(EA.events.UnregisterEvent, EA.events, "UNIT_AURA")
-        for _, e in ipairs(EA.CASTS) do pcall(EA.events.UnregisterEvent, EA.events, e) end
+    NS.Hear(EA.events, "BAG_UPDATE_COOLDOWN", on)
+    NS.Hear(EA.events, "BAG_UPDATE_DELAYED", on)
+    NS.Hear(EA.events, "UNIT_AURA", on, "player")
+    for _, e in ipairs(EA.CASTS) do NS.Hear(EA.events, e, on, "player") end
+    if not on then
         EA.Gone()
         EA.Forget()
     end

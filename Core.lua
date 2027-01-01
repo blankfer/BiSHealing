@@ -264,6 +264,7 @@ function NS.IsShown()
 end
 
 function NS.DO.show(on)
+    if NS.FI then NS.FI.Close() end                            -- (the first questions stand on a deck of their own: they would bring it back)
     local db, RD = DB(), NS.RD
     if on == nil then on = not NS.IsShown() end
     on = on and true or false
@@ -1492,6 +1493,11 @@ function NS.DO.keep()
     end
     -- WHICH TAB, said out loud: the shared one in General was the whole 22 Sep bug
     local mine, shared = FK.Find()
+    if not FK.Needed() then
+        Print("your clicks are kept in the game's own saved file, as many as you like")
+        if mine or shared then Print(("the macro |cffb980ff%s|r is from before that and not used any more: you can delete it"):format(FK.MACRO)) end
+        return
+    end
     if shared then
         Print(("an old shared |cffb980ff%s|r is in General Macros (slot %d) - no longer used, safe to delete")
             :format(FK.MACRO, shared))
@@ -1730,6 +1736,7 @@ function NS.DO.dress(on)
     return NS.DO.look(want)
 end
 function NS.DO.look(how)
+    if NS.FI then NS.FI.Close() end                            -- (as in NS.DO.show)
     local d = DB()
     if how == "dash" or how == "dashboard" or how == "deck" then how = "radar" end   -- (its names: one evening, and since 27 Dec)
     if not (NS.FG and NS.FG.LOOKS and NS.FG.LOOKS[how or ""]) then

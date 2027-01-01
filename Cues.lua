@@ -573,6 +573,7 @@ function CU.Wrap()
         if CU.BY[key] then CU.DB().on[key] = on and true or false return RD.SwApply() end
         if key == "hellvoice" then
             CU.DB().voice.hell = on and (CU.BY.hell.voice) or "off"
+            if on then CU.DB().on.hell = true end              -- (a voice without its warning says nothing)
             return RD.SwApply()
         end
         return setSw(key, on)

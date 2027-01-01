@@ -256,8 +256,7 @@ function MB.Layout(on)
     end
     -- heals on their way: heard only while the radar shows its bars
     if MB.events and MB.events.UnregisterEvent then
-        if on then pcall(MB.events.RegisterEvent, MB.events, "UNIT_HEAL_PREDICTION")
-        else MB.events:UnregisterEvent("UNIT_HEAL_PREDICTION") end
+        NS.Hear(MB.events, "UNIT_HEAL_PREDICTION", on)
     end
 end
 

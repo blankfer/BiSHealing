@@ -786,7 +786,7 @@ function EN.ArmHeadMana(con)
     local ev = EN.events
     if ev and ev.UnregisterEvent then
         for _, name in ipairs({ "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }) do
-            if n > 0 then pcall(ev.RegisterEvent, ev, name) else ev:UnregisterEvent(name) end
+            NS.Hear(ev, name, want)                             -- (while a fill CAN show: nobody there now is no reason to sign off and on again)
         end
     end
     return n
@@ -1210,11 +1210,10 @@ function EN.ArmLossSay()
         n = okN and plain(n) or nil
         want = n == nil and okN or (type(n) == "number" and n > 0)   -- hidden count: listen (the line checks again)
     end
-    if want then pcall(ev.RegisterEvent, ev, "UI_ERROR_MESSAGE") else ev:UnregisterEvent("UI_ERROR_MESSAGE") end
+    NS.Hear(ev, "UI_ERROR_MESSAGE", want)
     local on = RD and RD.Sw and RD.Sw("ccsay")             -- your own cast cut short: heard while the switch is on (rare)
-    if on and ev.RegisterUnitEvent then pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_INTERRUPTED", "player")
-    elseif not on then ev:UnregisterEvent("UNIT_SPELLCAST_INTERRUPTED") end
-    if on then pcall(ev.RegisterEvent, ev, "ADDON_ACTION_BLOCKED") else ev:UnregisterEvent("ADDON_ACTION_BLOCKED") end   -- EN.Blocked
+    NS.Hear(ev, "UNIT_SPELLCAST_INTERRUPTED", on, "player")
+    NS.Hear(ev, "ADDON_ACTION_BLOCKED", on)                     -- EN.Blocked
     return want and true or false
 end
 
@@ -2118,7 +2117,7 @@ function EN.Layout(con)
     -- heals on their way: heard only while the console shows (a raid's predictions cost nothing on the radar)
     if EN.events and EN.events.UnregisterEvent then
         for _, ev in ipairs(EN.HEAL_EVENTS) do
-            if con then pcall(EN.events.RegisterEvent, EN.events, ev) else EN.events:UnregisterEvent(ev) end
+            NS.Hear(EN.events, ev, con)
         end
     end
     EN.ArmHeadMana(con)                                                 -- the header's mana fill: who, and its events

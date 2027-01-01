@@ -139,6 +139,19 @@ function NS.Plain(v)
     return v
 end
 
+--- Sign a frame up for an event or off, ONLY WHEN THAT CHANGES SOMETHING (31 Dec 2026, the bug hunt). With the gamepad UI on the client answers a sign-up that runs from a timer with "blocked"
+--- (docs/solved.md, 13 Nov 2026), and our layouts do run from timers; asking again for what already is so costs the player that window for nothing. `unit` = only that unit's. true = something changed.
+function NS.Hear(f, event, on, unit)
+    if not f then return false end
+    on = on and true or false
+    local ok, is = pcall(f.IsEventRegistered or error, f, event)
+    if ok and (NS.Plain(is) and true or false) == on then return false end
+    if not on then pcall(f.UnregisterEvent, f, event)
+    elseif unit then pcall(f.RegisterUnitEvent, f, event, unit)
+    else pcall(f.RegisterEvent, f, event) end
+    return true
+end
+
 --- Your class, as the game says it; while the probe pretends another (Studio.lua, ST.Class) that one. Never another unit's.
 function NS.UnitClass(unit)
     if NS.asClass and unit == "player" then return NS.asClass, NS.asClass end

@@ -1240,6 +1240,7 @@ end
 function TB.Show(key)
     local f = TB.Build()
     if not f then return false end
+    if NS.FI then NS.FI.Close() end                            -- (what you press here counts, not what a question above the deck had in mind)
     key = key or TB.page or "frames"
     if not TB.BUILD[key] then return false end
     if TB.page ~= key then TB.got, TB.open, TB.cue, TB.lit = nil, nil, nil, nil TB.Away() end
