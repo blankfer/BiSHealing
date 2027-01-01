@@ -26797,99 +26797,123 @@ end)()
     ok(b1.num.__text == "62%", "the number too", b1.num.__text)
     YO.Reset() TB.Paint()
 
-    -- your clicks
+    -- your clicks (the new page, 31 Dec 2026: tabs on top, seven places, the drawer)
     local kSeed = d.bindsSeeded
     d.binds, d.bindsSeeded = { ["alt-middle"] = "Purge" }, nil                -- (an empty mouse is filled with the class's own again)
     TB.Show("clicks")
-    ok(#TB.Lines("clicks") == 1 and TB.got[1] == "" and TB.got[2] == "left", "one click set; it starts on the left button, never on nothing")
+    ok(#TB.Lines("clicks") == 1 and TB.got == nil and TB.mod == "" and not TB.f.stage:IsShown(), "one click set; it opens on no key, nothing pressed, over the whole width")
     local q, kShift, kCtrl, kAlt = TB.f.pages.clicks, _G.IsShiftKeyDown, _G.IsControlKeyDown, _G.IsAltKeyDown
     local down = {}
     _G.IsShiftKeyDown, _G.IsControlKeyDown, _G.IsAltKeyDown = function() return down.s end, function() return down.c end, function() return down.a end
-    down.s = true
-    q.box:GetScript("OnMouseDown")(q.box, "LeftButton")
-    ok(TB.got and TB.got[1] == "shift-" and TB.got[2] == "left", "Shift and the left button, pressed on the box")
-    ok(TB.Bind("Healing Wave") and FM.Get("shift-", "left") == "Healing Wave", "it casts that now", tostring(FM.Get("shift-", "left")))
-    local L = TB.Lines("clicks")
-    ok(#L == 2 and L[1].name == "Shift + left click" and L[1].says:find("Healing Wave", 1, true), "and says so", L[1] and L[1].name)
-    down.s, down.c = nil, true
-    q.box:GetScript("OnMouseWheel")(q.box, 1)
-    ok(TB.got[1] == "ctrl-" and TB.got[2] == "wheelup", "the wheel counts")
-    down.c, down.a = nil, true
-    q.box:GetScript("OnMouseDown")(q.box, "Button5")
-    ok(TB.got[1] == "alt-" and TB.got[2] == "button5", "and a thumb button")
-    down.a = nil
-    ok(TB.Press("nonsense") == nil and TB.got[2] == "button5", "a button it does not know: nothing")
-    -- the same click on an enemy is another one
-    TB.side, TB.got = "harm:", nil
-    TB.Press("left", "")
-    TB.Bind("Earth Shock")
-    ok(FM.Get("harm:", "left") == "Earth Shock" and FM.Get("", "left") == nil and FM.Get("shift-", "left") == "Healing Wave", "an enemy's click is its own")
-    ok(#TB.Lines("clicks") == 1, "each side lists its own")
-    TB.side = ""
-    -- a drag onto a line
-    CURSOR.kind = nil
-    ok(TB.Drop("shift-", "left") == false, "an empty hand drops nothing")
-    local kCur = FM.CursorSpell
-    FM.CursorSpell = function() return "Chain Heal" end
-    ok(TB.Drop("shift-", "left") and FM.Get("shift-", "left") == "Chain Heal", "a spell dropped on a line")
-    FM.CursorSpell = kCur
-    TB.Act(TB.Lines("clicks")[1])
-    ok(TB.got[1] == "shift-" and TB.got[2] == "left", "a press on a line picks that click")
-    STATE.inCombat = true
-    ok(TB.Bind(nil) == false and FM.Get("shift-", "left") == "Chain Heal", "nothing is written in a fight")
-    STATE.inCombat = false
-    ok(TB.Bind(nil) and FM.Get("shift-", "left") == nil and #TB.Lines("clicks") == 1, "Take it off")
-    -- THE PAGE TELLS WHAT TO DO (Arn, 30 Dec: "I saw the vision for the keybind but that was because I know how to work them"): every button by name, its spells beside it
-    do
-        d.binds = { left = "Healing Wave", ["shift-wheelup"] = "Chain Heal" }
-        TB.Show("layout") TB.Show("clicks")
-        ok(#q.rows == 7 and q.rows[1].label:GetText() == "Left click" and q.rows[7].label:GetText() == "Thumb 2", "all seven of a mouse, by name", #q.rows)
-        for _, s in ipairs(FM.SLOTS) do local n = 0 for _, b in ipairs(q.rows) do if b.slot == s.key then n = n + 1 end end ok(n == 1, "each once: " .. s.key, n) end
-        ok(q.rows[1].word:GetText():find("Healing Wave", 1, true) and q.rows[1].stay and q.rows[1].kind == "fill" and q.rows[2].word:GetText() == "Nothing" and not q.rows[2].stay, "what each does; the left one is looked at", q.rows[1].word:GetText())
-        ok(q.mods[1].word:GetText() == "No key (1)" and q.mods[2].word:GetText() == "Shift (1)" and q.mods[4].word:GetText() == "Alt", "how many stand under each key", q.mods[1].word:GetText(), q.mods[2].word:GetText())
-        local pk = TB.f.pick
-        ok(pk:IsShown() and not TB.f.stage:IsShown() and pk.title:GetText() == "Left click", "beside it, in place of the pretend people: what it may do", pk.title:GetText())
-        local function pick(name) for _, b in ipairs(pk.rows) do if b:IsShown() and b.x.name == name then return b end end end
-        ok(pick("Nothing") and pick("Healing Wave") and pick("Healing Wave").stay and not pick("Nothing").stay, "by name, and the one that is on it stays down")
-        q.mods[2]:GetScript("OnClick")(q.mods[2])
-        ok(TB.got[1] == "shift-" and TB.got[2] == "left" and q.rows[1].word:GetText() == "Nothing" and pick("Nothing").stay and pk.title:GetText() == "Shift + left click", "with Shift: another seven", pk.title:GetText())
-        pick("Chain Heal"):GetScript("OnClick")(pick("Chain Heal"))
-        ok(FM.Get("shift-", "left") == TB.Choices()[1].cast or FM.Get("shift-", "left"):find("Chain Heal", 1, true), "pressed: it does that", tostring(FM.Get("shift-", "left")))
-        ok(q.rows[1].word:GetText():find("Chain Heal", 1, true) and q.mods[2].word:GetText() == "Shift (2)", "and the line says so at once", q.rows[1].word:GetText())
-        pick("Nothing"):GetScript("OnClick")(pick("Nothing"))
-        ok(FM.Get("shift-", "left") == nil, "Nothing takes it off")
-        q.rows[4]:GetScript("OnClick")(q.rows[4])
-        ok(TB.got[1] == "shift-" and TB.got[2] == "wheelup" and pick("Chain Heal").stay, "another line of it")
-        -- a key held down turns the page to it, and it stays when you let go
-        down = { a = true }
-        q.ear:GetScript("OnEvent")(q.ear, "MODIFIER_STATE_CHANGED", "LALT", 1)
-        ok(TB.got[1] == "alt-" and TB.got[2] == "wheelup" and q.mods[4].stay, "Alt held: its seven", TB.got[1])
-        down = {}
-        q.ear:GetScript("OnEvent")(q.ear, "MODIFIER_STATE_CHANGED", "LALT", 0)
-        ok(TB.got[1] == "alt-", "let go: it stays, so you can pick")
-        TB.Close() down = { s = true }
-        ok(TB.Held() == false, "not while the window is away")
-        TB.Show("layout") ok(TB.Held() == false and TB.got == nil and TB.f.stage:IsShown() and not pk:IsShown(), "nor on another page; the pretend people are back")
-        down = {}
-        TB.Show("clicks")
-        q.who[2]:GetScript("OnClick")(q.who[2])
-        ok(TB.side == "harm:" and q.who[2].stay and not q.who[1].stay and pk.now:GetText() == "on an enemy does:" and q.rows[1].word:GetText() == "Nothing", "an enemy: its own seven", pk.now:GetText())
-        q.who[1]:GetScript("OnClick")(q.who[1])
-        FM.CursorSpell = function() return "Chain Heal" end
-        q.rows[3]:GetScript("OnReceiveDrag")(q.rows[3])
-        ok(FM.Get("", "middle") == "Chain Heal" and TB.got[2] == "middle", "a spell dropped on a line of the page", tostring(FM.Get("", "middle")))
-        FM.CursorSpell = kCur
-        -- more to pick than fits: the wheel, with an end
-        local kCh = TB.Choices
-        TB.Choices = function() local t = {} for i = 1, 20 do t[i] = { cast = "S" .. i, name = "S" .. i, icon = 1 } end return t end
-        for _ = 1, 30 do pk:GetScript("OnMouseWheel")(pk, -1) end
-        ok(pk.at == 21 - pk.n and pk.rows[pk.n].x.name == "S20" and pk.grip:IsShown(), "down to the last one", pk.at)
-        for _ = 1, 30 do pk:GetScript("OnMouseWheel")(pk, 1) end
-        ok(pk.at == 0 and pk.rows[1].x.name == "Nothing", "and up again")
-        TB.Choices = kCh
-        TB.Paint()
-        d.binds = { ["alt-middle"] = "Purge" }
+    local kCur, kPal, kGC = FM.CursorSpell, FM.Palette, _G.GetCursorPosition
+    _G.GetCursorPosition = function() return 1, 1 end
+    FM.Palette = function(t) return t == FM.HARM_PALETTE and { { name = "Earth Shock" } } or { { name = "Healing Wave", rank = "Rank 2" }, { name = "Chain Heal", rank = "Rank 1" }, { name = "Riptide" }, { name = "Nature's Swiftness" } } end
+    TB.Paint()
+    local function row(s) for _, x in ipairs(q.rows) do if x.slot == s then return x end end end
+    local function spell(name) for _, b in ipairs(q.drawer.b) do if b:IsShown() and b.x.name == name then return b end end end
+    local function tap(b, button) b:GetScript("OnClick")(b, button or "LeftButton") end
+    --- Take `b` and let it go over `at` (a square, a tab, the drawer, nothing).
+    local function drag(b, at, seen)
+        b:GetScript("OnDragStart")(b)
+        local all = { q.drawer } for _, x in ipairs(q.rows) do all[#all + 1] = x end for _, x in ipairs(q.mods) do all[#all + 1] = x end
+        local was = {} for _, x in ipairs(all) do was[x] = x.IsMouseOver x.IsMouseOver = function(self) return self == at end end
+        if TB.ghost and TB.lifted then TB.ghost:GetScript("OnUpdate")(TB.ghost, 0) end
+        if seen then seen(function(x) at = x TB.ghost:GetScript("OnUpdate")(TB.ghost, 0) end) end
+        b:GetScript("OnDragStop")(b)
+        for _, x in ipairs(all) do x.IsMouseOver = was[x] end
     end
+    ok(#q.rows == 7 and q.rows[1].label:GetText() == "Left click" and q.rows[7].label:GetText() == "Thumb 2", "all seven of a mouse, by name", #q.rows)
+    for _, s in ipairs(FM.SLOTS) do ok(row(s.key) ~= nil, "it is there: " .. s.key) end
+    ok(q.mods[1].word:GetText() == "No key" and q.mods[4].word:GetText() == "Alt (1)" and q.mods[1].stay and q.who[1].stay, "the tabs, and how many stand under each", q.mods[4].word:GetText())
+    ok(row("left").empty:GetText() == "Empty: targets them" and row("wheelup").empty:GetText() == "Empty", "an empty click targets, an empty wheel does nothing", row("left").empty:GetText())
+    ok(q.drawer.title:GetText():find("Drop Nature's Swiftness onto a heal: it goes off first", 1, true), "it says what can go in front of a heal", q.drawer.title:GetText())
+    ok(spell("Healing Wave") and spell("Riptide") and spell("Nature's Swiftness") and not spell("Earth Shock"), "the drawer holds your spells")
+
+    -- out of the drawer
+    drag(spell("Healing Wave"), row("left"))
+    ok(FM.Get("", "left") == "Healing Wave(Rank 2)" and row("left").b:IsShown() and row("left").b.word:GetText() == "Healing Wave" and row("left").b.rank:IsShown() and row("left").b.rank.word:GetText() == "Rank 2", "dropped on a click: it does that, with its rank", tostring(FM.Get("", "left")))
+    ok(TB.lifted == nil and not TB.ghost:IsShown() and TB.got == nil and spell("Healing Wave"), "the hand is empty again, and the drawer keeps it")
+    drag(spell("Chain Heal"), nil) ok(FM.Get("", "right") == nil and not TB.lifted, "let go over nothing: nothing")
+    drag(spell("Chain Heal"), row("right"), function() ok(row("left").b.kind == "card", "a plain heal in the hand: nothing lights up") end)
+    -- a booster: the heals light up, it goes in front, it comes off first
+    local lit, said
+    drag(spell("Nature's Swiftness"), nil, function(to)
+        lit = (row("left").b.kind == "fill" and 1 or 0) + (row("right").b.kind == "fill" and 1 or 0)
+        to(row("left")) said = TB.f.note:GetText()
+    end)
+    ok(lit == 2 and said == "Nature's Swiftness first, then Healing Wave.", "Nature's Swiftness in the hand: both heals light up, and over one it says what will be", tostring(lit) .. " / " .. tostring(said))
+    ok(FM.Get("", "left") == "Nature's Swiftness+Healing Wave(Rank 2)" and row("left").b.word:GetText() == "Nature's Swiftness, then Healing Wave" and row("left").b.pic2:IsShown(), "one click does both, and shows both", tostring(FM.Get("", "left")))
+    ok(row("left").b.kind == "card" and not TB.Joins("Nature's Swiftness", "", "left") and TB.Joins("Nature's Swiftness", "", "right"), "the light goes; a heal that has it already takes none")
+    ok(not TB.Joins("Nature's Swiftness", "", "middle") and not TB.Joins("Chain Heal", "", "left"), "an empty click and a plain heal: nothing goes in front")
+    tap(row("left").b, "RightButton") ok(FM.Get("", "left") == "Healing Wave(Rank 2)", "right-click: what went first comes off first", tostring(FM.Get("", "left")))
+    tap(row("left").b, "RightButton") ok(FM.Get("", "left") == nil and not row("left").b:IsShown(), "once more: the click is free")
+    d.binds["button4"] = "macro:Burst" d.binds["button5"] = FM.PingBind(FM.PINGS[1].key)
+    ok(not TB.Joins("Nature's Swiftness", "", "button5") and FM.Landing("", "button5", "Nature's Swiftness") == "Nature's Swiftness" and not TB.Joins("Nature's Swiftness", "", "button4") and FM.Landing("", "button4", "Nature's Swiftness") == "Nature's Swiftness", "never in front of a ping or a macro")
+    d.binds["button4"], d.binds["button5"] = nil, nil
+
+    -- from click to click
+    drag(row("right").b, row("middle")) ok(FM.Get("", "right") == nil and FM.Get("", "middle") == "Chain Heal(Rank 1)", "onto an empty one: it moves")
+    drag(spell("Healing Wave"), row("left")) drag(row("left").b, row("middle"))
+    ok(FM.Get("", "left") == "Chain Heal(Rank 1)" and FM.Get("", "middle") == "Healing Wave(Rank 2)", "onto a full one: the two change places, nothing is lost")
+    drag(spell("Nature's Swiftness"), row("wheelup")) ok(FM.Get("", "wheelup") == "Nature's Swiftness", "on an empty click it stands alone")
+    drag(row("wheelup").b, row("middle")) ok(FM.Get("", "wheelup") == nil and FM.Get("", "middle") == "Nature's Swiftness+Healing Wave(Rank 2)", "and carried onto a heal it goes in front of it")
+    drag(row("middle").b, row("middle")) ok(FM.Get("", "middle") == "Nature's Swiftness+Healing Wave(Rank 2)", "put back where it was: as it was")
+    -- over a tab: the page turns with the spell in the hand
+    drag(row("left").b, nil, function(to) to(q.mods[2]) to(row("right")) end)
+    ok(TB.mod == "shift-" and FM.Get("shift-", "right") == "Chain Heal(Rank 1)" and FM.Get("", "left") == nil, "over the Shift tab and down: it does that with Shift now", TB.mod)
+    drag(row("right").b, q.drawer) ok(FM.Get("shift-", "right") == nil and #TB.Lines("clicks") == 2, "back into the drawer: off that click")
+
+    -- without a drag: the click, then the spell
+    tap(spell("Chain Heal")) ok(FM.Get("shift-", "left") == nil and TB.f.note:GetText():find("press a click first", 1, true), "a spell pressed with no click: it says how", TB.f.note:GetText())
+    row("left"):GetScript("OnMouseUp")(row("left"))
+    ok(TB.got and TB.got[2] == "left" and row("left").empty:GetText() == "Now press a spell", "an empty click pressed: it waits for a spell", row("left").empty:GetText())
+    tap(spell("Chain Heal")) ok(FM.Get("shift-", "left") == "Chain Heal(Rank 1)" and TB.got == nil, "and has it")
+    tap(row("left").b) ok(TB.got and row("left").b.stay, "a full one pressed stays down") tap(row("left").b) ok(TB.got == nil and not row("left").b.stay, "a second press lets go")
+    ok(TB.Press("nonsense") == nil, "a button it does not know: nothing")
+    local L = TB.Lines("clicks") ok(L[2].name == "Shift + left click" or L[1].name == "Shift + left click", "and it is in the list by its name", L[1].name)
+    for _, l in ipairs(L) do if l.mod == "shift-" then TB.Act(l) end end ok(TB.got and TB.got[1] == "shift-" and TB.got[2] == "left", "a press on a line picks that click") TB.got = nil
+    -- the rank's key
+    local kRank = FM.CycleRank FM.CycleRank = function(m, s) FM.Set(m, s, "Chain Heal(Rank 3)") return "Chain Heal(Rank 3)" end
+    row("left").b.rank:GetScript("OnClick")(row("left").b.rank) ok(row("left").b.rank.word:GetText() == "Rank 3", "its rank: a press for the next", row("left").b.rank.word:GetText())
+    FM.CycleRank = kRank
+
+    -- a key held turns the page, and it stays when you let go
+    down = { a = true } q.ear:GetScript("OnEvent")(q.ear, "MODIFIER_STATE_CHANGED", "LALT", 1)
+    ok(TB.mod == "alt-" and q.mods[4].stay and row("middle").b.word:GetText() == "Purge", "Alt held: its seven", TB.mod)
+    down = {} q.ear:GetScript("OnEvent")(q.ear, "MODIFIER_STATE_CHANGED", "LALT", 0) ok(TB.mod == "alt-", "let go: it stays")
+    TB.Close() down = { s = true } ok(TB.Held() == false, "not while the window is away")
+    TB.Show("layout") ok(TB.Held() == false and TB.got == nil and TB.mod == "" and TB.f.stage:IsShown(), "nor on another page; the pretend people are back") down = {}
+    TB.Show("clicks")
+
+    -- an enemy: another seven, another drawer
+    q.who[2]:GetScript("OnClick")(q.who[2])
+    ok(TB.side == "harm:" and q.who[2].stay and not q.who[1].stay and spell("Earth Shock") and not spell("Healing Wave") and row("left").empty:GetText() == "Empty", "an enemy: its own")
+    ok(not q.drawer.title:GetText():find("Swiftness", 1, true), "and no word about heals", q.drawer.title:GetText())
+    drag(spell("Earth Shock"), row("left")) ok(FM.Get("harm:", "left") == "Earth Shock" and FM.Get("", "left") == nil and #TB.Lines("clicks") == 1, "an enemy's click is its own")
+    q.who[1]:GetScript("OnClick")(q.who[1])
+
+    -- out of the game's spellbook
+    CURSOR.kind = nil ok(TB.Drop("shift-", "left") == false, "an empty hand drops nothing")
+    FM.CursorSpell = function() return "Chain Heal" end
+    row("right"):GetScript("OnReceiveDrag")(row("right")) ok(FM.Get("", "right") == "Chain Heal" and TB.got == nil, "a spell from the spellbook dropped on a click", tostring(FM.Get("", "right")))
+    FM.CursorSpell = function() return "Healing Wave" end
+    row("right").b:GetScript("OnReceiveDrag")(row("right").b) ok(FM.Get("", "right") == "Healing Wave", "and onto one that has something")
+    -- never in a fight
+    STATE.inCombat = true
+    ok(TB.Drop("", "right") == true and FM.Get("", "right") == "Healing Wave" and TB.Empty("", "right") == false and TB.Carry("", "right", "left", "") == false and TB.LiftSpell(spell("Chain Heal")) == false and TB.Rank("", "right") == nil and FM.Get("", "right") == "Healing Wave" and not TB.lifted, "nothing is written or lifted in a fight")
+    STATE.inCombat = false FM.CursorSpell = kCur
+    -- the page shut with a spell in the hand
+    spell("Chain Heal"):GetScript("OnDragStart")(spell("Chain Heal")) q:GetScript("OnHide")(q) ok(not TB.lifted and not TB.ghost:IsShown(), "the page goes: the hand is empty")
+    -- more spells than places: the wheel, with an end
+    FM.Palette = function() local t = {} for i = 1, 25 do t[i] = { name = "S" .. i } end return t end TB.Paint()
+    for _ = 1, 30 do q.drawer:GetScript("OnMouseWheel")(q.drawer, -1) end
+    local last for _, b in ipairs(q.drawer.b) do if b:IsShown() then last = b.x.name end end
+    ok(last == TB.Choices()[#TB.Choices()].name, "down to the last one", last)
+    for _ = 1, 30 do q.drawer:GetScript("OnMouseWheel")(q.drawer, 1) end ok(q.drawer.at == 0 and q.drawer.b[1].x.name == "S1", "and up again")
+    FM.Palette = function() return {} end local kPing = FM.PingAtlas FM.PingAtlas = function() return nil end TB.Paint() ok(q.drawer.title:GetText():find("spellbook", 1, true) and not q.drawer.b[1]:IsShown(), "a class with none of ours: out of the spellbook") FM.PingAtlas = kPing
+    FM.Palette, _G.GetCursorPosition = kPal, kGC
+    d.binds = { ["alt-middle"] = "Purge" }
+    TB.Paint()
     -- KEYS: what stands up can be pressed, what lies deep only tells you something
     do
         TB.Show("frames")
@@ -27538,7 +27562,6 @@ end)()
             local a, b = z.Say()
             ok(type(a) == "string" and type(b) == "string", "and says what it found: " .. z.id, tostring(a), tostring(b))
             -- (live, the first run: both hints of the clicks page ended in dots. 374 wide holds 50 letters of the one, 58 of the other)
-            if TB.f.pages.clicks and z.title == "clicks" then local q = TB.f.pick ok(#q.title:GetText() <= 26 and #q.now:GetText() <= 34, "the words fit their line: " .. z.id, q.title:GetText(), q.now:GetText()) end
             ok(#TB.f.party.boxes == 5 and TB.f.party.boxes[5].name:GetText() ~= nil and TB.f.party.boxes[5].hp.__w ~= nil, "the whole pretend party stands: " .. z.id)
             z.Clear()
             ok(not TB.f:IsShown() and TB.got == nil, "and goes again: " .. z.id)
@@ -28372,7 +28395,7 @@ end)()
         for _, k in ipairs(TB.SEEN) do r.sw[k] = nil end
         r.sw.names = true r.sw.kicks = r.sw.kicks == true
         ok(RD.Sw("resbar") and TB.OldDeck() == how and not RD.Sw("resbar") and not RD.Sw("eats") and RD.Sw("names"), "an old " .. how .. " deck: nothing new turns up on it", tostring(r.sw.resbar))
-        ok(TB.OldDeck() == false, "looked at once")
+        r.sw.resbar = nil ok(TB.OldDeck() == false and r.sw.resbar == nil, "looked at once")
     end
     r.swNew, r.sw = nil, { kicks = true, cures = true, target = false } ok(TB.OldDeck() == false and RD.Sw("resbar"), "a mix of somebody's: as it comes")
 

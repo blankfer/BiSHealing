@@ -569,6 +569,17 @@ local function binds()
 end
 SC[#SC + 1] = { "tabclicks0", function() tablet("clicks", binds) end, 2 }
 SC[#SC + 1] = { "tabclicks", function() tablet("clicks", binds) NSX.TB.Press("left", "shift-") end, 2 }
+SC[#SC + 1] = { "tabclicksns", function()
+    tablet("clicks", function() binds() NSX.FM.Set("", "middle", "Nature's Swiftness+Healing Wave(Rank 10)") NSX.FM.Set("", "wheelup", "Lesser Healing Wave(Rank 6)") end)
+    local TB = NSX.TB
+    local kP = NSX.FM.Palette
+    NSX.FM.Palette = function() return { { name = "Healing Wave", rank = "Rank 10" }, { name = "Lesser Healing Wave", rank = "Rank 6" }, { name = "Chain Heal", rank = "Rank 3" }, { name = "Riptide" },
+        { name = "Nature's Swiftness" }, { name = "Cure Poison" }, { name = "Cure Disease" }, { name = "Ancestral Spirit", rank = "Rank 5" } } end
+    TB.Paint()
+    for _, b in ipairs(TB.f.pages.clicks.drawer.b) do if b.x and b.x.name == "Nature's Swiftness" then TB.LiftSpell(b) TB.ghost:SetScript("OnUpdate", nil) TB.ghost:Hide() end end
+    NSX.FM.Palette = kP
+    TB.Say("Nature's Swiftness first, then Healing Wave.")
+end, 2 }
 -- the trinket menu under its button (30 Dec 2026): eleven carried, three on the list, one cooling, one waiting for the fight's end
 SC[#SC + 1] = { "trinkmenu", function()
     for _, z in ipairs(SC) do if z[1] == "barstrink" then z[2]() end end

@@ -106,10 +106,12 @@ function TB.Mod()
     if IsAltKeyDown and IsAltKeyDown() then return "alt-" end
     return ""
 end
---- You pressed the box that way.
+--- You pressed that click: the next spell you press goes on it.
 function TB.Press(slot, mod)
     if not TB.SAYS[slot or ""] then return nil end
-    TB.got = { mod or TB.Mod(), slot }
+    TB.mod = mod or TB.Mod()
+    local g = TB.got
+    if g and g[1] == TB.mod and g[2] == slot then TB.got = nil else TB.got = { TB.mod, slot } end          -- (a second press lets go of it)
     TB.Paint()
     return TB.got
 end
@@ -122,12 +124,12 @@ end
 --- That click does this from now on (nil = nothing any more). A booster goes in front of the heal that is there (FM.Landing).
 function TB.Bind(cast)
     local FM, g = NS.FM, TB.got
-    if not g then TB.Say("First click the box the way you want to click.") return false end
+    if not g then return false end
     if fight() then TB.Say("After the fight.") return false end
     local key = TB.side .. g[1]
     if cast then FM.Set(key, g[2], FM.Landing(key, g[2], cast)) else FM.Clear(key, g[2]) end
     after()
-    TB.Say(TB.Words(g[1], g[2]) .. (cast and ": " .. FM.CallWords(FM.Get(key, g[2]), { attr = true }) or " is free again") .. ".")
+    TB.Say(TB.Words(g[1], g[2]) .. (cast and ": " .. TB.CastWords(FM.Get(key, g[2])) or " is free again") .. ".")
     return true
 end
 --- What the cursor carries (a spell or a macro out of the book), onto a click.
@@ -137,12 +139,13 @@ function TB.Drop(mod, slot)
     if mod then TB.got = { mod, slot } end
     local done = TB.Bind(spell)
     if done and ClearCursor then ClearCursor() end
-    return done
+    TB.got = nil
+    if done then TB.Paint() end
+    return true                                                       -- (the hand was full: in a fight it says why, and is no press)
 end
-function TB.Rank()
-    local g = TB.got
-    if not g or fight() then return nil end
-    local new = NS.FM.CycleRank(TB.side .. g[1], g[2])
+function TB.Rank(mod, slot)
+    if fight() then TB.Say("After the fight.") return nil end
+    local new = NS.FM.CycleRank(TB.side .. mod, slot)
     after()
     return new
 end
@@ -214,7 +217,7 @@ function TB.Act(l, i, row)
     for _, q in ipairs(p and p.list and p.list.lines or {}) do stood[q.key or q.name] = true end
     TB.lit = nil
     if l.kind == "bind" then
-        if not TB.Drop(l.mod, l.slot) then TB.got = { l.mod, l.slot } end
+        if not TB.Drop(l.mod, l.slot) then TB.mod, TB.got = l.mod, { l.mod, l.slot } end
     elseif fight() then TB.Say("After the fight.") return false
     elseif l.kind == "switch" and not l.act then return TB.Flip(l)
     elseif l.kind == "order" then RU.MoveTotem(l.words[i or 1].slot)
@@ -233,7 +236,7 @@ end
 
 -- ------------------------------------------------------------------ the window
 local G
-TB.HINT = { "Point at a setting to read what it does.", clicks = "Pick a click, then a spell beside it.", share = "",
+TB.HINT = { "Point at a setting to read what it does.", clicks = "Drag a spell onto a click, or press the click and then the spell. Right-click takes it off.", share = "",
             trinkets = "Drag them. Out of a fight the first one that is ready goes on. The same one may stand on both sides. Right-click takes it out." }
 function TB.Say(text)
     local f = TB.f
@@ -627,165 +630,6 @@ local function list(p, page, y, rows, w)
     return L
 end
 
--- ------------------------------------------------------------------ the page of your clicks
--- Until 30 Dec 2026 it was a box to press and small pictures without a word, behind a page called Controls; Arn: "I saw the vision for the keybind but that was because
--- I know how to work them". Now every button of the mouse stands there by name with what it does, and what it may do stands beside it, by name. The box stays: pressing it
--- the way you want picks the same line.
-TB.CLICK = 36                                                     -- a line of it
---- Which click is looked at: there is always one.
-function TB.Got() TB.got = TB.got or { "", "left" } return TB.got[1], TB.got[2] end
---- How many clicks do something with that key held.
-function TB.Count(mod)
-    local n = 0
-    for _, s in ipairs(NS.FM.SLOTS) do if NS.FM.Get(TB.side .. mod, s.key) then n = n + 1 end end
-    return n
-end
---- A key held down while you look at the page: it turns to it by itself.
-function TB.Held()
-    if TB.page ~= "clicks" or not (TB.f and TB.f:IsShown()) or TB.query ~= "" then return false end
-    local mod, _, slot = TB.Mod(), TB.Got()
-    if mod == "" or mod == TB.got[1] then return false end
-    TB.got = { mod, slot }
-    TB.Paint()
-    return true
-end
-function TB.BUILD.clicks(p, w)
-    text(p, 14, "ink", 0, -6, 90, { how = "LEFT", text = "Click on" })
-    text(p, 14, "ink", 0, -42, 90, { how = "LEFT", text = "Holding" })
-    p.who, p.mods, p.rows = {}, {}, {}
-    for i, v in ipairs({ { "", "A friend" }, { "harm:", "An enemy" } }) do
-        local b = TB.Key(p, { word = v[2], w = 90, h = 28, fn = function() TB.side = v[1] TB.Paint() end })
-        b:SetPoint("TOPLEFT", p, "TOPLEFT", 72 + (i - 1) * 98, 0)
-        b.side = v[1]
-        p.who[i] = b
-    end
-    local wide = (w - 72 - 3 * 6) / 4
-    for i, m in ipairs(NS.FM.MODS) do
-        local b = TB.Key(p, { w = wide, h = 28, fn = function() local _, slot = TB.Got() TB.got = { m.key, slot } TB.Paint() end })
-        b:SetPoint("TOPLEFT", p, "TOPLEFT", 72 + (i - 1) * (wide + 6), -36)
-        tells(b, "Or hold the key down: this turns by itself.")
-        b.mod, b.short = m.key, m.key == "" and "No key" or first(m.label)
-        p.mods[i] = b
-    end
-    for i, s in ipairs({ "left", "right", "middle", "wheelup", "wheeldown", "button4", "button5" }) do
-        local y = -84 - (i - 1) * TB.CLICK
-        local t = text(p, 14, "ink", 0, y - 8, 92, { how = "LEFT", text = first(TB.SAYS[s]) })
-        local b = TB.Key(p, { w = w - 98, h = TB.CLICK - 6, size = 14, left = true, fn = function()
-            local mod = TB.Got()
-            if not TB.Drop(mod, s) then TB.got = { mod, s } TB.Paint() end
-        end })
-        b:SetPoint("TOPLEFT", p, "TOPLEFT", 98, y)
-        b:SetScript("OnReceiveDrag", function() TB.Drop((TB.Got()), s) end)
-        tells(b, "Press it, then pick a spell at the right. Or drop a spell or a macro on it.")
-        b.pic = b.face:CreateTexture(nil, "ARTWORK") b.pic:SetSize(20, 20) b.pic:SetPoint("LEFT", b.face, "LEFT", 6, 0)
-        b.slot, b.label = s, t
-        p.rows[i] = b
-    end
-    local b = CreateFrame("Button", nil, p)
-    p.box = b
-    b:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -84 - 7 * TB.CLICK - 6) b:SetSize(w, 56)
-    b.lost = b:CreateTexture(nil, "BACKGROUND") b.lost:SetAllPoints(b)
-    b.bar = b:CreateTexture(nil, "BORDER") b.bar:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0) b.bar:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0) b.bar:SetWidth(w * 0.72)
-    b.tag = b:CreateTexture(nil, "ARTWORK") b.tag:SetColorTexture(RU.GROUND[1], RU.GROUND[2], RU.GROUND[3], 1)
-    b.word = G.Text(b, 14, "ink", { how = "CENTER", night = true, text = "Or click here the way you want to" })
-    b.word:SetPoint("CENTER", b, "CENTER", 0, 0)
-    b.tag:SetPoint("TOPLEFT", b.word, "TOPLEFT", -10, 7) b.tag:SetPoint("BOTTOMRIGHT", b.word, "BOTTOMRIGHT", 10, -7)
-    b:SetScript("OnMouseDown", function(_, button) if not (GetCursorInfo and GetCursorInfo()) then TB.Press(NS.FM.PRESS[button]) end end)
-    b:SetScript("OnReceiveDrag", function() TB.Drop() end)
-    b:SetScript("OnMouseUp", function() if GetCursorInfo and GetCursorInfo() then TB.Drop() end end)
-    b:EnableMouseWheel(true)
-    b:SetScript("OnMouseWheel", function(_, d) TB.Press(d > 0 and "wheelup" or "wheeldown") end)
-    tells(b, "Any button, the wheel too, with Shift, Ctrl or Alt held.")
-    -- only while the page is open: which key is held
-    p.ear = CreateFrame("Frame", nil, p)
-    p.ear:RegisterEvent("MODIFIER_STATE_CHANGED")
-    p.ear:SetScript("OnEvent", function() TB.Held() end)
-    TB.BuildPick()
-end
-function TB.PAINT.clicks(p)
-    local FM = NS.FM
-    local mod, slot = TB.Got()
-    for _, b in ipairs(p.who) do local on = b.side == TB.side b:Kind(on and "fill" or "card") b:Stay(on) end
-    for _, b in ipairs(p.mods) do
-        local on, n = b.mod == mod, TB.Count(b.mod)
-        b:Say(b.short .. (n > 0 and " (" .. n .. ")" or "")) b:Kind(on and "fill" or "card") b:Stay(on)
-    end
-    for _, b in ipairs(p.rows) do
-        local cast, on = FM.Get(TB.side .. mod, b.slot), b.slot == slot
-        local tex = cast and TB.Icon(cast)
-        b.pic:SetShown(tex and true or false)
-        if tex then b.pic:SetTexture(tex) b.pic:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
-        b.word:ClearAllPoints() b.word:SetPoint("LEFT", b.face, "LEFT", tex and 34 or 10, 0) b.word:SetWidth(b:GetWidth() - (tex and 34 or 10) - 24)
-        b:Say(cast and FM.CallWords(cast, { attr = true }) or "Nothing") b:Kind(on and "fill" or "card", not cast) b:Stay(on) b:Chev(on and "next" or nil)
-    end
-    local b, c = p.box, TB.side == "" and { 0.00, 0.44, 0.87 } or { 0.63, 0.17, 0.14 }                -- art
-    b.lost:SetColorTexture(RU.LOST[1], RU.LOST[2], RU.LOST[3], 1) b.bar:SetColorTexture(c[1], c[2], c[3], 1)
-    TB.PaintPick()
-end
---- Beside it, where the pretend people stand on the other pages: what that click may do.
-TB.PICKS = 11                                                     -- how many of them stand there
-function TB.BuildPick()
-    local side = TB.f.side
-    local f = well(CreateFrame("Frame", nil, side), 14)
-    TB.f.pick = f
-    f:SetAllPoints(side)
-    local w = TB.SIDE - 10
-    f.title = text(f, 17, "ink", 14, -14, w - 28)
-    f.now = text(f, 13, "dim", 14, -38, w - 28)
-    f.at, f.rows, f.n = 0, {}, TB.PICKS
-    for i = 1, f.n do
-        local b = TB.Key(f, { w = w - 32, h = 30, size = 14, left = true, fn = function(self) TB.Bind(self.x.cast) end })
-        b:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -64 - (i - 1) * 34)
-        b.pic = b.face:CreateTexture(nil, "ARTWORK") b.pic:SetSize(20, 20) b.pic:SetPoint("LEFT", b.face, "LEFT", 6, 0)
-        f.rows[i] = b
-    end
-    f:EnableMouseWheel(true)
-    f:SetScript("OnMouseWheel", function(_, d) f.at = f.at - d * 2 TB.PaintPick() end)
-    f.grip = wear(f:CreateTexture(nil, "ARTWORK"), "light") f.grip:SetWidth(4)
-    f.rank = TB.Key(f, { w = 100, h = 28, fit = true, fn = function() TB.Rank() end })
-    f.rank:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 50)
-    tells(f.rank, "Press for the next rank you know.")
-    f.foot = text(f, 12, "dim", 0, 0, w - 28, { how = "LEFT", wrap = true })
-    f.foot:ClearAllPoints() f.foot:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 14, 12)
-end
-function TB.PaintPick()
-    local f, FM = TB.f and TB.f.pick, NS.FM
-    if not f then return end
-    local mod, slot = TB.Got()
-    local cast = FM.Get(TB.side .. mod, slot)
-    f.title:SetText(TB.Words(mod, slot))
-    f.now:SetText(TB.side == "" and "on a friend does:" or "on an enemy does:")
-    local all = TB.Choices()
-    table.insert(all, 1, { name = "Nothing" })
-    f.at = math.max(0, math.min(#all - f.n, f.at))
-    local _, _, heal = FM.Front(cast)
-    local name, rank = FM.Split(heal or cast)
-    for i, b in ipairs(f.rows) do
-        local x = all[f.at + i]
-        b:SetShown(x and true or false)
-        if x then
-            b.x = x
-            local on = x.cast == cast or cast ~= nil and x.icon ~= nil and x.name == name
-            local pic = x.atlas and b.pic.SetAtlas or x.icon
-            b.pic:SetShown(pic and true or false)
-            if x.atlas and b.pic.SetAtlas then b.pic:SetTexCoord(0, 1, 0, 1) b.pic:SetAtlas(x.atlas) elseif x.icon then b.pic:SetTexture(x.icon) b.pic:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
-            b.word:ClearAllPoints() b.word:SetPoint("LEFT", b.face, "LEFT", pic and 34 or 10, 0) b.word:SetWidth(b:GetWidth() - (pic and 40 or 16))
-            b:Say(x.name) b:Kind(on and "fill" or "card") b:Stay(on)
-        end
-    end
-    local h = f.n * 34 - 4
-    f.grip:SetShown(#all > f.n)
-    if #all > f.n then
-        local t = h * f.n / #all
-        f.grip:SetHeight(t) f.grip:ClearAllPoints() f.grip:SetPoint("TOPRIGHT", f, "TOPRIGHT", -5, -64 - (h - t) * f.at / (#all - f.n))
-    end
-    local ranks = cast and name and FM.Ranks(name) or {}
-    f.rank:SetShown(#ranks > 1)
-    if #ranks > 1 then f.rank:Say(rank or "Highest rank") end
-    local n = FM.SpecGroups and FM.SpecGroups() or 1
-    f.foot:SetText(FM.CliqueOn and FM.CliqueOn() and "Clique has your clicks. This waits until it is off."
-        or (n > 1 and FM.SpecGroup() and "For talents " .. FM.SpecGroup() .. ". " or "") .. "Another spell or a macro: drag it onto a click.")
-end
 local function lists(key)
     if TB.BUILD[key] then return end                                                                -- (a page of its own making)
     TB.BUILD[key] = function(p, w) p.list = list(p, key, 0, TB.ROWS, w) end
@@ -837,19 +681,17 @@ end
 -- Two columns of squares, top and bottom, the first one first; under them the drawer: all you carry, by the first word of their name. "only drag and drop": onto
 -- a square = that place, anywhere else on a column = the next empty one; "right clicking a trinket on the top or bottom trinket sends them back to the trinket drawer".
 TB.SQUARES = { rows = 5, high = 38, across = 4, down = 4, drawer = 248 }
-local function tile(p, w, h)
+local function tile(p, w, h, hand)
     local b = TB.Key(p, { w = w, h = h, size = 14, left = true })
     b.pic = b.face:CreateTexture(nil, "ARTWORK") b.pic:SetSize(h - 9, h - 9) b.pic:SetPoint("LEFT", b.face, "LEFT", 4, 0) b.pic:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     b.word:ClearAllPoints() b.word:SetPoint("LEFT", b.face, "LEFT", h + 3, 0)
     b:RegisterForDrag("LeftButton")
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-    b:SetScript("OnDragStart", function(self) TB.Lift(self) end)
-    b:SetScript("OnDragStop", function() TB.Land() end)
-    b:SetScript("OnReceiveDrag", function() TB.FromBag() end)
-    b:SetScript("OnClick", function(self, button)
-        if TB.FromBag() then return end
-        if button == "RightButton" and self.slot then NS.TR.SetIn(self.slot, self.id, false) end
-    end)
+    b:SetScript("OnDragStart", function(self) hand.lift(self) end)
+    b:SetScript("OnDragStop", function() hand.land() end)
+    b:SetScript("OnReceiveDrag", function(self) hand.take(self) end)
+    b:SetScript("OnClick", function(self, button) if not hand.take(self) then hand.click(self, button) end end)
+    if hand.tip then b:HookScript("OnEnter", function(self) TB.Say(hand.tip(self)) end) b:HookScript("OnLeave", function() TB.Say("") end) end
     b:HookScript("OnEnter", function(self)
         if TB.lifted or not (GameTooltip and self.id) then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -858,6 +700,8 @@ local function tile(p, w, h)
     b:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
     return b
 end
+local TRINKETHAND = { lift = function(b) return TB.Lift(b) end, land = function() TB.Land() end, take = function() return TB.FromBag() end,
+    click = function(b, button) if button == "RightButton" and b.slot then NS.TR.SetIn(b.slot, b.id, false) end end }
 local function dress(b, id, word)
     b.id = id
     b.pic:SetTexture(NS.TR.Icon(id) or 134400)
@@ -881,7 +725,7 @@ function TB.BUILD.trinkets(p, w)
             q:EnableMouse(true)
             q:SetScript("OnReceiveDrag", function() TB.FromBag() end)
             q:SetScript("OnMouseUp", function() TB.FromBag() end)
-            local b = tile(q, cw - 24, S.high - 5)
+            local b = tile(q, cw - 24, S.high - 5, TRINKETHAND)
             b:SetPoint("TOPLEFT", q, "TOPLEFT", 0, 0)
             b.word:SetWidth(cw - 24 - S.high - 70)
             b.says = G.Text(b.face, 13, "accent", { how = "RIGHT" }) b.says:SetPoint("RIGHT", b.face, "RIGHT", -10, 0)
@@ -913,7 +757,7 @@ function TB.BUILD.trinkets(p, w)
     d.at, d.b = 0, {}
     local tw = (w - 16 - (S.across - 1) * 6) / S.across
     for i = 1, S.across * S.down do
-        local b = tile(d, tw, S.high - 5)
+        local b = tile(d, tw, S.high - 5, TRINKETHAND)
         b:SetPoint("TOPLEFT", d, "TOPLEFT", 8 + ((i - 1) % S.across) * (tw + 6), -25 - math.floor((i - 1) / S.across) * S.high)
         b.word:SetWidth(tw - S.high - 8)
         d.b[i] = b
@@ -988,10 +832,11 @@ local function aimed(q)
     if TB.aimed then wear(TB.aimed.well, "well") TB.aimed.b:SetAlpha(1) end
     TB.aimed = q
     if q then wear(q.well, "fill") q.b:SetAlpha(0.6) end
+    local l = TB.lifted
+    if q and l and l.cast and TB.Joins(l.cast, TB.mod, q.slot) then TB.Say((NS.FM.Split(l.cast)) .. " first, then " .. (NS.FM.Split(select(2, NS.FM.Boost(NS.FM.Get(TB.side .. TB.mod, q.slot))))) .. ".") end
 end
 --- In the hand: its picture goes with the mouse until it is let go.
-function TB.Lift(b)
-    if not b.id then return false end
+local function raise(b, icon, atlas, aim)
     local g = TB.ghost
     if not g then
         g = CreateFrame("Frame", nil, UIParent)
@@ -999,19 +844,33 @@ function TB.Lift(b)
         g:SetSize(34, 34) g:SetFrameStrata("TOOLTIP")
         g.pic = g:CreateTexture(nil, "ARTWORK") g.pic:SetAllPoints(g) g.pic:SetTexCoord(0.07, 0.93, 0.07, 0.93)
         g:Hide()
-        g:SetScript("OnUpdate", function(self)                          -- cost: every frame, only while a trinket is in the hand
+        g:SetScript("OnUpdate", function(self)                          -- cost: every frame, only while something is in the hand
             local x, y = GetCursorPosition()
             local s = UIParent:GetEffectiveScale()
             self:ClearAllPoints() self:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / s, y / s)
-            local _, _, q = TB.Aim()
-            aimed(q)
+            aimed(self.aim())
         end)
     end
-    TB.lifted = { id = b.id, from = b.slot, b = b }
+    g.aim = aim
     b:SetAlpha(0.35)
     if GameTooltip then GameTooltip:Hide() end
-    g.pic:SetTexture(NS.TR.Icon(b.id) or 134400)
+    if atlas and g.pic.SetAtlas then g.pic:SetTexCoord(0, 1, 0, 1) g.pic:SetAtlas(atlas) else g.pic:SetTexture(icon or 134400) g.pic:SetTexCoord(0.07, 0.93, 0.07, 0.93) end
     g:Show()
+    return true
+end
+function TB.Lift(b)
+    if not b.id then return false end
+    TB.lifted = { id = b.id, from = b.slot, b = b }
+    return raise(b, NS.TR.Icon(b.id), nil, function() local _, _, q = TB.Aim() return q end)
+end
+--- A spell, out of the drawer or off a click.
+function TB.LiftSpell(b)
+    if not b.cast then return false end
+    if fight() then TB.Say("After the fight.") return false end
+    local ping = NS.FM.PingOf(b.cast)
+    TB.lifted, TB.got = { cast = b.cast, from = b.slot and { TB.mod, b.slot } or nil, b = b }, nil
+    raise(b, TB.Icon(b.cast), ping and NS.FM.PingAtlas(ping), function() local _, q = TB.AimClick() return q end)
+    TB.Paint()
     return true
 end
 function TB.PutDown()
@@ -1039,6 +898,247 @@ function TB.FromBag()
     if not NS.TR.IsTrinket(id) then TB.Say("That is no trinket.") return true end
     if type(slot) == "number" then ClearCursor() NS.TR.Put(slot, id, place) end
     return true
+end
+-- ------------------------------------------------------------------ the page of your clicks
+-- 31 Dec 2026, Arn, after the trinkets' page: "can we do the binds option like the new trinket workflow drag and drop with tab on top for the shift alt above that friendly
+-- hostile", "and the drawer at the bottom with our spells", "something that says that you can drag and drop nature swiftness over a healing spell". Seven places, one per button of
+-- the mouse, by name; the keys you hold are the tabs; the drawer holds your spells. Without a drag: press a place, then a spell.
+TB.CLICKS = { high = 30, across = 4, down = 3, tile = 32, drawer = 288 }
+TB.ORDER = { "left", "right", "middle", "wheelup", "wheeldown", "button4", "button5" }
+TB.mod = ""                                                       -- the tab: the key you hold
+--- How many clicks do something with that key held.
+function TB.Count(mod)
+    local n = 0
+    for _, s in ipairs(NS.FM.SLOTS) do if NS.FM.Get(TB.side .. mod, s.key) then n = n + 1 end end
+    return n
+end
+--- Another tab. What was pressed stays pressed only in its own.
+function TB.Tab(mod)
+    if TB.mod == mod then return false end
+    TB.mod, TB.got = mod, nil
+    TB.Paint()
+    return true
+end
+--- A key held down while you look at the page: it turns to it by itself, with a spell in the hand too.
+function TB.Held()
+    if TB.page ~= "clicks" or not (TB.f and TB.f:IsShown()) or TB.query ~= "" then return false end
+    local mod = TB.Mod()
+    return mod ~= "" and TB.Tab(mod)
+end
+--- What a click does, in whole words: "Nature's Swiftness, then Healing Wave". Second answer: what goes off first, if anything.
+function TB.CastWords(cast)
+    local FM = NS.FM
+    if not cast then return nil end
+    if FM.MacroOf(cast) then return "Macro: " .. FM.MacroOf(cast) end
+    if FM.PingOf(cast) then return "Ping: " .. FM.PingWord(FM.PingOf(cast)) end
+    local slots, boost, heal = FM.Front(cast)
+    local words = (boost and boost .. ", then " or "") .. (FM.Split(heal or cast))
+    return (#slots > 0 and (#slots > 1 and "Trinkets, " or "Trinket, ") .. (boost and "" or "then ") or "") .. words, boost
+end
+--- Would `cast` go in front of what that click does? (Nature's Swiftness on a heal.)
+function TB.Joins(cast, mod, slot)
+    local FM, key = NS.FM, TB.side .. mod
+    local new = FM.BOOSTERS[(FM.Split(cast))] and FM.Landing(key, slot, cast)
+    return new and new ~= cast and new ~= FM.Get(key, slot) or false
+end
+--- The one of yours that can go in front of a heal, by name; nil = this class has none yet.
+function TB.Booster()
+    local found
+    for _, c in ipairs(TB.side == "" and TB.Choices() or {}) do
+        if NS.FM.BOOSTERS[c.name] and (not found or NS.FM.AIMED[found]) then found = c.name end
+    end
+    return found
+end
+--- A square's spell away. What goes first comes off first: the heal under it stays for another press.
+function TB.Empty(mod, slot)
+    local FM, key = NS.FM, TB.side .. mod
+    local slots, boost, heal = FM.Front(FM.Get(key, slot))
+    if fight() then TB.Say("After the fight.") return false end
+    if boost then
+        FM.Set(key, slot, FM.Compose(slots, nil, heal))
+        after()
+        TB.Say(boost .. " is off it. Right-click again and the click is free.")
+        return true
+    end
+    TB.got = { mod, slot }
+    local done = TB.Bind(nil)
+    TB.got = nil
+    TB.Paint()
+    return done
+end
+--- Out of one square into another: onto an empty one it moves, onto a heal it may go in front of that, else the two change places.
+function TB.Carry(from, slot, to, mod)
+    local FM = NS.FM
+    local a, b = TB.side .. from, TB.side .. mod
+    if fight() then TB.Say("After the fight.") return false end
+    if a == b and slot == to then return false end
+    local cast, there = FM.Get(a, slot), FM.Get(b, to)
+    if not cast then return false end
+    if TB.Joins(cast, mod, to) then FM.Set(b, to, FM.Landing(b, to, cast)) FM.Clear(a, slot)
+    else
+        FM.Set(b, to, cast)
+        if there then FM.Set(a, slot, there) else FM.Clear(a, slot) end
+    end
+    TB.got = nil
+    after()
+    TB.Say(TB.Words(mod, to) .. ": " .. TB.CastWords(FM.Get(b, to)) .. ".")
+    return true
+end
+--- The square under the mouse, "drawer", or nil. A tab under it turns the page, so a spell can go to another key.
+function TB.AimClick()
+    local p = TB.f and TB.f.pages.clicks
+    if not p then return nil end
+    for _, q in ipairs(p.rows) do if q:IsMouseOver() then return q.slot, q end end
+    for _, b in ipairs(p.mods) do if b:IsMouseOver() then TB.Tab(b.mod) return nil end end
+    return p.drawer:IsMouseOver() and "drawer" or nil
+end
+--- Let go over a square, over the drawer (a square's spell goes back), or over nothing.
+function TB.LandClick()
+    local slot, q = TB.AimClick()
+    local l = TB.PutDown()
+    if not l then return false end
+    TB.Paint()
+    if slot == "drawer" then
+        if not l.from then return false end
+        TB.got = { l.from[1], l.from[2] }
+        local done = TB.Bind(nil)
+        TB.got = nil
+        TB.Paint()
+        return done
+    end
+    if not q then return false end
+    if l.from then return TB.Carry(l.from[1], l.from[2], slot, TB.mod) end
+    TB.got = { TB.mod, slot }
+    local done = TB.Bind(l.cast)
+    TB.got = nil
+    TB.Paint()
+    return done
+end
+local CLICKHAND = {
+    lift = function(b) return TB.LiftSpell(b) end, land = function() TB.LandClick() end,
+    take = function(b) return b.slot and TB.Drop(TB.mod, b.slot) or false end,
+    click = function(b, button)
+        if b.slot and button == "RightButton" then return TB.Empty(TB.mod, b.slot) end
+        if button == "RightButton" then return end
+        if b.slot then return TB.Press(b.slot, TB.mod) end
+        if not TB.got then TB.Say("Drag it onto a click. Or press a click first, then the spell.") return end
+        TB.Bind(b.cast) TB.got = nil TB.Paint()
+    end,
+    tip = function(b)
+        local _, boost = TB.CastWords(b.cast)
+        if b.slot then return boost and "Right-click takes " .. boost .. " off it." or "Drag it to another click, or right-click to take it off." end
+        local first1 = NS.FM.BOOSTERS[(NS.FM.Split(b.cast))] and TB.side == ""
+        return first1 and "Onto a heal: this goes off first, then the heal. Onto an empty click: this alone." or "Drag it onto a click."
+    end,
+}
+function TB.BUILD.clicks(p, w)
+    local S = TB.CLICKS
+    w = w + TB.SIDE - 10
+    text(p, 14, "ink", 0, -6, 90, { how = "LEFT", text = "Click on" })
+    text(p, 14, "ink", 0, -40, 90, { how = "LEFT", text = "Holding" })
+    p.who, p.mods, p.rows = {}, {}, {}
+    local wide = (w - 72 - 3 * 6) / 4
+    for i, v in ipairs({ { "", "A friend" }, { "harm:", "An enemy" } }) do
+        local b = TB.Key(p, { word = v[2], w = wide, h = 28, fn = function() TB.side, TB.got = v[1], nil TB.Paint() end })
+        b:SetPoint("TOPLEFT", p, "TOPLEFT", 72 + (i - 1) * (wide + 6), 0)
+        b.side = v[1]
+        p.who[i] = b
+    end
+    for i, m in ipairs(NS.FM.MODS) do
+        local b = TB.Key(p, { w = wide, h = 28, fn = function() TB.Tab(m.key) end })
+        b:SetPoint("TOPLEFT", p, "TOPLEFT", 72 + (i - 1) * (wide + 6), -34)
+        tells(b, "Or hold the key down: this turns by itself.")
+        b.mod, b.short = m.key, m.key == "" and "No key" or first(m.label)
+        p.mods[i] = b
+    end
+    for i, s in ipairs(TB.ORDER) do
+        local y = -72 - (i - 1) * S.high
+        local q = well(CreateFrame("Frame", nil, p), 7)
+        q:SetPoint("TOPLEFT", p, "TOPLEFT", 98, y) q:SetSize(w - 98, S.high - 4)
+        q.label = text(p, 14, "ink", 0, y - 5, 92, { how = "LEFT", text = first(TB.SAYS[s]) })
+        q.empty = text(q, 13, "dim", 12, -6, w - 130)
+        q:EnableMouse(true)
+        q:SetScript("OnReceiveDrag", function() TB.Drop(TB.mod, s) end)
+        q:SetScript("OnMouseUp", function() if not TB.Drop(TB.mod, s) then TB.Press(s, TB.mod) end end)
+        local b = tile(q, w - 98, S.high - 4, CLICKHAND)
+        b:SetPoint("TOPLEFT", q, "TOPLEFT", 0, 0)
+        b.pic2 = b.face:CreateTexture(nil, "ARTWORK") b.pic2:SetSize(S.high - 13, S.high - 13) b.pic2:SetPoint("LEFT", b.pic, "RIGHT", 4, 0) b.pic2:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        b.rank = TB.Key(b, { w = 76, h = 20, size = 12, fn = function() TB.Rank(TB.mod, s) end })
+        b.rank:SetPoint("RIGHT", b.face, "RIGHT", -6, 0)
+        tells(b.rank, "Press for the next rank you know.")
+        b.slot, q.slot, q.b = s, s, b
+        for _, z in ipairs(NS.FM.SLOTS) do if z.key == s then q.targets = z.attr end end        -- (an empty button still clicks: the game targets; an empty wheel does nothing)
+        p.rows[i] = q
+    end
+    local d = well(CreateFrame("Frame", nil, p), 10)
+    p.drawer = d
+    d:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -S.drawer) d:SetSize(w, 26 + S.down * S.tile)
+    d.title = text(d, 13, "dim", 10, -6, w - 20)
+    d.at, d.b = 0, {}
+    local tw = (w - 16 - (S.across - 1) * 6) / S.across
+    for i = 1, S.across * S.down do
+        local b = tile(d, tw, S.tile - 5, CLICKHAND)
+        b:SetPoint("TOPLEFT", d, "TOPLEFT", 8 + ((i - 1) % S.across) * (tw + 6), -24 - math.floor((i - 1) / S.across) * S.tile)
+        b.word:SetWidth(tw - S.tile - 4)
+        d.b[i] = b
+    end
+    d:EnableMouse(true) d:EnableMouseWheel(true)
+    d:SetScript("OnMouseWheel", function(_, by) d.at = d.at - by TB.PAINT.clicks(p) end)
+    -- only while the page is open: which key is held
+    p.ear = CreateFrame("Frame", nil, p)
+    p.ear:RegisterEvent("MODIFIER_STATE_CHANGED")
+    p.ear:SetScript("OnEvent", function() TB.Held() end)
+    p:SetScript("OnHide", function() TB.PutDown() end)
+end
+function TB.PAINT.clicks(p)
+    local FM, S, l = NS.FM, TB.CLICKS, TB.lifted
+    local mod, got = TB.mod, TB.got
+    for _, b in ipairs(p.who) do local on = b.side == TB.side b:Kind(on and "fill" or "card") b:Stay(on) end
+    for _, b in ipairs(p.mods) do
+        local on, n = b.mod == mod, TB.Count(b.mod)
+        b:Say(b.short .. (n > 0 and " (" .. n .. ")" or "")) b:Kind(on and "fill" or "card") b:Stay(on)
+    end
+    for _, q in ipairs(p.rows) do
+        local cast, b = FM.Get(TB.side .. mod, q.slot), q.b
+        local on = got and got[1] == mod and got[2] == q.slot or false
+        b.cast = cast
+        b:SetShown(cast and true or false)
+        q.empty:SetText(cast and "" or on and "Now press a spell" or TB.side == "" and q.targets and "Empty: targets them" or "Empty")
+        wear(q.well, on and "fill" or "well")
+        if cast then
+            local words, boost = TB.CastWords(cast)
+            local atlas = FM.PingOf(cast) and FM.PingAtlas(FM.PingOf(cast))
+            TB.Picture(b.pic, boost or cast, atlas)
+            b.pic2:SetShown(boost and true or false)
+            if boost then TB.Picture(b.pic2, cast) end
+            b.word:ClearAllPoints() b.word:SetPoint("LEFT", b.face, "LEFT", S.high + 2 + (boost and S.high - 9 or 0), 0)
+            b.word:SetWidth(b:GetWidth() - 2 * S.high - 90)
+            b:Say(words)
+            local _, rank = FM.Split(select(3, FM.Front(cast)) or cast)
+            b.rank:SetShown(rank and true or false)
+            if rank then b.rank:Say(rank) end
+            -- a booster in the hand: the heals it can go in front of light up
+            b:Kind((on or l and l.cast and TB.Joins(l.cast, mod, q.slot) and not (l.from and l.from[1] == mod and l.from[2] == q.slot)) and "fill" or "card") b:Stay(on)
+        end
+    end
+    local d, all, n, goes = p.drawer, TB.Choices(), S.across * S.down, TB.Booster()
+    local most = math.max(0, math.ceil((#all - n) / S.across))
+    d.at = math.max(0, math.min(d.at, most))
+    d.title:SetText(#all == 0 and "Drag a spell out of your spellbook onto a click." or goes and "Your spells. Drop " .. goes .. " onto a heal: it goes off first, then the heal."
+        or "Your spells. Drag one onto a click. Out of your spellbook works too.")
+    for i, b in ipairs(d.b) do
+        local c = all[d.at * S.across + i]
+        b:SetShown(c and true or false)
+        b.cast, b.x = c and c.cast, c
+        if c then
+            TB.Picture(b.pic, c.cast, c.atlas)
+            b:Say(c.name)
+        end
+    end
+end
+function TB.Picture(t, cast, atlas)
+    if atlas and t.SetAtlas then t:SetTexCoord(0, 1, 0, 1) t:SetAtlas(atlas) return end
+    t:SetTexture(TB.Icon(cast) or 134400) t:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 end
 --- That page, for "export" or "import". nil = no window here: the caller has an older one.
 function TB.ShareShow(mode)
@@ -1225,11 +1325,9 @@ function TB.Paint(see)
     if not (f and TB.page and f.pages[TB.page]) then return false end
     local home = TB.BEHINDS[TB.page] and TB.BEHINDS[TB.page][2] or TB.page
     for i, page in ipairs(TB.PAGES) do local on = page.key == home f.nav[i]:Kind(on and "fill" or "card") f.nav[i]:Stay(on) end
-    local clicks = TB.page == "clicks"
-    local wide = TB.page == "trinkets"                              -- (it takes the whole width: nobody stands beside it)
-    f.stage:SetShown(not clicks and not wide) f.side.pane:SetShown(not clicks and not wide)
+    local wide = TB.page == "trinkets" or TB.page == "clicks"       -- (they take the whole width: nobody stands beside them)
+    f.stage:SetShown(not wide) f.side.pane:SetShown(not wide)
     f.note:SetWidth(f.pageW + (wide and TB.SIDE or 0))
-    if f.pick then f.pick:SetShown(clicks) end
     f.title2:SetText(TB.PageWord(TB.page))
     f.back:SetShown(TB.BEHINDS[TB.page] ~= nil)
     if see and f.pages[TB.page].list then f.pages[TB.page].list:See(see) end
@@ -1243,7 +1341,7 @@ function TB.Show(key)
     if NS.FI then NS.FI.Close() end                            -- (what you press here counts, not what a question above the deck had in mind)
     key = key or TB.page or "frames"
     if not TB.BUILD[key] then return false end
-    if TB.page ~= key then TB.got, TB.open, TB.cue, TB.lit = nil, nil, nil, nil TB.Away() end
+    if TB.page ~= key then TB.got, TB.open, TB.cue, TB.lit, TB.mod = nil, nil, nil, nil, "" TB.Away() end
     TB.page = key
     if key ~= "find" and TB.query ~= "" then TB.query = "" f.find:SetText("") f.find.hint:Show() f.find:ClearFocus() end
     if key == "buffs" and NS.RI then NS.RI.Look() end                    -- (a buff of yours it does not know yet)
@@ -1311,7 +1409,7 @@ function TB.Shots()
                 if not TB.Show(s[1] == "find" and "frames" or s[1]) then return nil, "no glass in the game" end
                 local l = TB.f.pages[TB.page].list
                 if s[1] == "find" then TB.f.find:SetText(s[2])
-                elseif s[2] == "pick" then TB.Press("left", "")
+                elseif s[2] == "pick" then TB.got = nil TB.Press("left", "")
                 elseif s[2] == "more" then TB.more[s[1]] = true TB.Paint() l.at = 999 TB.Paint()      -- (its foot: the rare ones, as far down as it goes)
                 elseif s[2] then
                     TB.open = s[2]

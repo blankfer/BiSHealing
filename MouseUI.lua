@@ -247,7 +247,7 @@ function FM.Landing(key, slotKey, spell)
     local dropped = FM.Split(spell)
     local had = FM.Get(key, slotKey)
     local _, hadHeal = FM.Boost(had)
-    if FM.BOOSTERS[dropped] and hadHeal and not FM.PingOf(hadHeal)
+    if FM.BOOSTERS[dropped] and hadHeal and not FM.PingOf(hadHeal) and not FM.MacroOf(hadHeal)
        and not FM.BOOSTERS[(FM.Split(hadHeal))] then
         return FM.WithBoost(dropped, hadHeal)
     end
