@@ -634,6 +634,21 @@ for _, z in ipairs(NSX.Studio.Classes()) do
         end, 2 }
     end
 end
+-- the page's pictures (StudioGallery.lua): g-01-party ... What stands in front of the painting, without it
+for _, z in ipairs(NSX.Studio.GALLERY or {}) do
+    SC[#SC + 1] = { "g-" .. z[1], function()
+        shaman()
+        for _, n in ipairs({ "Letters", "DeckLook", "Glass" }) do assert(loadfile("Libs/BiSKit/" .. n .. ".lua"))("BiSHealing", {}) end
+        NSX.FG.anchor = NSX.FG.anchor or CreateFrame("Frame")
+        AuraContainerSortMethod = { ExpirationOnly = 5 }
+        AnchorUtil = { FlowDirection = { Right = 1, Up = 2 } }
+        NSX.DH.rules = {}
+        local f, why = z[6].stage()
+        print("  " .. z[1], f and "stands" or why)
+        NSX.RO.Tick(1)                                            -- (the roll into it is over)
+        if f and z[6].hold() ~= RD.frame then ONLY = f end
+    end, 2 }
+end
 local want = {}
 for i = 2, select("#", ...) do want[select(i, ...)] = true end
 for _, s in ipairs(SC) do

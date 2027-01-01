@@ -40,7 +40,7 @@ ST.WAIT = 2                    -- seconds: the deck lays out at once; the aura c
   its way (a percent of their health), status a word across the bar, word a debuff cue (DebuffCues' own key), maxhp only
   for the classic cells' "what they still need" number. The first five are the party (you first). ]]
 ST.PEOPLE = {
-    { name = "Brightwater", class = "SHAMAN",  role = "heal",   hp = 92,  power = 64, maxhp = 3900 },
+    { name = "Wenna", class = "SHAMAN",  role = "heal",   hp = 92,  power = 64, maxhp = 3900 },
     { name = "Thalgrim",    class = "WARRIOR", role = "tank",   hp = 58,  power = 40, maxhp = 8200, inc = 22 },
     { name = "Oswin",       class = "PALADIN", role = "heal",   hp = 81,  power = 47, maxhp = 4600, word = "cure" },
     { name = "Vexa",        class = "ROGUE",   role = "damage", hp = 21,  power = 70, maxhp = 4100 },
@@ -127,7 +127,7 @@ local function realOf(tbl, key)
     for _, r in ipairs(ST.real or {}) do if r.t == tbl and r.k == key then return r.f end end
     return tbl[key]
 end
-ST.RealOf = realOf
+ST.RealOf, ST.Swap = realOf, swap
 
 local function upperFirst(name)
     return ((name:match("^(%S+)")) or name):upper()
@@ -1139,7 +1139,8 @@ function ST.Lit(kind, cures, kick)
     ST.likes = ST.likes or {}
     local n = 0
     for i, sp in ipairs(NS.RD.spokes) do
-        for m, q in ipairs(sp.ru and sp.heal:IsShown() and sp.cures or {}) do
+        local who = ST.Who(sp.unit)                                     -- (nobody cures the boss)
+        for m, q in ipairs(sp.ru and sp.heal:IsShown() and not (who and who.foe) and sp.cures or {}) do
             if q.placed and q.want and (i + m) % 3 ~= 0 then
                 n = n + 1
                 local fr = ST.likes[n] or CreateFrame("Frame", nil, NS.RD.conLayer)

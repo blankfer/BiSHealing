@@ -24908,7 +24908,7 @@ do
 
     ok(A.version >= 6 and type(A.StudioShots) == "function", "the API offers the studio its list (version 6)")
     local shots = A.StudioShots()
-    ok(type(shots) == "table" and #shots >= 3 and #shots <= 14, "a list of 3 to 14 shots", shots and #shots)
+    ok(type(shots) == "table" and #shots == #ST.SHOTS + #ST.GALLERY, "the old list and the pictures for the page", shots and #shots)
     local ids = {}
     for _, s in ipairs(shots or {}) do
         ok(type(s.id) == "string" and s.id:match("^[a-z0-9%-]+$") and not ids[s.id], "a kebab-case id, one per shot: " .. tostring(s.id))
@@ -26550,7 +26550,7 @@ end)()
         local kAnchor = FG2.anchor
         FG2.anchor = kAnchor or CreateFrame("Frame")               -- (this section alone never built the cells)
         local list = _G.BiSHealingAPI.StudioShots("probe")
-        ok(type(list) == "table" and #list == 15 and #_G.BiSHealingAPI.StudioShots() == #ST.SHOTS, "fifteen scenes for the probe, none of them in the gallery's list")
+        ok(type(list) == "table" and #list == 15 and #_G.BiSHealingAPI.StudioShots() == #ST.SHOTS + #ST.GALLERY, "fifteen scenes for the probe, none of them in the gallery's list")
         local real = { FG2.KickSpell, NS.FA.Cures, RO.Draw, RO.SECS, RO.SAY, RD.Roster, RD.Sw, RD.Look }
         local want = { ["lit-kick"] = { 0, true }, ["lit-cure"] = { 1, false }, ["lit-half"] = { 1, true }, ["lit-two"] = { 1, true }, ["lit-raid"] = { 1, true } }
         for _, z in ipairs(list) do
@@ -27583,6 +27583,79 @@ end)()
     d.look, RU.old, d.radar.sw, d.radar.yours, d.binds, RD.FORCE_DISC, d.radar.boxH = kLook, kOld, kSwt, kYours, kBinds, kDisc, kH
     d.bindsSeeded = kSeed
     YO.Dye()
+    FM.Apply()
+end)()
+
+-- GALLERY: the pictures for the page, and not a trace of them afterwards (Arn, 31 Dec 2026)
+;(function()
+    local ST, TB, RU, RD, FA, FM, FG = NS.Studio, NS.TB, NS.RU, NS.RD, NS.FA, NS.FM, NS.FG
+    local d = NS.DB()
+    d.radar = d.radar or {}
+    local k = { d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, d.radar.boxH, FG.anchor, _G.AuraContainerSortMethod, d.radar.hotlook, d.binds, d.bindsSeeded, _G.AnchorUtil, FA.NewRow }
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, d.radar.boxH, d.radar.hotlook = "radar", false, nil, false, nil, nil, nil
+    d.binds = { ["left"] = "Healing Wave" }
+    FG.anchor = FG.anchor or CreateFrame("Frame")
+    _G.AuraContainerSortMethod = { ExpirationOnly = 5 }
+    _G.AnchorUtil = { FlowDirection = { Right = 1, Up = 2, Down = 3 }, FlowLayoutAxis = { Horizontal = 1 } }
+    _G.BiSTheme = _G.BiSTheme or {}
+    local kGlass = BiSTheme.Glass
+    if not kGlass then
+        for _, n in ipairs({ "Letters", "DeckLook", "Glass" }) do
+            if n == "Glass" then BiSTheme.GLASS_MINOR = nil end
+            assert(loadfile("Libs/BiSKit/" .. n .. ".lua"))("BiSHealing", {})
+        end
+    end
+    local function flat(t, at, out)
+        for key, v in pairs(t) do if type(v) == "table" then flat(v, at .. "." .. tostring(key), out) else out[at .. "." .. tostring(key)] = v end end
+        return out
+    end
+    local function moved(a)
+        local b = flat(NS.DB(), "", {})
+        for key, v in pairs(a) do if b[key] ~= v then return key .. " " .. tostring(v) .. " -> " .. tostring(b[key]) end end
+        for key in pairs(b) do if a[key] == nil then return key .. " is new" end end
+    end
+    if NS.CU then NS.CU.Stamp() end                                        -- (any deck that stands writes this once)
+    local shots, n = _G.BiSHealingAPI.StudioShots(), 0
+    for _, z in ipairs(shots) do
+        if z.set then
+            n = n + 1
+            local was, pg, real = flat(NS.DB(), "", {}), TB.page, { FM.Get, NS.TR.Owned, NS.TR.Check, NS.RI.Want, ST.FOE, ST.SW, FM.Set }
+            local good, f, why = pcall(z.Stage)
+            ok(good and f and f:IsShown(), "it stands: " .. z.id, tostring(f), tostring(why))
+            local hold = z.set.hold()
+            ok(hold and hold:IsShown() and (hold == RD.frame or hold == f), "what is made big is on the screen: " .. z.id)
+            ok(z.set.fit == true and z.set.art and z.set.icon == "tablet" and z.set.brand == "BiS> Healing" and (z.set.side == nil or z.set.side == "right"), "with a painting, and its words beside it: " .. z.id)
+            ok(#z.set.head <= 28 and #z.set.sub <= 110, "the words have room: " .. z.id, #z.set.head, #z.set.sub)
+            for _, bad in ipairs({ "radar", "fuel", "chaff", "bogey", "cockpit", "flight" }) do ok(not (z.set.head .. z.set.sub .. z.caption):lower():find(bad, 1, true), z.id .. ": never '" .. bad .. "'") end
+            if z.id == "gallery-07-clicks" then
+                ok(FM.Get("", "middle"):find("^Nature's Swiftness%+") and FM.Set("", "left", "Riptide") == nil, "pretend clicks, and a press on them keeps nothing")
+                ok(TB.f.pages.clicks.drawer.b[1]:IsShown() and TB.f.pages.clicks.drawer.b[8]:IsShown(), "eight spells in the drawer")
+            elseif z.id == "gallery-08-trinkets" then
+                ok(#NS.TR.Owned() == 6 and NS.TR.Check() == false, "six made-up trinkets, and nothing is put on")
+            elseif z.id == "gallery-10-battleground" then
+                ok(ST.Who("target").name == "Skarn", "no raid boss in a battleground", ST.Who("target").name)
+            end
+            z.Clear() z.Clear()
+            ok(ST.by == nil and not (TB.f and TB.f:IsShown()) and NS.asClass == nil and TB.page == pg, "gone again: " .. z.id)
+            local now = { FM.Get, NS.TR.Owned, NS.TR.Check, NS.RI.Want, ST.FOE, ST.SW, FM.Set }
+            for i = 1, #real do ok(now[i] == real[i], "the real one is back: " .. z.id .. " " .. i) end
+            ok(moved(was) == nil, "nothing saved: " .. z.id, moved(was))
+        end
+    end
+    ok(n == 11 and n == #ST.GALLERY, "eleven pictures for the page", n)
+    do                                                                     -- a cure is for your people, never for the boss
+        local f = ST.Lit("party", "two", true)
+        local foe = ST.BoxOf("target")
+        local on = false
+        for _, fr in ipairs(ST.likes) do for _, c in ipairs(foe and foe.cures or {}) do
+            local _, to = fr:GetPoint(1)
+            on = on or fr:IsShown() and to == c.box
+        end end
+        ok(f and foe and not on, "no cure lights on the boss")
+        ST.Clear()
+    end
+    if not kGlass then BiSTheme.Glass = nil end
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, d.radar.boxH, FG.anchor, _G.AuraContainerSortMethod, d.radar.hotlook, d.binds, d.bindsSeeded, _G.AnchorUtil, FA.NewRow = unpack(k, 1, 13)
     FM.Apply()
 end)()
 
