@@ -733,7 +733,7 @@ function ST.PretendShaman()
             if b and id then
                 dress(b, "/use " .. slot, nil, ST.ItemIcon(id))
                 b.absent, b.worn, b.item, b.mana, b.use = false, id, id, nil, nil
-                b.wordText = RD.TrinketWord(ST.ITEMS[id]) or "TRINKET"
+                b.wordText, b.wordPlain = RD.TrinketWord(ST.ITEMS[id]) or "TRINKET", RD.TrinketWord(ST.ITEMS[id], true)
                 if b.word then b.word:SetText(b.wordText) end
                 if b.face then b.face:SetAlpha(1) end
                 if RD.SizeChip then RD.SizeChip(b) end

@@ -46,8 +46,27 @@ function ST.PageBack()
     TB.page, TB.more, TB.got = was[1], was[2], nil
 end
 
+--- A spell's picture by its number: the game gives none by name for a spell this character does not know (31 Dec: a page of red question marks).
+function ST.PageIcon(cast)
+    local _, _, heal = NS.FM.Front(cast)
+    local ids = ST.BOOKS.GALLERY[NS.FM.Split(heal or cast)]
+    local ok, tex = pcall(C_Spell and C_Spell.GetSpellTexture or GetSpellTexture or function() end, ids and ids[1])
+    return ok and ids and tex or nil
+end
+--- Your mana on a picture: the studio's character may have none at all, and then the deck says 0% and frames every mana button in red.
+ST.MANA = 72
+function ST.PaintMana()
+    local g, s, C = NS.RD.gauge, NS.RU and NS.RU.strip, NS.RU and NS.RU.MANA
+    if not g then return false end
+    for _, b in pairs({ g.mana, g.ruler, s and s.trail }) do b:SetMinMaxValues(0, 100) b:SetValue(ST.MANA) end
+    if C then g.mana:SetStatusBarColor(C[1], C[2], C[3], 1) end
+    if s and s.on and s.pct.on then s.pct:SetText(ST.MANA .. "%") end
+    return true
+end
+
 local function binds()
     local FM = NS.FM
+    ST.Swap(NS.TB, "Icon", ST.PageIcon)
     ST.Swap(FM, "Get", function(mod, key) return ST.BINDS[(mod or "") .. key] end)
     for _, k in ipairs({ "Set", "Clear" }) do ST.Swap(FM, k, function() return nil, "studio" end) end
 end
@@ -72,13 +91,17 @@ local function onDeck(stage, bars)
     return { hold = deck, stage = function()
         if NS.RI then ST.Swap(NS.RI, "Want", function() return false end) end
         if NS.TP then ST.Swap(NS.TP, "On", function() return false end) end
+        ST.Swap(NS.RD, "PaintMana", ST.PaintMana)
+        ST.Swap(NS.RD, "AttnCurve", function() return nil end)
         if not bars then
             local sw = {}
             for k, v in pairs(ST.SW) do sw[k] = v end
             sw.tools, sw.totems, sw.timers = false, false, false
             ST.Swap(ST, "SW", sw)
         end
-        return stage()
+        local f, why = stage()
+        if f then NS.RD.PaintMana() NS.RD.PaintQuiet() end                  -- (the deck stood before: what it said of your real mana goes)
+        return f, why
     end }
 end
 ST.GALLERY = {
@@ -124,7 +147,7 @@ function ST.Shots()
     for _, g in ipairs(ST.GALLERY) do
         local how = g[6]
         out[#out + 1] = { id = "gallery-" .. g[1], title = g[3], caption = g[5], files = { "StudioGallery.lua", "Studio.lua" }, wait = ST.WAIT, Stage = how.stage,
-            Clear = function() ST.PageBack() ST.Clear() end,
+            Clear = function() ST.PageBack() ST.Clear() NS.RD.PaintMana() end,
             set = { art = g[2], head = g[3], sub = g[4], side = g[7], brand = WORDS, icon = "tablet", fit = true, hold = how.hold } }
     end
     return out

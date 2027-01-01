@@ -27619,7 +27619,7 @@ end)()
     for _, z in ipairs(shots) do
         if z.set then
             n = n + 1
-            local was, pg, real = flat(NS.DB(), "", {}), TB.page, { FM.Get, NS.TR.Owned, NS.TR.Check, NS.RI.Want, ST.FOE, ST.SW, FM.Set }
+            local was, pg, real = flat(NS.DB(), "", {}), TB.page, { FM.Get, NS.TR.Owned, NS.TR.Check, NS.RI.Want, ST.FOE, ST.SW, FM.Set, TB.Icon, RD.PaintMana, RD.AttnCurve }
             local good, f, why = pcall(z.Stage)
             ok(good and f and f:IsShown(), "it stands: " .. z.id, tostring(f), tostring(why))
             local hold = z.set.hold()
@@ -27627,7 +27627,25 @@ end)()
             ok(z.set.fit == true and z.set.art and z.set.icon == "tablet" and z.set.brand == "BiS> Healing" and (z.set.side == nil or z.set.side == "right"), "with a painting, and its words beside it: " .. z.id)
             ok(#z.set.head <= 28 and #z.set.sub <= 110, "the words have room: " .. z.id, #z.set.head, #z.set.sub)
             for _, bad in ipairs({ "radar", "fuel", "chaff", "bogey", "cockpit", "flight" }) do ok(not (z.set.head .. z.set.sub .. z.caption):lower():find(bad, 1, true), z.id .. ": never '" .. bad .. "'") end
+            if hold == RD.frame then                                       -- (31 Dec: "0%" and red frames round the mana buttons, the studio's character has no mana)
+                ok(RU.strip.pct:GetText() == "72%" and RD.gauge.mana:GetValue() == 72, "mana to look at: " .. z.id, RU.strip.pct:GetText(), RD.gauge.mana:GetValue())
+                for _, b in ipairs(RD.TOOLS) do ok(not (b.attn and b.attn:IsShown()), "no mana button framed in red: " .. z.id) end
+                ok(RD.AttnCurve ~= real[10] and RD.AttnCurve(0.5) == nil, "and the client has no curve to frame one by: " .. z.id)
+            end
+            if z.id == "gallery-06-bars" then
+                local says = {}
+                for key, slot in pairs(RD.TRINKET_SLOTS) do says[slot] = RU.TrinketSays(RD[key]) end
+                ok(says[13] == "Enamored" and says[14] == "Burst", "both trinkets by name, never 'Empty'", says[13], says[14])
+            end
             if z.id == "gallery-07-clicks" then
+                for cast, want in pairs({ ["Healing Wave(Rank 10)"] = 331, ["Nature's Swiftness"] = 16188, ["Nature's Swiftness+Healing Wave(Rank 10)"] = 331, Riptide = 408521 }) do
+                    local asked
+                    local kS, kG = C_Spell, GetSpellTexture
+                    C_Spell, GetSpellTexture = { GetSpellTexture = function(id) asked = id return "pic" .. tostring(id) end }, nil
+                    ok(TB.Icon(cast) == "pic" .. want and asked == want, "its picture is asked by number: " .. cast, asked)
+                    C_Spell, GetSpellTexture = kS, kG
+                end
+                for _, l in pairs(ST.BINDS) do ok(ST.BOOKS.GALLERY[FM.Split(select(3, FM.Front(l)))], "a number for every pretend click", l) end
                 ok(FM.Get("", "middle"):find("^Nature's Swiftness%+") and FM.Set("", "left", "Riptide") == nil, "pretend clicks, and a press on them keeps nothing")
                 ok(TB.f.pages.clicks.drawer.b[1]:IsShown() and TB.f.pages.clicks.drawer.b[8]:IsShown(), "eight spells in the drawer")
             elseif z.id == "gallery-08-trinkets" then
@@ -27637,7 +27655,8 @@ end)()
             end
             z.Clear() z.Clear()
             ok(ST.by == nil and not (TB.f and TB.f:IsShown()) and NS.asClass == nil and TB.page == pg, "gone again: " .. z.id)
-            local now = { FM.Get, NS.TR.Owned, NS.TR.Check, NS.RI.Want, ST.FOE, ST.SW, FM.Set }
+            if hold == RD.frame then ok(RD.gauge.mana:GetValue() ~= 72, "your own mana again: " .. z.id, RD.gauge.mana:GetValue()) end
+            local now = { FM.Get, NS.TR.Owned, NS.TR.Check, NS.RI.Want, ST.FOE, ST.SW, FM.Set, TB.Icon, RD.PaintMana, RD.AttnCurve }
             for i = 1, #real do ok(now[i] == real[i], "the real one is back: " .. z.id .. " " .. i) end
             ok(moved(was) == nil, "nothing saved: " .. z.id, moved(was))
         end
