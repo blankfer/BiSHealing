@@ -10445,6 +10445,7 @@ do
     local f = assert(io.open("Bindings.xml"))
     local xml = f:read("*a") f:close()
     ok(xml:find(RL.BINDING, 1, true) and xml:find("BiS&gt;Keybinds", 1, true), "Bindings.xml puts it under BiS>Keybinds")
+    ok(select(2, xml:gsub('header="', "")) == 1, "its heading is named once: the client warns about a second one at every login")
     key:GetScript("PreClick")(key)
     ok(key:GetAttribute("unit") == "party3" and key:GetAttribute("*spell1") == "Ancestral Spirit", "press 1: the priest",
        key:GetAttribute("unit"))
