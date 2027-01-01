@@ -13,7 +13,9 @@
 -- restart in between, and this client has the whole API - CreateMacro, EditMacro, GetMacroBody,
 -- GetMacroIndexByName, GetNumMacros. So the binds go in a macro.
 --
--- WHAT IT COSTS, because it is not free: one per-character macro slot, called "BiSHealing", which
+-- SINCE 31 DEC 2026 IT IS A SPARE: the game gives the saved file back, so nothing is written here any more (FK.Needed).
+--
+-- WHAT IT COST, because it is not free: one per-character macro slot, called "BiSHealing", which
 -- the player can see and must not rename. We touch ONLY a macro with that exact name - never
 -- edit, never rename, never delete one of theirs - and if there is no room we do nothing and say
 -- so. The body is inert: no slash command, so clicking it casts nothing.
@@ -511,9 +513,19 @@ function FK.Load()
     return binds, settings
 end
 
+--- IS THE MACRO STILL NEEDED? (31 Dec 2026, Arn: "more often than not saying that it's too long and won't save can you reexamine if we still need it".) It was made in September, when the game gave no
+--- saved file back. It does now, one per character and with no 255 letters to fit into, so the file keeps the clicks and nothing is written here. Only a character whose file did NOT come back while
+--- its macro is still there (a new computer, a lost WTF folder) reads it, and writes it until the file is back. The roster's macro is another thing and stays.
+function FK.FileBack() return NS.loaded and NS.loaded.char and true or false end
+function FK.Needed()
+    if FK.FileBack() then return false end
+    return FK.Ready() and (FK.Find()) ~= nil
+end
+
 --- Write them down. Refuses in combat - the client will not make a macro there - and says why,
 --- so the caller can come back when the lockdown lifts instead of losing the change.
 function FK.Save(binds)
+    if not FK.Needed() then FK.pending = nil return true, 0 end
     if not FK.Ready() or type(CreateMacro) ~= "function" or type(EditMacro) ~= "function" then
         return false, "no macro api"
     end

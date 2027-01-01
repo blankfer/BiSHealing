@@ -67,6 +67,12 @@ function FA.Available()
     return FA.available
 end
 
+--- The game's row of auras on `parent`; while the probe pretends a class (Studio.lua), one of ours that shows pretend ones.
+function FA.NewRow(parent)
+    if FA.Pretend then return FA.Pretend(parent) end
+    return CreateFrame("AuraContainer", nil, parent, "CustomAuraContainerTemplate")
+end
+
 --- One slot on a container, whichever method this build ships. AddAuraSlot is a single marker
 --- (what a dispel highlight wants); AddAuraGroup is the many-buttons form. Older or newer builds
 --- may have only one of them, so try both rather than assume.
@@ -188,7 +194,7 @@ end
 --- The cures this character can cast, in box order: { name =, types = } - at most FA.CURE_MAX.
 function FA.Cures()
     if not FA.CuresOn() then return {} end
-    local class = UnitClass and NS.Plain(select(2, UnitClass("player"))) or nil
+    local class = UnitClass and NS.Plain(select(2, NS.UnitClass("player"))) or nil
     local out = {}
     for _, c in ipairs(FA.CURES[class or ""] or {}) do
         if not (c.unless and known(c.unless)) then
@@ -209,7 +215,7 @@ end
 --- one you can help (FA.DRIVE). Pets keep the old pip.
 function FA.CureUnit(unit)
     if type(unit) ~= "string" then return false end
-    return unit == "player" or FA.DRIVE[unit] ~= nil or unit:match("^party%d+$") ~= nil
+    return unit == "player" or FA.Drive(unit) ~= nil or unit:match("^party%d+$") ~= nil
         or unit:match("^raid%d+$") ~= nil
 end
 
@@ -219,6 +225,59 @@ FA.DRIVE = {
     target = "[@target,help] show; hide",
     targettarget = "[@targettarget,help] show; hide",
 }
+--- The same for a unit somebody else points at ("raid3target", the main tank's): its own condition, made once and kept.
+--- nil for a person of the group - never a foe.
+function FA.Drive(unit)
+    if type(unit) ~= "string" then return nil end
+    local cond = FA.DRIVE[unit]
+    if not cond and FA.PairKind(unit) then
+        cond = "[@" .. unit .. ",help] show; hide"
+        FA.DRIVE[unit] = cond
+    end
+    return cond
+end
+--- WHAT A TARGET BOX HOLDS (27 Dec 2026: the box beside the main tank is THEIR target, not yours): "target" - somebody's
+--- target, "tot" - who that one is on; nil for a person. Yours, or any group member's ("party2target").
+function FA.PairKind(unit)
+    if type(unit) ~= "string" or (NS.Secret and NS.Secret(unit)) then return nil end
+    if unit:find("targettarget$") then return "tot" end
+    return unit:find("target$") and "target" or nil
+end
+--- A box's own kind, written when it is armed (`sp.pair`, false = a person): forty boxes ask on every look.
+function FA.PairOf(sp)
+    local p = sp.pair
+    if p == nil then p = FA.PairKind(sp.unit) or false end
+    return p
+end
+
+--[[ THE SAME BOX, SOMEBODY ELSE IN IT (27 Dec 2026, Arn, a picture: a poison sign stood on ITS TARGET with nobody there -
+  "does not clear"). The client's aura row listens to UNIT_AURA of its unit and reads all of it only at SetUnit, SetEnabled
+  and UpdateAllAuras ("Exposed to allow external events to trigger refreshes where needed (e.g. target changes)",
+  Blizzard_AuraContainer.lua). A box on "target" keeps its unit WORD while the person changes: the old one's debuffs stayed
+  and the new one's never came. So: nobody there = every row off (EN.Paint answers false), somebody new = asked again. For
+  somebody else's target no event comes at all: the pair's tick asks. ]]
+function FA.Ask(row)
+    if not (row and row.UpdateAllAuras) then return false end
+    return (pcall(row.UpdateAllAuras, row))
+end
+function FA.Again(sp)
+    if not (sp and FA.PairOf(sp)) then return 0 end
+    local n = 0
+    for _, k in ipairs(FA.ROWS) do
+        local h = sp[k]
+        if h and FA.Ask(h.row or h.container) then n = n + 1 end
+        if h and h.more then FA.Ask(h.more) end
+    end
+    return n
+end
+FA.ROWS = { "sg", "dc", "dh", "dd", "bd", "hp", "hc" }      -- signs, cue icons, your heals over time, your damage over time, boss debuff, heal past, the painted cue
+--- A target box with nobody in it (a hidden answer is not "nobody").
+function FA.Nobody(unit)
+    if not UnitExists then return false end
+    local ok, there = pcall(UnitExists, unit)
+    if not ok or (NS.Secret and NS.Secret(there)) then return false end
+    return not there
+end
 
 --- Where box `i` sits on a cell, and how big it is: the marker's size plus a 2 px frame for the outline.
 --- A COLUMN DOWN THE LEFT EDGE (Arn, 17 Oct: "use the left side as the debuff window"): box 1 at the
@@ -395,7 +454,7 @@ function FA.Boxes(cell, cures, unit)
                 end
                 b:SetAttribute("spell", c.name)
                 b.cure = c.name
-                local cond = FA.DRIVE[unit or ""]
+                local cond = FA.Drive(unit)
                 drive(b, cond)
                 if not cond then b:Show() end
             else
@@ -503,7 +562,7 @@ end
 function FA.Hots()
     local d = NS.DB and NS.DB()
     if type(d) == "table" and d.hots == false then return {} end
-    local class = UnitClass and NS.Plain(select(2, UnitClass("player"))) or nil
+    local class = UnitClass and NS.Plain(select(2, NS.UnitClass("player"))) or nil
     return FA.HOTS[class or ""] or {}
 end
 
@@ -582,9 +641,12 @@ FA.Place = place
 --- the client's own hand-over of the button, then the marker's own styling runs. place() above is
 --- kept for anything that still calls it; the grid's markers no longer do.
 function FA.Placed(init, px, point, rel, x, y)
+    -- `px` a number = a square; { w, h } = a strip (the shield alarm's band, 15 Dec 2026)
+    local w, h = px, px
+    if type(px) == "table" then w, h = px[1], px[2] end
     return function(button, ...)
         local ok = pcall(function()
-            button:SetSize(px, px)
+            button:SetSize(w, h)
             button:ClearAllPoints()
             button:SetPoint(point, rel, point, x, y)
         end)

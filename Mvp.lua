@@ -94,7 +94,12 @@ function MV.Tag(sp, what)
         x, y = CU.SQUARE.x + n * (MV.PX + CU.SQUARE.gap), CU.SQUARE.y
     end
     t:ClearAllPoints()
-    t:SetPoint("TOPLEFT", plate, "TOPLEFT", x, y)
+    if sp.ru and sp.en then                                   -- the ruler's boxes: at the left, where a cue's word would stand
+        local at = NS.RU.At(sp)
+        t.text:SetFont(NS.RU.FONT, at.least, "")
+        t:SetSize(t.text:GetStringWidth() + 6 * at.m.u, at.least + 3 * at.m.u)
+        t:SetPoint("LEFT", sp.en.bar, "LEFT", at.x, at.y)
+    else t:SetPoint("TOPLEFT", plate, "TOPLEFT", x, y) end
     local lvl = sp.heal and sp.heal.GetFrameLevel and sp.heal:GetFrameLevel()
     if type(lvl) == "number" then t:SetFrameLevel(lvl + 7) end
     t.what = what

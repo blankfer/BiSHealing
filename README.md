@@ -40,9 +40,9 @@ times the mana to move the same bar.
 Right-click a slot to clear it. Binds are written out of combat — the client
 refuses them during a fight — so a change made mid-pull lands the moment it ends.
 
-They are kept in a per-character macro called `BiSHealing`, because this client
-does not hand an addon its saved settings back after a restart. So are the
-settings below and where you dragged the grid. Do not rename it.
+They are kept in the addon's own saved file, one per character (and per spec).
+Older versions also wrote them into a macro called `BiSHealing`; that one is not
+needed any more.
 
 ## The cells
 

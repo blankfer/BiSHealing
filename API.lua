@@ -31,7 +31,8 @@
 --   BiSHealingAPI.Ready()
 --       -> true, or nil, "not ready".
 --   BiSHealingAPI.Shown()
---       -> true / false: the player's show/hide switch for the grid (/bish show, /bish hide),
+--       -> true / false: the player's show/hide switch for the frames of their look, the deck's or the
+--          classic cells' (/bish show, /bish hide),
 --          or nil, "not ready".
 --   BiSHealingAPI.CliqueOn()
 --       -> true when the player has handed every click on the cells to Clique (then the binds
@@ -71,7 +72,7 @@
 -- SINCE VERSION 2 (11 Nov 2026 - the radar look; Arn: "when i try and shift click the bis tools it trys to send the
 -- window and anchor it to the radar but only the left side is right")
 --   BiSHealingAPI.Look()
---       -> "classic", "cockpit" or "radar" - the look the player picked; or nil, "not ready".
+--       -> "classic", "cockpit" (classic in dark colours) or "radar" (the deck) - the look they picked; or nil, "not ready".
 --   BiSHealingAPI.RadarEdge()
 --       -> while the radar look is on screen: a FRAME to anchor to (never a texture: a box holding
 --          secure buttons may only be pinned to a frame) - the radar's whole outline,
@@ -106,6 +107,15 @@
 --          and health, shown, never saved - the studio is a level 1 character alone) and answers the frame to crop
 --          to, or nil and why ("in a fight"); Clear() puts everything back. Or nil, "not ready".
 --
+--   BiSHealingAPI.StudioShots("probe")  (since version 7, 28 Dec 2026)
+--       -> what lights and what rolls, for the probe deck: { id, title, wait, Stage, Clear, Say } - Say() answers what
+--          the stage found, one or two lines. Never pictures for the gallery.
+--   BiSHealingAPI.StudioShots("tablet") (since version 8, 28 Dec 2026)
+--       -> the same shape: every page of the one window (Tablet.lua). It opens them and changes nothing you set.
+--   BiSHealingAPI.StudioShots("classes") (since version 9, 29 Dec 2026)
+--       -> the same shape with Wrong(): the deck as every class has it, its spells pretend. Wrong() answers a list of
+--          faults, or nil.
+--
 -- EVENTS (since version 1). Each callback is pcalled: a listener's error stays its own.
 --   "BiSHealing_BindsChanged"  fn(event) - the player changed a bind (dropped, cleared, stepped a
 --                              rank). Ask Binds() for the new ones.
@@ -115,7 +125,7 @@
 local _, NS = ...
 NS = NS or {}
 
-local API = { major = 1, version = 6 }
+local API = { major = 1, version = 9 }
 BiSHealingAPI = API
 
 local EVENTS = { BiSHealing_BindsChanged = true, BiSHealing_TankChanged = true, BiSHealing_Shown = true }
@@ -184,7 +194,7 @@ end
 function API.Shown()
     local d, why = ready()
     if not d then return nil, why end
-    return d.shown ~= false
+    return NS.IsShown()
 end
 
 function API.CliqueOn()
@@ -309,10 +319,13 @@ function API.SaysLossOfControl()
 end
 
 --- (v6) BiS Studio's shot list: a copy each time (the words and the files; Stage / Clear are the addon's own).
-function API.StudioShots()
+function API.StudioShots(kind)
     local d, why = ready()
     if not d then return nil, why end
     if not (NS.Studio and NS.Studio.Shots) then return nil, "not ready" end
+    if kind == "probe" then return NS.Studio.Probes() end
+    if kind == "tablet" then return NS.TB and NS.TB.Shots() end
+    if kind == "classes" then return NS.Studio.Classes() end
     return NS.Studio.Shots()
 end
 
@@ -324,9 +337,17 @@ function API.Tank()
     return t
 end
 
+-- Since 29 Dec 2026 both are pages of the one window (Tablet.lua). nil = no kit in the game: the older window.
+local function tablet(page)
+    if not NS.TB then return nil end
+    return try(NS.TB.Door, page, true)
+end
+
 function API.OpenBinds()
     local d, why = ready()
     if not d then return nil, why end
+    local done = tablet("clicks")
+    if done ~= nil then return done or nil, not done and "failed" or nil end
     local FM = NS.FM or {}
     local w = try(FM.Window)
     if not (w and w.IsShown) then return nil, "failed" end
@@ -340,6 +361,8 @@ end
 function API.OpenOptions()
     local d, why = ready()
     if not d then return nil, why end
+    local done = tablet()
+    if done ~= nil then return done or nil, not done and "failed" or nil end
     local CFG = NS.CFG or {}
     local f = try(CFG.Build)
     if not (f and f.IsShown) then return nil, "failed" end

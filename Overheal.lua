@@ -41,10 +41,10 @@ OV.MODES = { "off", "any", "half", "75%" }
 OV.SHARES = { any = 1.0, half = 0.5, ["75%"] = 0.25 }
 -- the options' help box holds about three lines, so the row says it short (Arn's screenshot, 12 Nov: the long one ran
 -- off the bottom); /bish overword prints the whole of it
-OV.HELP = "OVER/H under a teammate (radar, engineer view) when your heal would be wasted: your heal (the middle of its "
+OV.HELP = "The deck: OVER/H on a teammate's box when your heal would be wasted: your heal (the middle of its "
     .. "tooltip, that button's rank) against what they miss (minus heals on their way). any - any overheal. half - more "
     .. "than half wasted. 75% - three quarters. HoTs not judged."
-OV.HELP_LONG = "OVER/H shows under a teammate on the radar (under their box in the engineer view) when your heal would be "
+OV.HELP_LONG = "OVER/H shows on a teammate's box on the deck when your heal would be "
     .. "wasted. Your heal = the middle of its tooltip (\"heals for X to Y\") for the rank on that mouse button - on hover "
     .. "the heal on the button you pick in 'hover heal' (hold shift, ctrl or alt for theirs; when that button holds no "
     .. "heal - Nature's Swiftness, a res - the next button that does), on a click the heal you started. A macro bind "
@@ -295,6 +295,7 @@ function OV.Build(sp)
     bar:Hide()
     o.win, o.bar, o.word, o.sp = win, bar, word, sp
     sp.over = o
+    if NS.RU and NS.RU.OverWord then NS.RU.OverWord(sp) end
     return o
 end
 
@@ -309,7 +310,7 @@ function OV.Anchor(sp, win)
     if NS.EN and NS.EN.HeadSpot then win:SetPoint(NS.EN.HeadSpot("over", sp))
     else win:SetPoint("TOP", sp.heal, "BOTTOM", 0, -1) end
     local lvl = sp.heal.GetFrameLevel and sp.heal:GetFrameLevel()
-    if type(lvl) == "number" and win.SetFrameLevel then win:SetFrameLevel(lvl + 8) end
+    if type(lvl) == "number" and win.SetFrameLevel then win:SetFrameLevel(lvl + (NS.RU and NS.RU.WordRow and NS.RU.WordRow(sp) and 4 or 8)) end
 end
 
 --- Hand the bar its two numbers: max = what the unit is missing (secret, incoming heals taken off), value = the share

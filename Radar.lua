@@ -196,9 +196,24 @@ end
 -- look is the only switch. The black box rail along the bottom shows for everyone (Arn: "bottom rail is not hidden
 -- everyone sees it"); its codes need the key addon either way. The brains need the private key addon; the test
 -- camera is its own alpha feature.
-function RD.On()
+--- Is the deck the look they picked? (RD.On: and switched on.)
+function RD.Picked()
     local FG = NS.FG
     return (FG and FG.Look and FG.Look() == "radar") or false
+end
+--- The deck's own show / hide switch (`/bish hide`, the options), saved with the deck's settings - never the cells' `shown`.
+function RD.Hidden() return db().hidden == true end
+function RD.SetHidden(hide, quiet)
+    db().hidden = hide and true or nil
+    if not quiet and RD.Picked() then RD.Apply() end          -- in a fight: RD.pending, at its end
+    return RD.Hidden()
+end
+--- The deck is the look AND it is switched on.
+function RD.On() return RD.Picked() and not RD.Hidden() end
+--- Back to where it stood on the first day (out of a fight: RD.Place refuses in one).
+function RD.Center()
+    db().pos = nil
+    return RD.Place()
 end
 --- Once: the alpha radar on = the radar look (written down, `dash1` on the account). Answers true when it moved one.
 function RD.DashStamp()
@@ -220,7 +235,7 @@ function RD.Active() return RD.shownFor == true end
 -- ------------------------------------------------------------------ the heal
 
 local function classFile()
-    local ok, _, c = pcall(UnitClass, "player")
+    local ok, _, c = pcall(NS.UnitClass, "player")
     return ok and plain(c) or nil
 end
 
@@ -291,15 +306,16 @@ end
 --- the pip's own amber), the dim edge above. A step curve the CLIENT evaluates on their health (UnitHealthPercent with a
 --- curve): nothing here reads a number, so it holds in a fight.
 RD.outlineCurves = {}
-function RD.OutlineCurve(amber)
+function RD.OutlineCurve(amber, bare)
     amber = math.max(RD.RED + 0.02, math.min(amber or RD.AMBER, RD.GREEN - 0.01))
-    local key = math.floor(amber * 100 + 0.5)
+    local key = math.floor(amber * 100 + 0.5) + (bare and 1000 or 0)
     if RD.outlineCurves[key] then return RD.outlineCurves[key] end
     if not (C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor) then return nil end
     local ok, c = pcall(C_CurveUtil.CreateColorCurve)
     if not ok or not c or not c.AddPoint then return nil end
     if c.SetType and Enum and Enum.LuaCurveType and Enum.LuaCurveType.Linear then pcall(c.SetType, c, Enum.LuaCurveType.Linear) end
     local R, A, D = RD.COL.red, RD.COL.amber, RD.DIM
+    if bare then D = { A[1], A[2], A[3], 0 } end                 -- the ruler's boxes: no edge while nothing is wrong
     local function at(x, col) pcall(c.AddPoint, c, x, CreateColor(col[1], col[2], col[3], col[4] or 1)) end
     at(0.00, R) at(RD.RED, R)
     at(RD.RED + 0.0001, A) at(amber, A)
@@ -385,7 +401,7 @@ function RD.PaintOutline(sp)
     local D = RD.DIM
     local hold = p.edgeHold
     local function dim()
-        for _, e in ipairs(p.edges) do e:SetVertexColor(D[1], D[2], D[3], D[4]) end
+        for _, e in ipairs(p.edges) do e:SetVertexColor(D[1], D[2], D[3], sp.ru and 0 or D[4]) end    -- (the ruler's: nothing to say, no edge)
         if hold then hold:SetAlpha(1) end
         return false
     end
@@ -394,9 +410,11 @@ function RD.PaintOutline(sp)
     -- NO WARNING EDGE ON AN ENEMY (16 Nov 2026, Arn: "the enemy bar gets a health out line which makes me think i need to
     -- heal it"): your target box never warns (a mob, most of the time); its target warns unless it is an enemy - a plain
     -- answer decides, a secret one goes to the client (each edge's alpha from the boolean: enemy = no warning colour)
-    if sp.unit == "target" then return dim() end
+    local pair = sp.pair
+    if pair == nil then pair = NS.FA and NS.FA.PairOf(sp) end
+    if pair == "target" then return dim() end
     local foe
-    if sp.unit == "targettarget" and UnitCanAttack then
+    if pair == "tot" and UnitCanAttack then
         local okH, h = pcall(UnitCanAttack, "player", sp.unit)
         if okH then foe = h end
         if foe ~= nil and not (NS.Secret and NS.Secret(foe)) and foe == true then return dim() end
@@ -405,7 +423,7 @@ function RD.PaintOutline(sp)
     if okE and plain(there) == false then return dim() end
     local okD, dead = pcall(UnitIsDeadOrGhost, sp.unit)
     if okD and plain(dead) == true then return dim() end
-    local curve = RD.OutlineCurve(sp.amber)
+    local curve = RD.OutlineCurve(sp.amber, sp.ru ~= nil)
     local ok, col = false, nil
     if curve and UnitHealthPercent then ok, col = pcall(UnitHealthPercent, sp.unit, true, curve) end
     if not (ok and paint(p.edges, col)) then return dim() end
@@ -784,7 +802,7 @@ local function buildSpoke(f, i)
     k.beat:SetAllPoints(k)
     k.pulse = RD.Pulse(k.beat, RD.PULSE_HARD)
     k.face = CreateFrame("Frame", nil, k.beat)
-    k.face:SetAllPoints(k)
+    k.face:SetAllPoints(k.beat)                                -- (the beat, not the button: RD.KickFace)
     k.face:SetAlpha(0)
     -- YOUR INTERRUPT'S COOLDOWN (Arn, 8 Nov: "cooldown sweep on interrupt icon"): the grid's own sweep (FG.PvPCooldown's
     -- road) - the client runs it from the duration object it hands us for our own spell, no number read. On the face, so
@@ -1051,6 +1069,24 @@ local function swipeTo(cd, col)
 end
 
 --- A system pip in the column: a secure button (for its click) with our own face, inside its pulse wrapper.
+--- THE WORDS OF A BUTTON STAND BESIDE THE DECK (29 Dec 2026, seen in a raid picture: the potion's tooltip lay over five people's health in
+--- a boss fight). Nothing of ours opens over the boxes: at the deck's foot, right of it, left where the screen ends. The old deck: `old`.
+RD.TIP_ROOM = 330
+function RD.TipAt(owner, old)
+    local tip, f, RU = GameTooltip, RD.frame, NS.RU
+    if not (tip and tip.SetPoint and f and RU and RU.On() and RD.Deck and RD.Deck()) then
+        if tip then tip:SetOwner(owner, old or "ANCHOR_RIGHT") end
+        return "old"
+    end
+    local function px(fr, v) return v * (fr.GetEffectiveScale and fr:GetEffectiveScale() or 1) end
+    local r, edge = f:GetRight(), UIParent and UIParent.GetRight and UIParent:GetRight()
+    local left = type(r) == "number" and type(edge) == "number" and px(f, r) + px(UIParent, RD.TIP_ROOM) > px(UIParent, edge)
+    tip:SetOwner(owner, "ANCHOR_NONE")
+    tip:ClearAllPoints()
+    if left then tip:SetPoint("BOTTOMRIGHT", f, "BOTTOMLEFT", -6, 0) else tip:SetPoint("BOTTOMLEFT", f, "BOTTOMRIGHT", 6, 0) end
+    return left and "left" or "right"
+end
+
 local function buildSystem(f, name, point, x, y, rel)
     local b = CreateFrame("Button", "BiSHealingRadar" .. name, f, "SecureActionButtonTemplate")
     b:SetSize(RD.SYS_PX, RD.SYS_PX)
@@ -1075,7 +1111,7 @@ local function buildSystem(f, name, point, x, y, rel)
     b:HookScript("OnEnter", function(self)
         local tip = self.tip
         if not (tip and GameTooltip) then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        RD.TipAt(self)
         GameTooltip:AddLine(tip[1])
         if tip[2] then GameTooltip:AddLine(tip[2], 1, 1, 1, true) end
         GameTooltip:Show()
@@ -1343,6 +1379,11 @@ RD.TEXT_FLOOR = 0.8
 function RD.TextBoost()
     return math.max(1, RD.TEXT_FLOOR / RD.Scale())
 end
+--- The group tag's (or the paw's) corner, grown with the letters (27 Dec 2026, Arn's raid at a small size: the tag's
+--- letters had grown and its room had not - every "G1" was cut to "...").
+function RD.CornerW(group)
+    return math.floor((group and RD.CORNER_G or RD.CORNER_W) * RD.TextBoost() + 0.5)
+end
 function RD.SetScale(v)
     local f = RD.frame
     local s = math.floor(math.max(RD.SCALE_MIN, math.min(RD.SCALE_MAX, tonumber(v) or 1)) * 100 + 0.5) / 100
@@ -1426,7 +1467,7 @@ function RD.SwReset()
     RD.SetDeckWidth(nil)
     RD.SetBoxHeight(nil)
     RD.ScaleHome()
-    -- the raid layout back to its own too (21 Nov 2026): no group tags, groups as rows, tanks then groups
+    -- the raid layout back to its own too (21 Nov 2026): the group numbers, groups as rows, tanks then groups
     local d = db()
     if type(d.sw) == "table" then d.sw.gtag, d.sw.cols, d.sw.smartlit = nil, nil, nil end
     d.deckSort = nil
@@ -1441,6 +1482,7 @@ function RD.EndGrip()
     g.sizing = nil
     g:SetScript("OnUpdate", nil)
     RD.GripReadout(nil)                                     -- the live % / px goes with the drag
+    if NS.SG and NS.SG.Refresh then NS.SG.Refresh() end      -- (the signs waited for the drag's end)
     if widthDrag then return true end                       -- the width is already saved, the corner held
     if f then
         db().scale = f:GetScale()
@@ -1793,23 +1835,34 @@ RD.SW = {
     -- 5 Dec 2026 (Arn: "lets make it a toggle, do you want to use the header as a mana bar on or off"): Engineer.lua EN.HeadMana
     { key = "headmana", group = "LOOK",    name = "Mana in name header",      off = true,
       tip = "The name header fills with that person's mana, with the % at its right end. A shaman's or mage's in violet so it stands apart from their blue health bar; a warrior's rage in red, a rogue's energy in orange, a druid's by form (bear rage red, cat energy yellow, else mana). Needs Name header on." },
+    { key = "resbar", group = "LOOK",      name = "Resource bar",            layout = true,
+      tip = "Under each health bar: that person's mana, rage or energy. It is also where news about that person shows (a debuff, Hellfire, Life Tap, the boss's next hit), so the health bar stays clean. Your interrupt and your cures live on it and light up when there is something to do. Off: the row stays dark." },
+    { key = "learn", group = "LOOK",       name = "Learn from fights",       layout = true,
+      tip = "Counts who gets hit and who your Chain Heals bounce to, and notices steady rhythms of damage. Before the next pull the tank taking the most hits goes on top. Nothing is sent to anybody." },
+    { key = "shield", group = "LOOK",      name = "Shields",                 layout = true,
+      tip = "A thin pale line along the top of the health: how much their shield still takes. The end of the health goes dark when a debuff will swallow that much healing." },
+    { key = "timeline", group = "LOOK",    name = "Time on the box",         layout = true,
+      tip = "A thin line under their health while they carry your Riptide, Light's Vigil, Oath of Light, Rejuvenation or Regrowth. It runs out with the spell. Yellow: start the heal it helps now. Red: started now, it would land too late. Off: a bar on top counts your newest one down instead." },
     { key = "bb",     group = "LOOK",      name = "Black box",               tip = "The red light and the keypad under the window." },
     -- RAID GROUPS (21 Nov 2026, BiS Cues sheet 6, Arn picked B + its own switch). OFF until switched on (`off`, see RD.Sw),
     -- and left alone by the presets and RESET's "everything on" - they change where boxes stand, not what a box shows.
     -- The sort switch (one setting that cycles) has its own row under these (RD.SORTS).
-    { key = "gtag",   group = "LAYOUT",    name = "Group tags",               off = true, layout = true,
-      tip = "In a raid: a small G2 in the corner of each box - that person's raid group. The first thing to go when the boxes get small." },
+    { key = "gtag",   group = "LAYOUT",    name = "Group numbers",            layout = true,
+      tip = "In a raid: a small green number before each name - that person's raid group. Gone when the boxes get tiny." },
     { key = "cols",   group = "LAYOUT",    name = "Groups as columns",        off = true, layout = true,
       tip = "In a raid: each group stands top to bottom, the groups side by side. Off: each group is a row. The window's width decides how many groups fit side by side." },
     { key = "target", group = "THE FIGHT", name = "Target + its target",      tip = "Your target and who it is hitting, in the top row." },
+    -- 28 Dec 2026 (Arn: "the top target is not the target its my target and then target of target"): yours, unless asked
+    { key = "tanktgt", group = "THE FIGHT", name = "The tank's target instead", off = true, layout = true,
+      tip = "In the smart orders: the two boxes in the top row show who your main tank fights and who that one hits. Off: your own target." },
     { key = "kicks",  group = "THE FIGHT", name = "Kick buttons",             tip = "Your interrupt on a box when their target casts." },
     { key = "cures",  group = "THE FIGHT", name = "Cure chips",               tip = "A chip when they carry something you can remove." },
     { key = "cast",   group = "THE FIGHT", name = "Mini cast bars",           tip = "A red line under whoever a caster targets; grey when you cannot kick it." },
-    { key = "alerts", group = "THE FIGHT", name = "LOS / RANGE / OVER boxes", tip = "Three boxes on top for a failed heal or a big overheal. Off: the word shows on the box itself." },
+    { key = "alerts", group = "THE FIGHT", name = "LOS / RNG / OVH words", tip = "Out of sight, out of range, too much healing: said in the bar under that person's health. Off: on the health itself." },
     { key = "cc",     group = "THE FIGHT", name = "Loss of control box",      tip = "A fourth box on top: how long you are stunned, silenced, feared or locked out of a school, counting down." },
     -- 5 Dec 2026 (Arn: "a smart announcement only says it once per trigger"): Engineer.lua EN.LossSay
     { key = "ccsay",  group = "THE FIGHT", name = "Say when I'm locked out",  off = true,
-      tip = "When you try to cast while stunned, silenced, feared or locked out of a school, your party (or raid) is told once: \"Silenced\", \"Stunned\", \"Locked out\" (the seconds too where the game shows them - in a fight it hides them). Once per stun, never closer than 10 s apart. Click the loss of control box to say it again. Alone it only prints to you." },
+      tip = "When you try to cast while stunned, silenced, feared or locked out of a school, your party (or raid) is told once: \"Silenced\", \"Stunned\", \"Locked out\" (the seconds too where the game shows them - in a fight it hides them). Once per stun, never closer than 10 s apart. Click the loss of control box to say it again. Outside a dungeon only that click can say it. Alone it only prints to you." },
     { key = "fuel",   group = "MANA",     name = "Mana vs boss",             tip = "Above the window: your mana against the boss's health - the boss's red past your mana means you run dry first; the hot band = drink soon at this pace; the small % at the end is your regen." },
     { key = "tools",  group = "MANA",      name = "Tools row",                tip = "Mana Tide, potion, Mana Spring, drink, rations, Grounding." },
     { key = "mana",   group = "MANA",      name = "Party mana",               tip = "In the Mana vs boss strip: a bar per mana user in your group, shown once they drop under half - and Mana Tide lights up when all of them have." },
@@ -1820,20 +1873,21 @@ RD.SW = {
     -- 24 Nov 2026 (Arn picked B off https://claude.ai/artifact/JF6RHHUBM5YTDrTRvWSz8o - "no i dont want reload"): live only
     { key = "jmp",    group = "SHAMAN",    name = "Chain Heal jumps",         off = true,
       tip = "JMP at the right end of the Mana vs boss strip: how many people your Chain Heals hit this fight, on average, out of 3. Gold at 2.5 and up, amber from 1.5, red under (one target - cast a Healing Wave there). Starts again at each pull." },
-    { key = "rip",    group = "SHAMAN",    name = "Riptide + synergy bar",    tip = "A Riptide mark on whoever has yours, and the synergy bar on top: how many of YOUR Chain Heals (your cast time and lag) still land before it runs out; the Riptide icon lights when the next one would be too late." },
+    { key = "rip",    group = "SHAMAN",    name = "Riptide",                  tip = "Chain Heal on the box of whoever has your Riptide, while one started now still lands in time. With \"Time on the box\" off, also a bar on top: how many of YOUR Chain Heals (your cast time and lag) still land before it runs out; the Riptide icon lights when the next one would be too late." },
     { key = "oath",   group = "PALADIN",   name = "Oath of Light cue",        tip = "Holy Light in the middle of the box of whoever carries your Oath of Light: your heals land harder there." },
-    { key = "vigil",  group = "PALADIN",   name = "Light's Vigil + synergy",  tip = "Holy Shock in the middle of the box of whoever carries your Light's Vigil (that Holy Shock skips its cooldown and splashes their party), and the synergy bar on top counting its 30 s down." },
-    { key = "swift",  group = "DRUID",     name = "Swiftmend + synergy",      tip = "Swiftmend in the middle of the box of whoever carries your Rejuvenation or Regrowth while it is ready, and the synergy bar on top: your newest one's time left." },
+    { key = "vigil",  group = "PALADIN",   name = "Light's Vigil",  tip = "Holy Shock in the middle of the box of whoever carries your Light's Vigil (that Holy Shock skips its cooldown and splashes their party). With \"Time on the box\" off, also a bar on top counting its 30 s down." },
+    { key = "swift",  group = "DRUID",     name = "Swiftmend",      tip = "Swiftmend in the middle of the box of whoever carries your Rejuvenation or Regrowth while it is ready. With \"Time on the box\" off, also a bar on top: your newest one's time left." },
     -- 20 Nov 2026 (Arn: "remember all these are toggles"): the warlock's Hellfire and Life Tap (Burn.lua), Revelation (Reveal.lua)
     { key = "hell",   group = "YOUR GROUP", name = "Hellfire box",            tip = "A warlock's box catches fire while he channels Hellfire (it burns him every second). The game draws it, even in a fight." },
     { key = "hellvoice", group = "YOUR GROUP", name = "Hellfire voice",       tip = "Your PC's voice says \"Hellfire\" when a warlock's box catches fire. At most once every 12 s a warlock." },
-    { key = "tap",    group = "YOUR GROUP", name = "Life Tap tag",            tip = "TAP in amber under a warlock's name for 3 s after he trades health for mana. Only when the game shows his cast (often not in a fight)." },
-    { key = "crit",   group = "EXTRAS",    name = "Revelation CRIT",          tip = "The Revelation weapon enchant's proc: a gold CRIT on the synergy bar while your next spell will crit. The game draws it, even in a fight." },
+    { key = "tap",    group = "YOUR GROUP", name = "Life Tap tag",            tip = "A warlock's mana bar goes bright and says LIFE TAP for 3 s after he trades health for mana. Only when the game shows his cast (often not in a fight)." },
+    { key = "crit",   group = "EXTRAS",    name = "Revelation CRIT",          tip = "The Revelation weapon enchant's proc: a gold CRIT at the top of the deck while your next spell will crit. The game draws it, even in a fight." },
 }
 RD.SW_PRESETS = {
     full = { names = true, head = true, edges = true, pets = true, attn = true, target = true, kicks = true, cures = true, cast = true, alerts = true, cc = true,
              fuel = true, tools = true, totems = true, timers = true, bb = true, rip = true, mana = true, bounce = true, bsound = true,
-             oath = true, vigil = true, swift = true, hell = true, hellvoice = true, tap = true, crit = true },
+             oath = true, vigil = true, swift = true, hell = true, hellvoice = true, tap = true, crit = true,
+             bossdebuff = true, cure = true, nocure = true, reduce = true, noheal = true, past = true, mc = true },
     bare = {},
     lean = { names = true, head = true, target = true, kicks = true, cures = true, totems = true, timers = true },   -- the engineer's fans
 }
@@ -1849,8 +1903,8 @@ function RD.Sw(key)
     if type(t) ~= "table" or t[key] == nil then return not RD.SW_OFF[key] end
     return t[key] == true
 end
---- The icon row under each box's bar: while kicks or cures are on.
-function RD.SwIcons() return RD.Sw("kicks") or RD.Sw("cures") end
+--- The row under each box's bar: while the kicks, the cures or the resource bar are on.
+function RD.SwIcons() return RD.Sw("kicks") or RD.Sw("cures") or RD.Sw("resbar") end
 --- Which preset the switches match now; nil = your own mix.
 function RD.SwPresetNow()
     for _, name in ipairs(RD.SW_ORDER) do
@@ -1882,7 +1936,7 @@ function RD.SwPreset(name)
     if not p then return nil end
     local t, old = {}, db().sw
     for _, s in ipairs(RD.SW) do
-        if s.layout then t[s.key] = type(old) == "table" and old[s.key] or nil   -- the layout keeps what it was
+        if s.layout then if type(old) == "table" then t[s.key] = old[s.key] end   -- the layout keeps what it was, a "no" too
         else t[s.key] = p[s.key] == true end
     end
     db().sw = t
@@ -1894,10 +1948,15 @@ end
     tanks  the tanks lifted into the top row, then everyone by raid group (today's deck, the default)
     group  nobody lifted, everyone by raid group
     class  by class (the order of RD.CLASS_ORDER), then group; in a raid the groups scatter (the G2 tag still says)
-    maxhp  the biggest max health first, read plain out of a fight; who cannot be read goes after, by group ]]
-RD.SORTS = { "tanks", "group", "class", "maxhp" }
-RD.SORT_WORD = { tanks = "Tanks, then groups", group = "By group", class = "By class", maxhp = "By max health" }
+    maxhp  the biggest max health first, read plain out of a fight; who cannot be read goes after, by group
+    smart  THE PYRAMID (27 Dec 2026): the main tank biggest on top, other tanks and VIPs double, then melee, ranged,
+           healers last; inside each the most health first; no holes (RD.SmartOrder, FG.DeckSmart)
+    pump   the same pyramid, but inside melee and inside ranged the most DAMAGE first (Pump.lua, NS.PU) ]]
+RD.SORTS = { "tanks", "smart", "pump", "group", "class", "maxhp" }
+RD.SORT_WORD = { tanks = "Tanks, then groups", smart = "Smart: tanks on top", pump = "Smart: best damage first", group = "By group", class = "By class", maxhp = "By max health" }
 RD.CLASS_ORDER = { WARRIOR = 1, PALADIN = 2, DRUID = 3, SHAMAN = 4, PRIEST = 5, ROGUE = 6, HUNTER = 7, MAGE = 8, WARLOCK = 9 }
+--- The two sorts laid out as the pyramid.
+function RD.Pyramid(sort) return sort == "smart" or sort == "pump" end
 function RD.DeckSort()
     local v = db().deckSort
     return RD.SORT_WORD[v] and v or "tanks"
@@ -2057,6 +2116,7 @@ end
 
 --- The band a unit flies in without the brains: tank, heal, melee or ranged.
 function RD.LogicBand(u)
+    if RD.IsVip(u) then return "tank" end                 -- a VIP flies with the tanks, whatever they are
     local role = RD.Role(u)
     if role == "tank" or role == "heal" then return role end
     local ok, _, class = pcall(UnitClass, u)
@@ -2566,6 +2626,7 @@ function RD.Attn(b)
     f.edges = edge(f, RD.ATTN_RED, 2)
     f:Hide()
     b.attn = f
+    if b.ruKind then NS.RU.AttnFit(b) end
     return f
 end
 --- A plain colour ("red", "amber") or nil (no outline).
@@ -2623,7 +2684,11 @@ function RD.LitAlpha(b, lit)
     return 0
 end
 --- A waiting icon's brightness: dim while smart lit (the switch on, the default), full while always lit.
-function RD.Faded() return RD.Sw("smartlit") and RD.ICON_FADED or 1 end
+--- In the mini action bars nothing: the dark picture under it is always there (Bars.lua).
+function RD.Faded()
+    if not RD.Sw("smartlit") then return 1 end
+    return NS.RU and NS.RU.On() and 0 or RD.ICON_FADED
+end
 
 -- THE TOTEMS' LINE under the tools (11 Nov): only the ones you know (RD.ArmTotems), centred; answers the height it took
 local function totemRow(W, y)
@@ -2689,7 +2754,7 @@ function RD.ConsoleLayoutWide(T, order)
                 at(c.box, cell.x + side * (sq / 2 - T.chip / 2), cell.y - (sq / 2 - T.chip / 2))
                 c.box:SetFrameLevel(lvl + 3)
                 if c.holder then c.holder:SetFrameLevel(lvl + 4) end
-                if c.container then c.container:ClearAllPoints() c.container:SetPoint("CENTER", c.box, "CENTER") end
+                RD.CurePic(c)
             end
             if k <= 5 then
                 if sp.bogey then sp.bogey:SetSize(T.kick, T.kick) at(sp.bogey, topX(k), yk) end
@@ -2737,11 +2802,17 @@ RD.DECK_LABEL_H = 12                                -- the band the header and i
 RD.DECK_HEADER = false                              -- the header is gone: the boxes' own names say it (RD.BoxName)
 RD.BOX_WORD = { target = "TARGET", targettarget = "ITS TARGET" }   -- the name line while nobody is there
 
+RD.TANK_WORD = "TANK'S TARGET"                     -- the same, when the box is the main tank's target (the pyramid)
+
 --- A target-pair box's name line: the real name (a hidden one handed over untouched), else what the box is for.
-function RD.BoxName(unit)
-    local cs = RD.Callsign(unit)
+function RD.BoxName(unit, asIs)
+    local cs = RD.Callsign(unit, asIs)
     if NS.Secret and NS.Secret(cs) then return cs end
-    if (cs == nil or cs == "") and RD.BOX_WORD[unit] then return RD.BOX_WORD[unit] end
+    if cs == nil or cs == "" then
+        local kind = NS.FA and NS.FA.PairKind(unit)
+        if kind == "target" and unit ~= "target" then return RD.TANK_WORD end
+        if kind then return kind == "tot" and RD.BOX_WORD.targettarget or RD.BOX_WORD.target end
+    end
     return cs
 end
 RD.DECK_HEAD = 26                                   -- the deck's alert strip (LOS / RANGE / OVER/H boxes 22 tall)
@@ -2790,10 +2861,13 @@ RD.NAME_CUT = 4
 RD.NAME_LINE = 13                                   -- the name's line: RD.DECK_TAG.y down, 9 pt
 RD.EXTRA_NEED = 27                                  -- a bar this tall holds the line under the name (TAP, MANA TIDE)
 RD.ICON_MIN, RD.ICON_MAX = 16, 22
-RD.CORNER_W = 20                                    -- the group tag's (or the paw's) corner, taken off the name's width
+RD.CORNER_W, RD.CORNER_G = 20, 10                   -- the paw's corner, the group number's: taken off the name's width
 -- (22 Nov 2026, Arn in a battleground: "group tags are so small" - 8 pt grey read as a dash: now 12 pt in gold)
-RD.GTAG = { size = 12, col = { 1.00, 0.83, 0.30, 1 } }
+RD.GTAG = { size = 12, col = { 0.56, 0.84, 0.69, 1 } }   -- art
 RD.MATE_WASH = { 1, 1, 1, 0.10 }
+--- THE ROW UNDER THE HEALTH, bottom to top: the resource bar (pip + 1), the signs (Signs.lua), then from here the enemy's
+--- cast, the kick and the cures. A sign never hides what you must press (27 Dec 2026, the notification row).
+RD.ROW_UP = 41
 --- One icon size for the whole deck: scaled with the smallest box (`minW`), never under 16 or over 22 px.
 function RD.IconPx(minW)
     if type(minW) ~= "number" then return RD.ICON_MAX end
@@ -2837,13 +2911,14 @@ RD.DECK_NAME_BAND = 9                              -- the top line the name owns
 --- A HIDDEN NAME IS STILL SHOWN (Arn, 15 Nov, the target box empty of names: "names here too"): in a dungeon the game hides
 --- an enemy's name - a secret - and a secret may not be cut or put in capitals, but a font string takes it untouched, so it
 --- is handed over as it is (the game writes it whole). Only a plain name becomes the first-word capitals callsign.
-function RD.Callsign(unit)
+function RD.Callsign(unit, asIs)
     if type(unit) ~= "string" then return "" end
     local ok, n = pcall(GetUnitName, unit, false)
     if not ok or n == nil then return "" end
     if NS.Secret and NS.Secret(n) then return n end
     if type(n) ~= "string" or n == "" then return "" end
-    return ((n:match("^(%S+)")) or n):upper()
+    n = n:match("^(%S+)") or n
+    return asIs and n or n:upper()
 end
 --- The name a box shows: the callsign, cut to RD.NAME_CUT letters while its tier says so (a plain name only - a hidden one
 --- may not be cut, it is handed whole and the label's width cuts it); "" while the tier has no room for a name.
@@ -2863,14 +2938,14 @@ function RD.PaintDeckNames()
     local n = 0
     for _, sp in ipairs(RD.spokes or {}) do
         if sp.deckTag and sp.deckTag.text and sp.unit then
-            sp.deckTag.text:SetText(RD.DeckName(sp))
+            if not (sp.ru and NS.RU.Name(sp)) then sp.deckTag.text:SetText(RD.DeckName(sp)) end
             n = n + 1
         end
     end
     return n
 end
 --- `room` (RD.BoxRoom) cuts or drops the name; `group` = the raid group for the G2 tag (nil: none); `paw` = a pet's paw
---- takes the top-right corner. The name never runs under the corner: its width stops RD.CORNER_W short.
+--- takes the top-left corner. The name starts after the corner and gives up RD.CORNER_W of its width.
 function RD.DeckTag(sp, w, room, group, paw)
     local t = sp.deckTag
     local plate = RD.DeckPlate(sp)
@@ -2879,6 +2954,9 @@ function RD.DeckTag(sp, w, room, group, paw)
         t:SetAllPoints(plate)
         t.text = t:CreateFontString(nil, "OVERLAY")
         t.text:SetJustifyH("LEFT")
+        -- ONE LINE (27 Dec 2026, the first raid picture: STUPIDP, BLOODB.., CHAINH.. hung half on the health): a name wider
+        -- than its room was wrapped by the client and sat lower than its neighbours
+        if t.text.SetWordWrap then t.text:SetWordWrap(false) end
         local c = RD.DECK_TAG.col
         t.text:SetTextColor(c[1], c[2], c[3], c[4])
         sp.deckTag = t
@@ -2888,28 +2966,34 @@ function RD.DeckTag(sp, w, room, group, paw)
     if t.boost ~= boost then
         t.boost = boost
         t.text:SetFont(RD.DECK_TAG.font, math.floor(RD.DECK_TAG.size * boost + 0.5), "OUTLINE")
-        t.text:ClearAllPoints()
-        t.text:SetPoint("TOPLEFT", t, "TOPLEFT", RD.DECK_TAG.x, math.floor(RD.DECK_TAG.y * boost + 0.5))   -- clear of the edge (Arn's shot, 16 Nov)
+        t.nameX = nil
         if t.group then t.group:SetFont(RD.DECK_TAG.font, math.floor(RD.GTAG.size * boost + 0.5), "OUTLINE") end
     end
-    local corner = (group or paw) and RD.CORNER_W or 0
+    local corner = (group or paw) and RD.CornerW(group and not paw) or 0
+    if t.nameX ~= RD.DECK_TAG.x + corner then                -- after the G2 / the paw
+        t.nameX = RD.DECK_TAG.x + corner
+        t.text:ClearAllPoints()
+        t.text:SetPoint("TOPLEFT", t, "TOPLEFT", t.nameX, math.floor(RD.DECK_TAG.y * boost + 0.5))   -- clear of the edge (Arn's shot, 16 Nov)
+    end
     sp.deckW = w                                            -- the mana % asks it (EN.PctFits)
     local EN = NS.EN
     local pr = (w and EN and EN.PctReserve and EN.PctReserve(sp, w, corner)) or 0   -- the name stops short of the % (9 Dec)
     if w then t.text:SetWidth(math.max(8, w - 6 - corner - pr)) end
     t.text:SetText(RD.DeckName(sp))
-    -- THE GROUP TAG (21 Nov 2026, sheet 6 B): "G2" in the box's top-right corner, its own switch (RD.Sw("gtag")), a raid only
+    -- THE GROUP NUMBER (21 Nov 2026, sheet 6 B; Arn's pick 27 Dec: "a number before every name", on from the start): its own
+    -- switch (RD.Sw("gtag")), a raid only. On the LEFT
+    -- since 27 Dec 2026 (Arn: "we can't have a lot of boxes on the right-hand side", that is where the missing health shows)
     if group and not t.group then
         t.group = t:CreateFontString(nil, "OVERLAY")
         t.group:SetFont(RD.DECK_TAG.font, math.floor(RD.GTAG.size * boost + 0.5), "OUTLINE")
-        t.group:SetPoint("TOPRIGHT", t, "TOPRIGHT", -2, RD.DECK_TAG.y)
-        t.group:SetJustifyH("RIGHT")
-        t.group:SetWidth(RD.CORNER_W - 1)
+        t.group:SetPoint("TOPLEFT", t, "TOPLEFT", RD.DECK_TAG.x, RD.DECK_TAG.y)
+        t.group:SetJustifyH("LEFT")
+        if t.group.SetWordWrap then t.group:SetWordWrap(false) end      -- (no width of its own: "G1" is never cut)
         local c = RD.GTAG.col
         t.group:SetTextColor(c[1], c[2], c[3], c[4])
     end
     if t.group then
-        t.group:SetText(group and ("G" .. group) or "")
+        t.group:SetText(group and tostring(group) or "")
         t.group:SetShown(group ~= nil)
     end
     local names = RD.Sw("names")
@@ -2930,8 +3014,8 @@ function RD.DeckKick(sp)
     if not (k and k.face) then return false end
     if not k.deckIcon then
         k.deckIcon = k.face:CreateTexture(nil, "OVERLAY", nil, 5)
-        k.deckIcon:SetPoint("TOPLEFT", k, "TOPLEFT", 1, -1)
-        k.deckIcon:SetPoint("BOTTOMRIGHT", k, "BOTTOMRIGHT", -1, 1)
+        k.deckIcon:SetPoint("TOPLEFT", k.face, "TOPLEFT", 1, -1)
+        k.deckIcon:SetPoint("BOTTOMRIGHT", k.face, "BOTTOMRIGHT", -1, 1)
         if k.deckIcon.SetTexCoord then k.deckIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
         k.deckRim = edge(k.face, RD.COL.bogey, 1.5)
     end
@@ -2940,6 +3024,89 @@ function RD.DeckKick(sp)
     for _, t in ipairs(k.deckRim) do t:Show() end
     for _, l in ipairs(k.lines or {}) do l:Hide() end    -- the drawn triangle steps aside
     return true
+end
+
+--- The kick's picture inside its button: a square of `px` at the button's left end (the deck, whose button is as long as
+--- its half of the row), nil = the whole button, as everywhere else.
+function RD.KickFace(k, px, y, w)
+    if not (k and k.beat) then return end
+    k.px = px                                                  -- (the shield of a cast you cannot interrupt is as big: Guard.lua)
+    k.beat:ClearAllPoints()
+    k.wide = w                                                 -- (the new deck: the whole piece of the row, Ruler.lua RU.KickDress)
+    if k.deckWord and not w then k.deckWord:Hide() end
+    if k.blind then k.blind:SetShown(w ~= nil) k.wait:SetShown(w ~= nil) end      -- (a wide piece: a blind and a line, RU.Slide)
+    if k.cd and k.cd.SetDrawSwipe then k.cd:SetDrawSwipe(w == nil) end
+    if px then
+        k.beat:SetSize(w or px, px)
+        k.beat:SetPoint("LEFT", k, "LEFT", w and 0 or 1, y or 0)
+    else
+        k.beat:SetAllPoints(k)
+    end
+end
+
+--[[ THE WHOLE ROW IS THE BUTTON (27 Dec 2026, Arn: "sometimes it looks like you're clicking a box and you're not clicking the
+  box, so you have to like hunt exactly where the little square is at"). Measured on today's boxes: 11-31% of a box did
+  nothing, all of it beside the kick and the cures. Now the kick takes the row's left, the cures its right end, no gap
+  between them; the pictures keep their one size. A druid's Rebirth keeps its square in the middle. `row` = left, top,
+  right, bottom from the window's top-left; `ks` / `cs` the pictures' sizes. Out of a fight. ]]
+--- A cure's picture on its button: `px` = how big (nil: as it was built), `y` = how far from the button's middle. The marker
+--- is the client's and built once; the frame it hangs on is ours and takes the size.
+function RD.CurePic(c, px, y, x)
+    c.pic, c.picY, c.picX = px, y, x
+    local b = c.container
+    if not b then return end
+    local k = px and c.px and c.px > 0 and px / c.px or 1
+    if b.SetScale then b:SetScale(k) end
+    b:ClearAllPoints()
+    b:SetPoint("CENTER", c.box, "CENTER", (x or 0) / k, (y or 0) / k)
+end
+
+--- THE PICTURES STAY ON THE ROW (27 Dec 2026, Arn: "one of the icons goes over the box into where the riptide would go"): the
+--- buttons take the click up to the health, their pictures only as high as the resource bar, so the dark strip over it
+--- belongs to the time line.
+RD.FOOT_CURE = 0.36                                -- the cures' share of the row, never narrower than their pictures
+function RD.DeckRow(sp, row, kick, ks, cs, rb)
+    local f, L, T, R, B = RD.frame, row[1], row[2], row[3], row[4]
+    local h, my = B - T, (T + B) / 2
+    local bar = NS.EN and NS.EN.HasFoot and NS.EN.HasFoot(sp) and sp.foot.rowH or nil
+    local dy = bar and -(h - bar) / 2 or 0
+    local shown = {}
+    for _, c in ipairs(sp.cures or {}) do
+        if c.placed then shown[#shown + 1] = c end        -- (a target box hides its own by the client: still its place)
+    end
+    local function put(b, l, r)
+        b:SetSize(r - l, h)
+        b:ClearAllPoints()
+        b:SetPoint("CENTER", f, "TOPLEFT", (l + r) / 2, -my)
+    end
+    local cut = R
+    if #shown > 0 then
+        local need = math.max(#shown * (cs + 2), (R - L) * RD.FOOT_CURE)
+        cut = (kick and sp.bogey) and math.max(R - math.floor(need + 0.5), L + ks + 2) or L
+    end
+    local kr, cl = cut, cut
+    if rb then                                         -- Rebirth's square stands between the two
+        local w = rb:GetWidth()
+        local mid = math.max(L + ((kick and ks + 2) or 0) + w / 2, math.min(R - #shown * (cs + 2) - w / 2, cut))
+        rb:ClearAllPoints()
+        rb:SetPoint("CENTER", f, "TOPLEFT", mid, -my)
+        rb.icon:ClearAllPoints()
+        rb.icon:SetPoint("CENTER", rb, "CENTER", 0, dy)
+        rb.icon:SetSize(math.min(w, bar or w), math.min(w, bar or w))
+        kr, cl = mid - w / 2, mid + w / 2
+    end
+    if kick and sp.bogey then
+        put(sp.bogey, L, kr)
+        RD.KickFace(sp.bogey, math.min(ks, bar or ks), dy)
+    end
+    local w = #shown > 0 and (R - cl) / #shown or 0
+    local edge = R                                     -- whole pixels: crisp edges, the last one takes what is left
+    for n, c in ipairs(shown) do
+        local l = n == #shown and cl or R - math.floor(n * w + 0.5)
+        put(c.box, l, edge)
+        RD.CurePic(c, math.min(c.px or cs, bar or c.px or cs), dy)
+        edge = l
+    end
 end
 
 --- Out of the deck: every box's plate and callsign away (the radar and the engineer's view draw neither); the kick back
@@ -2951,6 +3118,9 @@ function RD.DeckClear()
     RD.deckMates = nil                                    -- (the deck lays them out again; nobody's group mates lit)
     for _, sp in ipairs(RD.spokes or {}) do
         sp.room, sp.raidGroup = nil, nil
+        if NS.EN and NS.EN.PlaceFoot then NS.EN.PlaceFoot(sp, nil) end
+        if NS.EN and NS.EN.LineSet then NS.EN.LineSet(sp, nil) end
+        RD.KickFace(sp.bogey, nil)
         if sp.deckPlate then sp.deckPlate:Hide() if sp.deckPlate.mate then sp.deckPlate.mate:Hide() end end
         if sp.deckTag then sp.deckTag.text:SetText("") sp.deckTag:Hide() end
         local k = sp.bogey
@@ -2960,6 +3130,18 @@ function RD.DeckClear()
             for _, l in ipairs(k.lines or {}) do l:Show() end
         end
     end
+end
+
+RD.SMART_BAND = { tank = 0, melee = 1, ranged = 2, heal = 3 }
+--- A FIGHT TAUGHT US SOMETHING (27 Dec 2026): out of a fight, is somebody else the main tank now (Beats.lua counted the
+--- hits)? Then the deck is laid out again before the next pull. Only the top box may move people: nothing else reshuffles.
+function RD.NewMain()
+    if not (RD.Deck() and RD.units and RD.deckN and RD.conOrder) then return false end
+    local order, nT = RD.DeckOrder(RD.units, RD.deckN, RD.deckSorted, RD.raid)
+    -- NOBODY ON TOP YET (30 Dec 2026, Arn's second character: five bosses with a hole there): whoever we were with was still loading when the group was laid out,
+    -- no health to read, so nobody was "the most health". Asked again until somebody is; a sort that lifts nobody says 0 for ever
+    if (RD.deckTanks or 0) == 0 then return nT > 0 end
+    return order[1] ~= RD.conOrder[1]
 end
 
 --- The deck's order: the tanks first (the radar's own answer, RD.LogicBand; nobody named = one guessed, RD.GuessTank),
@@ -2973,6 +3155,37 @@ end
 function RD.DeckOrder(units, n, sort, raid)
     sort = RD.SORT_WORD[sort] and sort or RD.DeckSort()
     if raid == nil then raid = RD.raid end
+    if RD.Pyramid(sort) then
+        -- THE PYRAMID: the tanks as "tanks" has them (the main one first), then by who gets hurt: the ones standing with
+        -- the tanks, the ones behind, the healers. No blocks: the rows close up (FG.DeckSmart)
+        local order, nT = RD.DeckOrder(units, n, "tanks", false)
+        local band, hp, place = {}, {}, {}
+        for k, i in ipairs(order) do
+            place[i] = k
+            local u = units[i]
+            if u then
+                band[i] = k <= nT and 0 or RD.SMART_BAND[RD.LogicBand(u)] or 2
+                if sort == "pump" and band[i] > 1 then band[i] = RD.SMART_BAND[NS.PU.Does(u)] or band[i] end   -- (what they really do)
+                local ok, mx = pcall(UnitHealthMax, u)
+                mx = ok and plain(mx) or nil
+                hp[i] = type(mx) == "number" and mx or -1
+            else band[i], hp[i] = 9, -1 end
+        end
+        table.sort(order, function(a, b)
+            if band[a] ~= band[b] then return band[a] < band[b] end
+            if band[a] > 0 and hp[a] ~= hp[b] then return hp[a] > hp[b] end
+            return place[a] < place[b]
+        end)
+        if sort == "pump" then
+            for b = 1, 2 do                                -- melee, then ranged: the biggest hitter first
+                local spots, who = {}, {}
+                for k, i in ipairs(order) do if band[i] == b then spots[#spots + 1], who[#who + 1] = k, i end end
+                NS.PU.Sort(who, units)
+                for k, spot in ipairs(spots) do order[spot] = who[k] end
+            end
+        end
+        return order, nT, nil
+    end
     local tanks, rest, empty, present = {}, {}, {}, {}
     for i = 1, n do if units[i] then present[i] = true end end
     for i = 1, n do
@@ -3005,6 +3218,7 @@ function RD.DeckOrder(units, n, sort, raid)
         end
         table.sort(rest, function(a, b) if key[a] ~= key[b] then return key[a] > key[b] end return a < b end)
     end
+    if #tanks > 1 then RD.MainFirst(tanks, units) end
     if sort == "tanks" and #tanks == 0 then
         -- NOBODY NAMED: THE MOST HEALTH (Arn, 15 Nov: "as a fallback can we do it so if there is no tank in the group the one
         -- with the most health goes up there") - the biggest max health, read plain out of a fight, never you; only when no
@@ -3048,6 +3262,16 @@ function RD.DeckOrder(units, n, sort, raid)
     return order, #tanks, blocks
 end
 
+--- One piece of a bigger job: its error goes to the game's own error window, the job goes on.
+function RD.Apart(f, ...)
+    local ok, r = pcall(f, ...)
+    if ok then return r end
+    local tell = geterrorhandler and geterrorhandler()
+    if not tell then error(r, 0) end
+    pcall(tell, r)
+    return nil
+end
+
 --- The target box's two boxes repainted (a target change: the client re-points "target" / "targettarget" by itself; the
 --- colours are ours to redo). Nothing when the deck is off.
 function RD.PaintDeckBox()
@@ -3055,10 +3279,38 @@ function RD.PaintDeckBox()
     for _, sp in ipairs(RD.spokes or {}) do
         if sp.unit and sp.slot and sp.slot.box then
             RD.PaintHeal(sp)
-            if sp.deckTag then sp.deckTag.text:SetText(RD.DeckName(sp)) end    -- the new target's callsign, or the box's word
+            if sp.pair and NS.FA then NS.FA.Again(sp) end                      -- somebody else in the same box
+            if sp.deckTag and not (sp.ru and NS.RU.Name(sp)) then sp.deckTag.text:SetText(RD.DeckName(sp)) end    -- the new target's callsign, or the box's word
         end
     end
     return true
+end
+
+--- THE MAIN TANK FIRST (27 Dec 2026, Arn: nobody marked main tank = the tank with the most health): the raid's own Main
+--- Tank, then by max health, then by place.
+function RD.MainFirst(tanks, units)
+    local main, hp = {}, {}
+    for _, i in ipairs(tanks) do
+        local okT, mt = false, nil
+        if GetPartyAssignment then okT, mt = pcall(GetPartyAssignment, "MAINTANK", units[i]) end
+        main[i] = (okT and plain(mt) == true) and 1 or 0
+        local ok, mx = pcall(UnitHealthMax, units[i])
+        mx = ok and plain(mx) or nil
+        hp[i] = type(mx) == "number" and mx or -1
+    end
+    table.sort(tanks, function(a, b)
+        if main[a] ~= main[b] then return main[a] > main[b] end
+        if hp[a] ~= hp[b] then return hp[a] > hp[b] end
+        return a < b
+    end)
+    -- WHO IS REALLY BEING HIT (Arn: "the tank that was taking the most damage would go up top"): learned in the fights so
+    -- far (Beats.lua), before health, after the raid's own mark
+    local hit = main[tanks[1]] == 0 and NS.BE and NS.BE.TankHit(tanks, units)
+    if hit then
+        for k, i in ipairs(tanks) do if i == hit then table.remove(tanks, k) break end end
+        table.insert(tanks, 1, hit)
+    end
+    return tanks
 end
 
 --- Of these places, the one whose person has the most max health (plain; never you), or nil when none can be read.
@@ -3120,35 +3372,67 @@ function RD.DeckPaw(sp, on)
     local plate = sp and sp.deckPlate
     if not plate then return false end
     local p = sp.deckPaw
-    if not on then if p then p:Hide() end return false end
+    if not on or (sp.ru and p) then if sp.ru then return NS.RU.Paw(sp, on) end if p then p:Hide() end return false end
     if not p then
         p = plate:CreateTexture(nil, "OVERLAY", nil, 6)
         local tex
         if C_Spell and C_Spell.GetSpellTexture then
-            local ok, t = pcall(C_Spell.GetSpellTexture, RD.PAW_SPELL)
+            local ok, t = pcall(NS.SpellPic, RD.PAW_SPELL)
             if ok then tex = t end
         end
         p:SetTexture(tex or "Interface\\Icons\\Ability_Tracking")
         if p.SetTexCoord then p:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
         p:SetSize(RD.DECK_NAME_BAND + 2, RD.DECK_NAME_BAND + 2)
-        p:SetPoint("TOPRIGHT", plate, "TOPRIGHT", -2, -1)
+        p:SetPoint("TOPLEFT", plate, "TOPLEFT", 2, -1)
         sp.deckPaw = p
+    end
+    if sp.ru then
+        if sp.deckTag then p:SetParent(sp.deckTag.hold) end
+        return NS.RU.Paw(sp, on)
     end
     p:Show()
     return true
 end
 
---- The units the deck's places hold: the crew's own (a copy - RD.units stays the group), then "target" and "targettarget".
-function RD.DeckUnits(units, n, pets)
+--[[ WHOSE TARGET STANDS BESIDE THE MAIN TANK (27 Dec 2026, Arn's pyramid: "tanks always go up top" with THEIR target beside
+  them; 28 Dec, after a raid with it: "its my target and then target of target"). Yours, always; with the switch `tanktgt` the
+  smart sorts show the main tank's target and who that one is on, up while you target anyone. Set out of a fight with the layout: the client
+  re-points "raid3target" by itself. ]]
+function RD.PairUnits(main)
+    if type(main) ~= "string" or main == "player" then return "target", "targettarget" end
+    return main .. "target", main .. "targettarget"
+end
+--- THE GAME SENDS NO HEALTH NEWS FOR SOMEBODY ELSE'S TARGET ("targettarget", "raid3target"): only the unit itself gets
+--- events. The grid paints its own such cell every tick (Grid.lua, FG.tot); the deck painted these two only when a target
+--- changed, so "ITS TARGET" could stand at an old health all fight. On the deck's half second tick, those boxes only.
+function RD.PairTick()
+    if not RD.Deck() then return 0 end
+    local n = 0
+    for _, sp in ipairs(RD.pairBoxes or {}) do
+        if sp.unit and sp.unit ~= "target" and sp.slot and sp.slot.box then
+            RD.PaintHeal(sp)
+            if NS.FA then NS.FA.Again(sp) end
+            if sp.hc then NS.DH.CueSee(sp, true, true) end
+            if NS.EN and NS.EN.HeadMana and sp.en then NS.EN.HeadMana(sp) end
+            if sp.deckTag and not (sp.ru and NS.RU.Name(sp)) then sp.deckTag.text:SetText(RD.DeckName(sp)) end
+            n = n + 1
+        end
+    end
+    return n
+end
+--- The units the deck's places hold: the crew's own (a copy - RD.units stays the group), then the target pair (`main`: the
+--- main tank whose target it is; nil = yours).
+function RD.DeckUnits(units, n, pets, main)
     local out = {}
     for i = 1, n do out[i] = units[i] end
-    out[n + 1], out[n + 2] = "target", "targettarget"
+    out[n + 1], out[n + 2] = RD.PairUnits(main)
     for k, p in ipairs(pets or {}) do out[n + 2 + k] = p end
     return out
 end
 
 function RD.DeckLayout(T, order)
-    local f, C, M = RD.frame, RD.CON, RD.DeckSized(RD.DeckM())
+    local RU = NS.RU and NS.RU.On() and NS.RU or nil             -- the deck: laid by the ruler, in whole screen pixels
+    local f, C, M = RD.frame, RD.CON, RU and RU.Sizes(RD.raid) or RD.DeckSized(RD.DeckM())
     local SW = RD.Sw
     local nT = math.min(RD.deckTanks or 0, T.n)
     local crew = {}
@@ -3160,6 +3444,8 @@ function RD.DeckLayout(T, order)
     for k = 1, RD.deckPets or 0 do crew[#crew + 1] = T.n + 2 + k end     -- the pets: after the people, never a tank
     local place
     local dw = RD.DeckWidth()
+    if RU then dw = dw and math.floor(dw * M.k + 0.5) or M.dw end
+    local smart = RD.Pyramid(RD.deckSorted)
     local noTankRow = (RD.deckSorted or "tanks") ~= "tanks"          -- a sort that lifts nobody: no tank row
     -- A RAID AS FIXED BLOCKS (21 Nov 2026, sheet 6): each raid group five spots, an empty spot where someone is missing
     -- (lifted to the tank row, or never there); the pets a block of their own after the people
@@ -3179,6 +3465,8 @@ function RD.DeckLayout(T, order)
         local counts = {}
         for b = 1, #blocks do counts[b] = 5 end
         place = NS.FG.DeckBlocks(nT, counts, M, dw, not SW("target"), SW("cols"), noTankRow)
+    elseif smart then
+        place = NS.FG.DeckSmart(nT, #crew, M, dw, not SW("target"))
     else
         place = NS.FG.DeckPlace(nT, #crew, not RD.raid, M, dw, not SW("target"), noTankRow)
     end
@@ -3195,12 +3483,20 @@ function RD.DeckLayout(T, order)
     local ic = RD.IconPx(minW)
     RD.deckIcon = ic
     RD.deckMates = {}
+    local px = RU and M.u or 1                       -- one of the places' units, in the window's
+    if RU then for k in pairs(place) do if k == "w" or k == "h" then place[k] = place[k] * px end end end
     local W = C.pad * 2 + place.w                    -- the tools wrap and the totems stack to fit (RD.DeckTools / DeckTotemRow)
     RD.deckInnerW = place.w
     -- under the deck's taller alert strip; when the target pair sits in the top row, a band for its header line too (Arn,
     -- 15 Nov, a screenshot: "TARGET - ITS TARGET" was drawn over the alert boxes)
     local band = (RD.DECK_HEADER and place.target and place.target.y == 0) and RD.DECK_LABEL_H or 0
-    local x0, y0 = (W - place.w) / 2, C.pad + RD.DeckHead() + band
+    -- THE SHIELD ALARM'S BAND (ShieldAlarm.lua, 15 Dec 2026): over the boxes, under the alert strip, the boxes' width
+    local alarm = RD.ShieldBandH and RD.ShieldBandH() or 0
+    local head = RU and 0 or RD.DeckHead()                       -- (the ruler's: your own strip says it, nothing between)
+    local x0, y0 = (W - place.w) / 2, C.pad + head + band + alarm
+    if RD.ShieldBand then RD.ShieldBand(x0, C.pad + head + band, place.w) end
+    local ox, oy = 0, 0
+    if RU then ox, oy = math.floor(x0 * M.k + 0.5), math.floor(y0 * M.k + 0.5) x0, y0 = ox * px, oy * px end
     local placed = {}
     -- THE ICONS UNDER THE BAR (15 Nov 2026). The kick and the cures are secure buttons that keep their click while unseen
     -- (a secure button's mouse may not change in a fight) - laid over the bar they ate the heal (Arn: "the middle part of
@@ -3210,9 +3506,21 @@ function RD.DeckLayout(T, order)
     -- THE SIZE TIERS (21 Nov 2026, sheet 7 - RD.BoxRoom): what a box this wide has room for. The bar always runs the box's
     -- whole width (Arn: "the bar must always go to the end of the box no empty space") and nothing clickable ever sits on
     -- or beside it ("people will miss click"): the kick and the cures live only in the row UNDER the bar.
-    local function put(i, r, kick, group, pet)
+    local function lay(i, r, kick, group, pet)
         local sp = RD.spokes[i]
         if not (sp and r) then return end
+        if RU then
+            placed[i] = r
+            sp.raidGroup = (RD.raid and group) or nil
+            if sp.raidGroup then
+                RD.deckMates[group] = RD.deckMates[group] or {}
+                table.insert(RD.deckMates[group], sp)
+            end
+            RU.Lay(sp, M, r, ox, oy, kick, group, pet)
+            settle(sp)
+            return
+        end
+        if NS.RU then NS.RU.Drop(sp) end
         local cy, left, right = y0 + r.y + r.h / 2, x0 + r.x, x0 + r.x + r.w
         local plate = RD.DeckPlate(sp)
         plate:SetSize(r.w, r.h)
@@ -3237,7 +3545,6 @@ function RD.DeckLayout(T, order)
         if plate.mateHold then plate.mateHold:SetFrameLevel(sp.heal:GetFrameLevel() + 6) end
         if room and not room.extras and sp.tideTag then sp.tideTag:Hide() end   -- no room for MANA TIDE: it goes first
         RD.TideTagWidth(sp)
-        RD.CueSpot(sp)                                            -- (a new size: the cue's room again)
         local icy = y0 + r.y + r.h - ih / 2                       -- the icon row's middle, at the box's foot
         sp.heal:SetSize(pw, ph)
         at(sp.heal, left + 1 + pw / 2, y0 + r.y + 1 + ph / 2)
@@ -3251,16 +3558,23 @@ function RD.DeckLayout(T, order)
         if kick and sp.bogey then
             sp.bogey:SetSize(ks, ks)
             if is then at(sp.bogey, colX, footY) else at(sp.bogey, left + 2 + ks / 2, icy) end
-            sp.bogey:SetFrameLevel(lvl + 3)
+            sp.bogey:SetFrameLevel(lvl + RD.ROW_UP + 1)
             RD.DeckKick(sp)                                   -- your interrupt's own icon, red-rimmed
         end
         RD.MakeCastStrip(sp)                                  -- the mini cast bar, made here, out of a fight
-        RD.PlaceCastStrip(sp, ih > 0 and { left + 1, y0 + r.y + r.h - ih, right - 1, y0 + r.y + r.h - 1 } or nil)
+        local row = ih > 0 and { left + 1, y0 + r.y + r.h - ih + 1, right - 1, y0 + r.y + r.h - 1 } or nil
+        if NS.EN and NS.EN.PlaceFoot then NS.EN.PlaceFoot(sp, SW("resbar") and row or nil) end
+        local strip = row                                     -- the enemy's cast: on the resource bar, not over the time line
+        if row and NS.EN and NS.EN.HasFoot and NS.EN.HasFoot(sp) then strip = { row[1], row[4] - sp.foot.rowH, row[3], row[4] } end
+        RD.PlaceCastStrip(sp, strip)
+        if NS.EN and NS.EN.PlaceLine then NS.EN.PlaceLine(sp, row) end
+        RD.KickFace(sp.bogey, nil)
         local x = right - 2
         local cyCol = footY - ((kick and is) and (is + 1) or 0)  -- a short box: the cures stack above the kick
         for n, c in ipairs(sp.cures or {}) do
             -- off by the switch, or no room in this box's icon row (the second cure goes first, then the first: RD.BoxRoom)
-            if not SW("cures") or (room and n > room.cures) then
+            c.placed = SW("cures") and not (room and n > room.cures) or false
+            if not c.placed then
                 if c.box:IsShown() then c.swHidden = true c.box:Hide() end
                 if c.container and c.container.Hide then c.container:Hide() end
             elseif c.swHidden then
@@ -3276,21 +3590,28 @@ function RD.DeckLayout(T, order)
                 at(c.box, x - cs / 2, icy)
                 x = x - cs - 2
             end
-            c.box:SetFrameLevel(lvl + 3)
-            if c.holder then c.holder:SetFrameLevel(lvl + 4) end
-            if c.container then c.container:ClearAllPoints() c.container:SetPoint("CENTER", c.box, "CENTER") end
+            c.box:SetFrameLevel(lvl + RD.ROW_UP + 1)
+            if c.holder then c.holder:SetFrameLevel(lvl + RD.ROW_UP + 2) end
+            RD.CurePic(c)
         end
         -- THE DRUID'S REBIRTH (DeadMark.lua, 6 Dec 2026, Arn: "on the bottom clicking row where earthshock on cure pips
         -- live hidden until its someone is dead"): between the kick and the cures, the cures' size, only where it fits
+        local rb
         if NS.DM then
             local x0 = (kick and sp.bogey) and (left + 2 + ks + 2) or (left + 2)
-            local rb = NS.DM.RowButton(sp, (not is and x - x0 >= cs) and cs or nil, lvl)
+            rb = NS.DM.RowButton(sp, (not is and x - x0 >= cs) and cs or nil, lvl)
             if rb then at(rb, (x0 + x) / 2, icy) end
         end
+        if row then RD.DeckRow(sp, row, kick, ks, cs, rb) end
         -- the name across the whole box; the corner (the group tag, or a pet's paw) only where the tier keeps it
-        local gtag = room and room.tags and sp.raidGroup and SW("gtag") and not pet
+        local gtag = room and (room.tags or room.tier == "one") and sp.raidGroup and SW("gtag") and not pet
         RD.DeckTag(sp, r.w, room, gtag and sp.raidGroup or nil, pet and (not room or room.tags))
+        if NS.SG then NS.SG.Forget(sp) end                    -- the row, the cures and the name stand: the signs find their place,
+        RD.CueSpot(sp)                                        -- and the heal cue its room
     end
+    -- ONE BOX THAT GOES WRONG IS ONE BOX (29 Dec 2026, Alterac Valley: the target's failed, and the box after it, every button and the
+    -- window's own size were never laid): the error is told as loudly as ever, the rest of the deck is laid all the same
+    local function put(...) return RD.Apart(lay, ...) end
     local function groupOf(i) return (RD.raid and i and i <= T.n) and math.ceil(i / 5) or nil end
     for k = 1, nT do put(order[k], place.tanks[k], true, groupOf(order[k])) end
     if blocks then
@@ -3304,7 +3625,7 @@ function RD.DeckLayout(T, order)
         end
     else
         for r, i in ipairs(crew) do
-            put(i, place.rest[r], r < firstPet, nil, r >= firstPet)
+            put(i, place.rest[r], r < firstPet, smart and r < firstPet and groupOf(i) or nil, r >= firstPet)
             local sp = RD.spokes[i]
             RD.DeckPaw(sp, r >= firstPet and RD.BoxHas(sp, "tags"))
         end
@@ -3345,8 +3666,8 @@ function RD.DeckLayout(T, order)
     box.line:Hide()
     box.label:Hide()
     box:ClearAllPoints()
-    box:SetPoint("TOPLEFT", f, "TOPLEFT", x0 + place.box.x, -(y0 + place.box.y))
-    box:SetSize(place.box.w, place.box.h)
+    box:SetPoint("TOPLEFT", f, "TOPLEFT", x0 + place.box.x * px, -(y0 + place.box.y * px))
+    box:SetSize(place.box.w * px, place.box.h * px)
     box:Show()
     if place.target then
         put(T.n + 1, place.target, false)
@@ -3363,12 +3684,23 @@ function RD.DeckLayout(T, order)
         end
     end
     -- the deck of buttons under the crew: the tools (wrapped to fit), then the totems and their timers (stacked to fit)
-    local y = y0 + place.h + C.gap
-    if SW("tools") then y = y + RD.DeckTools(W, y) else RD.HideTools() end
-    y = y + RD.DeckTotemRow(W, y)
-    if RD.DeckClassRow then y = y + RD.DeckClassRow(W, y) end   -- the healers' class row (ClassRow.lua), under the totems
+    local y = y0 + place.h + (RU and RU.UNDER or C.gap)
+    if RU and RU.Bars then                                       -- the mini action bars (Bars.lua), from the boxes' left edge
+        y = y + RU.Bars(M, ox, oy + math.floor(place.h * M.k + 0.5) + math.floor(RU.UNDER * M.k + 0.5), math.floor(place.w * M.k + 0.5)) * M.u + C.gap
+    else
+        if NS.RU and NS.RU.BarsOff then NS.RU.BarsOff() end
+        if SW("tools") then y = y + RD.DeckTools(W, y) else RD.HideTools() end
+        y = y + RD.DeckTotemRow(W, y)
+        if RD.DeckClassRow then y = y + RD.DeckClassRow(W, y) end   -- the healers' class row (ClassRow.lua), under the totems
+    end
     local H = y - C.gap + C.pad
     f:SetSize(W, H)
+    if NS.RU then NS.RU.Window(RU ~= nil, W, y0, place.h, H) end
+    if RU then
+        RU.at = { l = ox, top = math.floor((C.pad + band) * M.k + 0.5), w = math.floor(place.w * M.k + 0.5),
+                  h = oy + math.floor(place.h * M.k + 0.5) - math.floor((C.pad + band) * M.k + 0.5) }
+        RU.Snap()
+    end
     return { W = W, H = H, tier = T, placed = placed, place = place, deck = true, rows = { tools = yt } }
 end
 
@@ -3417,7 +3749,7 @@ function RD.TotemTimer(k)
     t:SetScript("OnEnter", function(self)
         if not self.totem and not combat() then RD.LearnTimers() end   -- not learned yet: try now (out of a fight)
         if not GameTooltip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        RD.TipAt(self, "ANCHOR_TOP")
         GameTooltip:AddLine(self.totem and self.totem:upper() or "TOTEM TIMER")
         GameTooltip:AddLine(self.totem and "Click: drop it again." or "Drop a totem out of a fight: this box remembers it.",
             1, 1, 1, true)
@@ -3511,7 +3843,7 @@ function RD.LearnTimers()
         t:SetAttribute("macrotext1", want and ("/cast " .. want) or nil)
         local tex
         if want and C_Spell and C_Spell.GetSpellTexture then
-            local ok, x = pcall(C_Spell.GetSpellTexture, want)
+            local ok, x = pcall(NS.SpellPic, want)
             if ok then tex = x end
         end
         pcall(t.base.SetTexture, t.base, tex)
@@ -3575,6 +3907,7 @@ function RD.PaintTimer(t)
 end
 function RD.PaintTimers()
     for _, t in ipairs(RD.timers or {}) do RD.PaintTimer(t) end
+    if NS.RU and NS.RU.PaintTotems then NS.RU.PaintTotems() end
 end
 
 --[[ THE TOTEM POP-OUT (26 Nov 2026, Arn, on the four totem boxes: "can we make these totem button do the pop out when i shift
@@ -3588,7 +3921,7 @@ end
   standing from before does not undo it); a fight's after the fight (RD.flyQueue), its picture at once. Nothing runs until
   Shift: no ticker, the watcher's OnUpdate only while a column is open out of a fight, the lists read once (till SPELLS_CHANGED
   changes them). ]]
-RD.FLY = { max = 12, gap = 2, grace = 0.25, off = 0.3, margin = 6 }
+RD.FLY = { max = 12, wide = 5, gap = 2, grace = 0.25, off = 0.3, margin = 6 }
 
 --- Your totems for a game slot (1 fire, 2 earth, 3 water, 4 air): { { id, name, icon }, ... }, one a name, the game's order.
 function RD.FlyList(slot)
@@ -3604,7 +3937,7 @@ function RD.FlyList(slot)
             if type(n) == "string" and n ~= "" and not seen[n] then
                 seen[n] = true
                 local okI, icon = false, nil
-                if C_Spell.GetSpellTexture then okI, icon = pcall(C_Spell.GetSpellTexture, id) end
+                if C_Spell.GetSpellTexture then okI, icon = pcall(NS.SpellPic, id) end
                 out[#out + 1] = { id = id, name = n, icon = okI and icon or nil }
             end
         end
@@ -3712,7 +4045,7 @@ function RD.FlyButton(col, k, j)
     b:SetScript("OnEnter", function(self)
         RD.flyHover = self
         if not (GameTooltip and self.entry) then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")               -- (to the side: never over the column)
+        RD.TipAt(self)                                           -- (to the side: never over the column)
         GameTooltip:AddLine(self.entry.name:upper())
         GameTooltip:AddLine("Click: drop it, the box keeps it.", 1, 1, 1, true)
         GameTooltip:AddLine("Let go of Shift: the box keeps it, nothing cast.", 1, 1, 1, true)
@@ -3776,7 +4109,6 @@ function RD.ArmFly()
             col.count = #list
             col.bg:SetAlpha(#list > 0 and 1 or 0)
             col.size = size
-            col:SetSize(size + 2 * gap, math.max(1, #list * (size + gap) + gap))
             col.dir = nil
             RD.FlyAim(col, t)
             if col.SetFrameLevel and t.GetFrameLevel then col:SetFrameLevel((t:GetFrameLevel() or 1) + 10) end
@@ -3793,35 +4125,50 @@ function RD.ArmFly()
     return true
 end
 
---- DOWN FIRST (26 Nov 2026, Arn after the first try: "works great maybe we do down?"): a column hangs UNDER its box, the
---- first icon nearest it; only when the screen has no room below and room above does it go up. Out of a fight only (a
---- secure column is placed out of one): from RD.ArmFly, and again at each opening out of a fight (the deck may have moved).
-function RD.FlyDir(t, h)
-    local function px(fr, v) local s = fr.GetEffectiveScale and fr:GetEffectiveScale() or 1 return (v or 0) * (s or 1) end
+--- WHERE A POP-OUT GOES (26 Nov 2026, Arn: "maybe we do down?"; 28 Dec, ten trinkets hanging into the world: "they need to be close to click but if they are all the way at the
+--- top they grow down to other things" ... "if it opens up its going to grow into the healing bras"). Under its box as a LOW BLOCK, RD.FLY.wide side by side; no room under it =
+--- ONE LINE BESIDE it, as high as the box itself, over other buttons only. NEVER UP: the health stands there. To the right; off the screen there = to the left.
+--- Out of a fight only for the totems (a secure block): from RD.ArmFly, and again at each opening (the deck may have moved). Answers dir, side, how many in a line.
+function RD.FlyWhere(t, n, size, gap)
+    local function px(fr, v) return (v or 0) * (fr.GetEffectiveScale and fr:GetEffectiveScale() or 1) end
     local bottom = t.GetBottom and t:GetBottom()
-    local top = t.GetTop and t:GetTop()
-    if type(bottom) ~= "number" or type(top) ~= "number" then return "down" end
-    local need, below = px(t, h), px(t, bottom)
-    if below >= need then return "down" end
-    local screen = UIParent and UIParent.GetTop and UIParent:GetTop()
-    if type(screen) ~= "number" then return "down" end
-    return (px(UIParent, screen) - px(t, top) >= need) and "up" or "down"
+    local left = t.GetLeft and t:GetLeft()
+    local right = t.GetRight and t:GetRight()
+    local edge = UIParent and UIParent.GetRight and UIParent:GetRight()
+    local wide = math.min(math.max(n, 1), RD.FLY.wide)
+    local dir = "down"
+    if type(bottom) == "number" then                                        -- (many of them and little room: wider before it goes beside)
+        local rows = px(t, 1) > 0 and math.floor((px(t, bottom) / px(t, 1) - gap) / (size + gap)) or 0
+        if rows < 1 then dir, wide = "beside", math.max(n, 1) else wide = math.max(wide, math.ceil(n / rows)) end
+    end
+    local w, side = wide * (size + gap) + gap, "RIGHT"
+    if type(left) == "number" and type(right) == "number" and type(edge) == "number" then
+        local from, back = dir == "down" and left or right, dir == "down" and right or left
+        if px(t, from + w) > px(UIParent, edge) and px(t, back) >= px(t, w) then side = "LEFT" end
+    end
+    return dir, side, wide
+end
+function RD.FlyLay(col, t, n, size, gap, dir, side, wide)
+    local away, near = side == "LEFT" and -1 or 1, side == "LEFT" and "RIGHT" or "LEFT"
+    col:SetSize(wide * (size + gap) + gap, dir == "beside" and size or math.max(1, math.ceil(n / wide) * (size + gap) + gap))
+    for j = 1, n do                                                         -- (the first nearest its box)
+        col.b[j]:ClearAllPoints()
+        col.b[j]:SetPoint("TOP" .. near, col, "TOP" .. near, away * (gap + ((j - 1) % wide) * (size + gap)), dir == "beside" and 0 or -(gap + math.floor((j - 1) / wide) * (size + gap)))
+    end
+    col:ClearAllPoints()                                                    -- (touching its box: no gap to cross)
+    if dir == "down" then col:SetPoint("TOP" .. near, t, "BOTTOM" .. near, 0, 0)
+    else
+        local M = NS.RU and NS.RU.sizes                                     -- (a trinket's word is part of it)
+        col:SetPoint("TOP" .. near, t, "TOP" .. side, side == "RIGHT" and t.more and M and t.more * M.u or 0, 0)
+    end
 end
 function RD.FlyAim(col, t)
     if combat() or not (col and t) then return false end
-    local dir = RD.FlyDir(t, col.GetHeight and col:GetHeight() or 0)
-    if col.dir == dir then return false end
-    col.dir = dir
-    local size, gap, down = col.size or 16, RD.FLY.gap, dir == "down"
-    for j = 1, col.count or 0 do
-        local b = col.b[j]
-        b:ClearAllPoints()
-        local y = gap + (j - 1) * (size + gap)                              -- (the first nearest its box)
-        if down then b:SetPoint("TOP", col, "TOP", 0, -y) else b:SetPoint("BOTTOM", col, "BOTTOM", 0, y) end
-    end
-    col:ClearAllPoints()
-    if down then col:SetPoint("TOPLEFT", t, "BOTTOMLEFT", 0, 0)            -- (touching its box: no gap to cross)
-    else col:SetPoint("BOTTOMLEFT", t, "TOPLEFT", 0, 0) end
+    local n, size, gap = col.count or 0, col.size or 16, RD.FLY.gap
+    local dir, side, wide = RD.FlyWhere(t, n, size, gap)
+    if col.dir == dir and col.side == side and col.wide == wide then return false end
+    col.dir, col.side, col.wide = dir, side, wide
+    RD.FlyLay(col, t, n, size, gap, dir, side, wide)
     return true
 end
 
@@ -4108,7 +4455,7 @@ function RD.ConsoleLayout()
                 at(square("cure" .. k .. "-" .. j, C.cure + 4), x + off, G.rows[2])
                 if not c.cure then RD.conSquares["cure" .. k .. "-" .. j]:Hide() end
                 at(c.box, x + off, G.rows[2])
-                if c.container then c.container:ClearAllPoints() c.container:SetPoint("CENTER", c.box, "CENTER") end
+                RD.CurePic(c)
             end
             if sp.pet then sp.pet:SetSize(C.pet, C.pet) at(sp.pet, x, G.rows[4]) end
         end
@@ -4177,6 +4524,7 @@ function RD.PlaceViewButton()
     if c then c:SetShown(not RD.Deck()) end                -- the deck and the engineer size themselves: no size button
     RD.PaintViewButton()
     RD.PlaceTopGrip()
+    if NS.RU and NS.RU.On() then NS.RU.Handles() end
 end
 
 --[[ THE TOP GRIP (17 Nov 2026, Arn: "make bis healing easier to drag and move from the header"). The deck has no title bar - its
@@ -4206,6 +4554,8 @@ function RD.BuildTopGrip(f)
     g:SetScript("OnHide", function() endDrag(f) end)
     g:SetScript("OnEnter", function(self)
         if not GameTooltip then return end
+        local ask = NS.AS and NS.AS.win                       -- a question stands right above: not over its words
+        if ask and ask:IsShown() then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:AddLine("BiS> Healing")
         if combat() then GameTooltip:AddLine("Not while the fight is on.", 0.94, 0.55, 0.69)
@@ -4249,7 +4599,7 @@ function RD.PaintViewButton()
     b.tip = con and { "ENGINEER VIEW", "Click: back to the deck.  Out of a fight." }
             or { "DECK", "Click: the engineer's view - the same buttons on a plain grid.  Out of a fight." }
     if RD.Deck() and not con then                     -- one window since 16 Nov: the button opens its switches
-        b.tip = { "SWITCHES", "Click: what this window shows - names, kicks, cures, totems, the black box..." }
+        b.tip = { "YOUR FRAMES", "Click: everything you can set, in one window.  The minimap button opens the same one." }
     end
     local c = RD.classBtn
     if c then
@@ -4394,6 +4744,7 @@ end
 --- A switch row in the DECK list: yours (RD.SwForMe) and not a cue - a cue lives on the CUES / DEBUFFS tabs only (Arn,
 --- 24 Nov, sketch B: "One window, three tabs"; the seven rows that were both a switch and a cue). Cues.lua sets RD.SwOwned.
 function RD.SwInList(s)
+    if s.key == "head" and NS.RU and NS.RU.old == false then return false end      -- (the ruler's boxes have no header)
     return RD.SwForMe(s) and not (RD.SwOwned and RD.SwOwned(s.key))
 end
 
@@ -4614,6 +4965,13 @@ function RD.BuildSwitches()
             y = RD.BuildSortRow(p, y, font)                            -- the sort: one row that cycles (sheet 6)
             p.flow[#p.flow + 1] = { el = p.sortRow, h = RD.SW_ROW_H }
         end
+        -- a row of another file's under its switch (ShieldAlarm.lua's sound row, 15 Dec 2026): builder(p, y, font) -> y, row
+        local after = RD.SW_AFTER and RD.SW_AFTER[s.key]
+        if after then
+            local el
+            y, el = after(p, y, font)
+            if el then p.flow[#p.flow + 1] = { el = el, h = RD.SW_ROW_H } end
+        end
     end
     local reset = CreateFrame("Button", nil, p)
     reset:SetSize(RD.SW_W - 16, 18)
@@ -4671,7 +5029,7 @@ function RD.BuildSortRow(p, y, font)
         if GameTooltip then
             GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
             GameTooltip:AddLine("SORT")
-            GameTooltip:AddLine("Click for the next order: tanks, then groups / by group / by class / by max health.  "
+            GameTooltip:AddLine("Click for the next order: tanks, then groups / smart / best damage first / by group / by class / by max health.  "
                 .. "Picked out of a fight and kept for the whole fight, so a death never moves a box.", 1, 1, 1, true)
             GameTooltip:Show()
         end
@@ -4916,19 +5274,22 @@ end
 
 --- The tape `w` long wherever it was just anchored: its size, the scale, the ticks, the 30% lift and BINGO's window.
 --- The radar's rail (RD.SizeGauge) and the engineer's small strip on top (Engineer.lua, EN.Gauge) both shape it here.
-function RD.ShapeTape(w)
+function RD.ShapeTape(w, h)
     local g, G = RD.gauge, RD.GAUGE
     if not g then return nil end
-    g:SetSize(w, G.w)
+    h = h or G.w                                       -- (the ruler's strip: as tall as itself)
+    g:SetSize(w, h)
+    g.caret:SetHeight(h + (h == G.w and 3 or 0))
+    g.flag:SetHeight(h + (h == G.w and 3 or 0))
     RD.SizeHUD(w)
     for q, l in ipairs(g.ticks) do
         local x = (q / 4 - 0.5) * w
-        l:SetStartPoint("CENTER", g.tickFrame, x, -G.w / 2 - 2)
-        l:SetEndPoint("CENTER", g.tickFrame, x, G.w / 2 + 2)
+        l:SetStartPoint("CENTER", g.tickFrame, x, -h / 2 - 2)
+        l:SetEndPoint("CENTER", g.tickFrame, x, h / 2 + 2)
     end
     g.lift:ClearAllPoints()
     g.lift:SetPoint("BOTTOMLEFT", g, "BOTTOMLEFT", RD.BINGO * w, 0)
-    g.lift:SetSize(w, G.w)
+    g.lift:SetSize(w, h)
     g.hotClip:SetPoint("TOPRIGHT", g, "TOPRIGHT", RD.BINGO * w + 2, G.flag)
     g.len = w
     return w
@@ -5113,7 +5474,7 @@ function RD.PaintKnobs()
     for _, b in ipairs(RD.knobbed or {}) do
         local k = b.knob
         if k then
-            if b.macro then
+            if b.macro and not b.ruKind then
                 local c = RD.KnobOff(b.kind) and RD.KNOB_OFF or on
                 k.dot:SetVertexColor(c[1], c[2], c[3], c[4])
                 k:Show()
@@ -5266,18 +5627,85 @@ end
 --- tank, heal or damage. Out of a fight (the only time a role is not a secret). THE GAME'S ROLE FIRST (8 Nov 2026, Arn:
 --- "tank shows up as a sword instead of a shield" - his Ellesmere frames showed Legaian's shield from it):
 --- UnitGroupRolesAssigned TANK / HEALER / DAMAGER; then BiS> now's tank or a raid main tank; then a healing class.
+---
+--- BiS> now's tank (right-click its button with them targeted) comes before the game's word: you said so yourself.
+--[[ A VIP (27 Dec 2026, Arn: "a lot of the times, Blizzard or someone's add-on changes somebody's role and it'll stop marking a
+  tank as tank" ... "sometimes they'll have, for example, an elemental shaman kite something or tank something off to the side
+  ... this person is going to need heals, even though they're not a tank ... it's just VIP or something"). A PLACE, not a
+  role: they stand with the tanks (RD.LogicBand, FG.ByRole) and keep their own sign. db.vips[name] = true, whole names, any
+  number, until you leave the group (GROUP_LEFT). Said nowhere outside this addon. `/bish vip` with them targeted (again:
+  off), a key in BiS>Keybinds, or the options' button. ]]
+function RD.Vips()
+    local d = NS.DB and NS.DB()
+    return type(d) == "table" and type(d.vips) == "table" and d.vips or nil
+end
+--- A unit's whole name without a realm, or nil (hidden in a fight).
+function RD.PlainName(unit)
+    local ok, name = pcall(GetUnitName, unit, false)
+    name = ok and plain(name) or nil
+    if type(name) ~= "string" or name == "" or name == (UNKNOWNOBJECT or "Unknown") then return nil end
+    return name:match("^([^%-]+)") or name
+end
+--- Is this unit one of your VIPs? (nobody marked: no question asked)
+function RD.IsVip(unit)
+    local vips = RD.Vips()
+    if not vips then return false end
+    local name = RD.PlainName(unit)
+    return name ~= nil and vips[name] == true
+end
+--- Your friendly target onto your list, or off it (`on` nil = the other way round). Answers the name and whether they are
+--- on it now; nil = nobody to mark.
+function RD.MarkVip(on, unit)
+    local d = NS.DB and NS.DB()
+    unit = unit or "target"
+    local function yes(fn, ...) local ok, v = pcall(fn, ...) return ok and plain(v) == true end
+    if type(d) ~= "table" or not (yes(UnitExists, unit) and yes(UnitIsPlayer, unit) and yes(UnitIsFriend, "player", unit)) then return nil end
+    local name = RD.PlainName(unit)
+    if not name then return nil end
+    local vips = RD.Vips() or {}
+    if on == nil then on = not vips[name] end
+    vips[name] = on and true or nil
+    d.vips = next(vips) and vips or nil
+    RD.VipsChanged()
+    return name, on
+end
+--- The frames follow: at once, or when the fight ends (nothing clickable moves in one).
+function RD.VipsChanged()
+    if RD.Active and RD.Active() then pcall(RD.Arm) end
+    if NS.FG and NS.FG.Layout then pcall(NS.FG.Layout) end      -- (in a fight it waits for the end by itself)
+end
+--- Their names, A to Z.
+function RD.VipNames()
+    local out = {}
+    for n in pairs(RD.Vips() or {}) do out[#out + 1] = n end
+    table.sort(out)
+    return out
+end
+--- Everybody off the list. Leaving the group does it: a new raid starts clean.
+function RD.ClearVips()
+    local d = NS.DB and NS.DB()
+    if type(d) ~= "table" or d.vips == nil then return false end
+    d.vips = nil
+    RD.VipsChanged()
+    return true
+end
+RD.vipEvents = CreateFrame("Frame")
+pcall(RD.vipEvents.RegisterEvent, RD.vipEvents, "GROUP_LEFT")
+RD.vipEvents:SetScript("OnEvent", function()
+    local ok, still = pcall(function() return IsInGroup and IsInGroup() end)   -- (a battleground left, the raid still on: kept)
+    if ok and plain(still) ~= true then RD.ClearVips() end
+end)
 RD.ROLE_WORD = { TANK = "tank", HEALER = "heal", DAMAGER = "damage" }
 function RD.Role(unit)
+    if NS.FN and NS.FN.Tank and NS.FN.Tank() then
+        local name = RD.PlainName(unit)
+        if name and NS.FN.IsTank(name) then return "tank" end
+    end
     if UnitGroupRolesAssigned then
         local okR, r = pcall(UnitGroupRolesAssigned, unit)
         r = okR and plain(r) or nil
         if type(r) == "string" and RD.ROLE_WORD[r] then return RD.ROLE_WORD[r] end
     end
-    -- BiS> now's tank (right-click its button with them targeted): matched as BiS> now matches it - the realm left off
-    -- either side (it keeps "Name Surname-Realm" for /target; the plain name has none)
-    local okN, name = pcall(GetUnitName, unit, false)
-    name = okN and plain(name) or nil
-    if type(name) == "string" and NS.FN and NS.FN.IsTank and NS.FN.IsTank(name) then return "tank" end
     if GetPartyAssignment then
         local ok, mt = pcall(GetPartyAssignment, "MAINTANK", unit)
         if ok and plain(mt) == true then return "tank" end
@@ -5511,6 +5939,7 @@ local function armCures(sp, unit)
     local cures = (unit and s and FA and FA.Cures and FA.Available and FA.Available()) and FA.Cures() or {}
     -- a box beyond what this spoke needs now: off (its marker stops drawing, its click does nothing)
     for n, c in ipairs(sp.cures) do
+        c.unused = not cures[n] or nil         -- (it takes no part of the row: Ruler.lua, RU.Row)
         if not cures[n] then
             if c.container and c.container.SetEnabled then pcall(c.container.SetEnabled, c.container, false) end
             RD.Unsweep(c.sweep)                -- a marker switched off is fed no sweep (kept, for when it comes back)
@@ -5546,14 +5975,17 @@ local function armCures(sp, unit)
         c.box:EnableMouse(true)
         c.cure = cure.name
         RD.DriveCure(c, unit)
+        -- (the new deck lays its markers itself, as big as their piece of the row: Ruler.lua, RU.CureMark)
+        local fill = NS.RU and NS.RU.On and NS.RU.On() or false
+        if (fill and c.container and not c.fillKey) or (not fill and c.fillKey) then NS.RU.CureDrop(c) end
         -- the client's marker: a diamond in the cure's colour, only while there is something to cure. Built once per
         -- place and cure; a new unit in the same place is only told who to watch.
         local key = cure.name .. ":" .. math.floor(cx + 0.5) .. ":" .. math.floor(cy + 0.5) .. ":" .. px
-        if c.key == key and c.container then
+        if (fill or c.key == key) and c.container then
             pcall(c.container.SetUnit, c.container, unit)
             if c.container.SetEnabled then pcall(c.container.SetEnabled, c.container, true) end
             RD.Resweep(c.sweep)
-        else
+        elseif not fill then
             if c.container and c.container.SetEnabled then pcall(c.container.SetEnabled, c.container, false) end
             c.container, c.key = nil, nil
             RD.Unsweep(c.sweep)                -- the old marker's sweep is fed no more
@@ -5565,12 +5997,12 @@ local function armCures(sp, unit)
                 -- engineer view to dispel the poison it does not dispel"): the marker was placed at the radar spot on the
                 -- frame itself, so in the engineer's view the box moved to its square and the diamond stayed behind, over
                 -- nothing clickable. Now wherever the box goes - radar, console, a bigger class - the diamond goes too.
-                container:SetPoint("CENTER", c.box, "CENTER")
                 container:SetUnit(unit)
                 local first
                 for t in pairs(cure.types or {}) do first = first or t end
                 local col = RD.CURE_COL[first or ""] or RD.COL.green
-                c.container, c.key = container, key
+                c.container, c.key, c.px = container, key, px
+                RD.CurePic(c, c.pic, c.picY, c.picX)
                 c.slot = FA.AddSlot(container, "BiSRadarCure" .. sp.i .. "_" .. n, "HARMFUL|RAID_PLAYER_DISPELLABLE", {
                     candidateFilters = { includeDispelTypes = cure.types },
                     initializeFrame = FA.Placed(function(button)
@@ -5587,7 +6019,7 @@ local function armCures(sp, unit)
                         -- by the client only while such a debuff is on them (it was a small diamond in that colour)
                         local tex
                         if C_Spell and C_Spell.GetSpellTexture then
-                            local okT, t = pcall(C_Spell.GetSpellTexture, cure.name)
+                            local okT, t = pcall(NS.SpellPic, cure.name)
                             if okT then tex = t end
                         end
                         local d = button:CreateTexture(nil, "OVERLAY")
@@ -5622,7 +6054,7 @@ end
 --- marker's holder too - only while that token is someone you can help, a state driver that works in a fight. Any other
 --- unit: the driver comes off and both show as before.
 function RD.DriveCure(c, unit)
-    local cond = NS.FA and NS.FA.DRIVE and NS.FA.DRIVE[unit or ""] or nil
+    local cond = NS.FA and NS.FA.Drive and NS.FA.Drive(unit) or nil
     if c.driven == cond then return end
     for _, fr in ipairs({ c.box, c.holder }) do
         if fr then
@@ -5650,7 +6082,7 @@ function RD.ShieldTarget()
     local own = type(d.selfBuffs) == "table" and d.selfBuffs or nil
     local list = (own and #own > 0) and own or nil
     if not list then
-        local okC, _, class = pcall(UnitClass, "player")
+        local okC, _, class = pcall(NS.UnitClass, "player")
         list = (FS.CLASS and FS.CLASS[(okC and plain(class)) or ""]) or {}
     end
     for _, name in ipairs(list) do
@@ -5727,7 +6159,32 @@ function RD.ShieldWash(button)
     t:SetTexture((sb and sb.shieldTex) or nil)
     t:SetVertexColor(1, 1, 1, RD.SHIELD_UP_DIM)
     RD.washHole = t
+    -- THE NEW DECK (28 Dec 2026, Arn's shot of the last charge, an orange square round nothing: "this is just ugly"): the
+    -- game hands the picture itself, dark as every button that needs no press, and the last charge is a thin edge round it
+    if NS.RU and NS.RU.On() then
+        if button.SetIcon then pcall(button.SetIcon, button, t) end
+        RD.ShieldFit()
+    end
     return pcall(button.SetApplicationCount, button, fs, { formatter = RD.washFmt })
+end
+
+--- The picture and the dark under it, one edge inside the button (the ruler's own edge; asked again with every size).
+function RD.ShieldFit()
+    local RU, t, back = NS.RU, RD.washHole, RD.washBack
+    local M = RU and RU.sizes
+    if not (t and back and M) then return false end
+    local inn = M.edge * M.u
+    for _, x in ipairs({ back, t }) do
+        local host = x:GetParent()
+        x:ClearAllPoints()
+        x:SetPoint("TOPLEFT", host, "TOPLEFT", inn, -inn)
+        x:SetPoint("BOTTOMRIGHT", host, "BOTTOMRIGHT", -inn, inn)
+    end
+    back:SetColorTexture(RU.GROUND[1], RU.GROUND[2], RU.GROUND[3], 1)
+    local smart = RD.Sw("smartlit")
+    if t.SetDesaturated then pcall(t.SetDesaturated, t, smart and true or false) end
+    t:SetVertexColor(1, 1, 1, smart and RU.REST or 1)
+    return true
 end
 
 --[[ THE STABILIZER (8 Nov 2026, Arn: "i dont want a shield icon i want an icon that a jet pilot would see in combat and
@@ -5788,7 +6245,7 @@ local function armShield()
     end
     b.shieldTex = nil
     if C_Spell and C_Spell.GetSpellTexture then
-        local okT, tx = pcall(C_Spell.GetSpellTexture, name)
+        local okT, tx = pcall(NS.SpellPic, name)
         if okT and tx ~= nil and not (NS.Secret and NS.Secret(tx)) then b.shieldTex = tx end
     end
     b.shieldIcon:SetTexture(b.shieldTex)
@@ -5835,6 +6292,8 @@ local function armShield()
         initializeFrame = FA.Placed(function(button)
             if button.GetRegions then for _, r in ipairs({ button:GetRegions() }) do if r.Hide then pcall(r.Hide, r) end end end
             b.handed = true
+            -- as big as the button, whatever the deck's size (it was cut for the old deck's 24, the new one's are bigger)
+            if NS.RU and NS.RU.On() then pcall(function() button:ClearAllPoints() button:SetAllPoints(b) end) end
             pcall(function()
                 -- NOTHING TO CLICK WHILE IT IS UP (Arn, 8 Nov: "this stabilizer is 3/3 it needs to go away or ill keep
                 -- trying to click it"): the cover is a plain square in the PLATE's own dark (RD.PLATE, drawn under the
@@ -5850,7 +6309,7 @@ local function armShield()
             if button.SetMouseClickEnabled then pcall(button.SetMouseClickEnabled, button, false) end
             if button.SetMouseMotionEnabled then pcall(button.SetMouseMotionEnabled, button, false) end
             if button.EnableMouse then pcall(button.EnableMouse, button, false) end
-        end, RD.SYS_PX, "CENTER", b, 0, 0),
+        end, RD.SYS_PX + (NS.RU and NS.RU.On() and 2 or 0), "CENTER", b, 0, 0),
     })
     -- switched on and asked to look now, as the reminder's badge is: a shield already on you is not news to a container
     -- that only listens for changes. No slot placed: the red would never be covered - so no pip at all.
@@ -5949,6 +6408,7 @@ function RD.RealIcon(b, tex)
     for _, l in ipairs(b.ring or {}) do if tex then l:Hide() elseif b.ringIcon then l:Show() end end
     if b.icon and tex then b.icon:Hide() elseif b.icon and b.ringIcon then b.icon:Show() end
     b.iconTex = tex
+    if b.ruKind == "tool" then NS.RU.Rest(b) end                  -- the mini action bars: the dark picture under it follows
     return tex ~= nil
 end
 function RD.ItemIcon(b, id)
@@ -5963,7 +6423,7 @@ end
 function RD.SpellIcon(b, spell)
     local tex
     if spell and C_Spell and C_Spell.GetSpellTexture then
-        local ok, t = pcall(C_Spell.GetSpellTexture, spell)
+        local ok, t = pcall(NS.SpellPic, spell)
         if ok then tex = t end
     end
     return RD.RealIcon(b, tex)
@@ -6067,7 +6527,7 @@ function RD.PaintBuffDims()
     local sh = RD.shield
     if RD.washHole and sh and sh.shieldName then
         local left = RD.BuffLeft(sh.shieldName)
-        if left and left > 0 then RD.washHole:SetVertexColor(1, 1, 1, RD.CascadeAlpha(left)) end
+        if left and left > 0 and not (NS.RU and NS.RU.On()) then RD.washHole:SetVertexColor(1, 1, 1, RD.CascadeAlpha(left)) end
     end
     -- your shield: the red box when it is missing (or nearly out of time); its LAST CHARGE has its own amber ring (the
     -- client's square, RD.ShieldWash), so no time-based amber here on top of it
@@ -6228,7 +6688,7 @@ function RD.TideTag(sp, secs, word)
         t:SetPoint("TOPLEFT", sp.deckPlate, "TOPLEFT", RD.DECK_TAG.x, RD.DECK_TAG.y - RD.DECK_TAG.size - 3)
         t:SetSize(80, 11)
         t.text = t:CreateFontString(nil, "OVERLAY")
-        t.text:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 8, "OUTLINE")
+        t.text:SetFont(RD.DECK_TAG.font, 8, "OUTLINE")          -- (narrow letters: "MANA TIDE 10" ran past a raid box)
         t.text:SetPoint("LEFT", t, "LEFT", 0, 0)
         t.text:SetJustifyH("LEFT")
         local c = RD.TIDE_COL
@@ -6247,6 +6707,7 @@ function RD.TideTag(sp, secs, word)
     RD.TideTagWidth(sp)
     local lvl = sp.heal and sp.heal.GetFrameLevel and sp.heal:GetFrameLevel()
     if type(lvl) == "number" then t:SetFrameLevel(lvl + 7) end      -- over the bar and the name line
+    NS.RU.TideOn(sp, t)
     t.word = word or "MANA TIDE"
     t.untilAt, t.shown, t.acc = GetTime() + secs, math.ceil(secs), 0
     t.text:SetText(t.word .. " " .. math.ceil(secs))
@@ -6327,7 +6788,7 @@ function RD.BuildTideTest()
     b.icon:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 2)
     if b.icon.SetTexCoord then b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
     if C_Spell and C_Spell.GetSpellTexture then
-        local ok, t = pcall(C_Spell.GetSpellTexture, spec.spell)
+        local ok, t = pcall(NS.SpellPic, spec.spell)
         if ok then pcall(b.icon.SetTexture, b.icon, t) end
     end
     b.edges = edge(b, { 1, 0.7, 0.28, 1 }, 1.5)
@@ -6458,6 +6919,7 @@ RD.CUE = { px = 20, edge = 1, col = { 1, 1, 1, 1 } }
 -- ill riptide" - "maybe we write [Chain Heal] in a color that works on all class colors"): the spell to cast now, in white
 -- with a black outline on a dark box sized to it - white on black reads on every class colour the bar can be.
 RD.CUE_WORD = { font = "Fonts\\ARIALN.TTF", size = 10, padX = 3, padY = 1, back = { 0, 0, 0, 0.7 }, rip = "Chain Heal" }
+RD.CUE_SHORT = { ["Chain Heal"] = "Chain", ["Holy Light"] = "Light", ["Holy Shock"] = "Shock", ["Swiftmend"] = "Swift" }
 function RD.CueMark(sp)
     if sp.cue then return sp.cue end
     -- ITS OWN FRAME OVER THE BAR (Arn's shot, 16 Nov: "no mark on sushii" - a texture on the plate drew UNDER the health
@@ -6508,40 +6970,72 @@ function RD.WordSize(bar, max, pad)
     if not (okH and type(h) == "number" and h > 0) then return max end
     return math.max(7, math.min(max, math.floor(h - 2 * (pad or RD.CUE_WORD.padY) - 2)))
 end
+--- A WORD NEVER WIDER THAN ITS ROOM (27 Dec 2026, the first raid picture): the biggest letters from `size` down to `floor`
+--- that fit `room` px. Answers the size, and false when even the floor is too wide. Measured by the client.
+function RD.FitLetters(fs, font, size, floor, room, flags)
+    for s = size, floor, -1 do
+        fs:SetFont(font, s, flags or "OUTLINE")
+        local ok, w = pcall(fs.GetStringWidth, fs)
+        if not (ok and type(w) == "number" and type(room) == "number") or (NS.Secret and NS.Secret(w)) or w <= room then return s, true end
+    end
+    return floor, false
+end
 --[[ THE CUE MAKES ROOM FOR A TAG (23 Nov 2026, Arn's shot: "MANA TIDE" ran into the box's "Chain Heal" - "1"): while a tag
-  shows on the line under the name, the cue (its word, its icon) goes UNDER that line when the bar is tall enough, else to the
-  bar's right end; back to the middle when the tag goes. A plain frame (RD.CueMark's hold): moved in a fight too. ]]
+  shows on the line under the name, the cue (its word, its icon) goes UNDER that line when the bar is tall enough. On a
+  thin bar it stays in the middle and the tag's words wait while it shows (27 Dec 2026: it used to go to the right end,
+  over the missing health; what to do now beats why the mana comes). Back to the middle when the tag goes. A plain frame (RD.CueMark's hold): moved in a fight too. ]]
 function RD.CueSpot(sp)
     local q = sp and sp.cue
     if not q then return end
     local bar = sp.heal or sp.deckPlate
     local t = sp.tideTag
+    -- AT THE HEALTH'S LEFT (27 Dec 2026): the signs are on the row under it. No row: beside their picture's place (SG.CueSpot)
+    local SG = NS.SG
+    local g = SG and SG.Bar(sp) and SG.CueSpot(sp) or nil
+    q.room = g and g.room - 2 or nil
     q.word:ClearAllPoints()
     q.icon:ClearAllPoints()
+    if t then t.text:SetAlpha(1) end
+    q.spot = nil
+    local at = sp.ru and NS.RU.At(sp) or nil
+    if at then                                                    -- the ruler's boxes: at the left, on its own solid ground
+        local on = (sp.en and sp.en.bar) or bar
+        q.at, q.room, q.spot = at, at.room, "ruler"
+        q.word:SetPoint("LEFT", on, "LEFT", at.x, at.y)
+        q.icon:SetPoint("LEFT", on, "LEFT", at.x, at.y)
+        q.icon:SetSize(at.pic, at.pic)
+        q.edge:SetSize(at.pic + 2 * at.m.u, at.pic + 2 * at.m.u)
+        return
+    end
+    q.at = nil
     if t and t:IsShown() then
         local h = bar.GetHeight and bar:GetHeight()
         local below = -(RD.DECK_TAG.y - RD.DECK_TAG.size - 3) + 11 + 2    -- the tag line's foot, down from the box's top
         if type(h) == "number" and h >= below + RD.CUE_WORD.size + 4 then
-            q.word:SetPoint("TOP", bar, "TOP", 0, -below)
-            q.icon:SetPoint("TOP", bar, "TOP", 0, -below)
+            q.word:SetPoint(g and "TOPLEFT" or "TOP", bar, g and "TOPLEFT" or "TOP", g and g.x + 2 or 0, -below)
+            q.icon:SetPoint(g and "TOPLEFT" or "TOP", bar, g and "TOPLEFT" or "TOP", g and g.x or 0, -below)
             q.spot = "under"
-        else
-            q.word:SetPoint("RIGHT", bar, "RIGHT", -RD.CUE_WORD.padX - 1, 0)
-            q.icon:SetPoint("RIGHT", bar, "RIGHT", -2, 0)
-            q.spot = "right"
-        end
-    else
-        q.word:SetPoint("CENTER", bar, "CENTER", 0, 0)
-        q.icon:SetPoint("CENTER", bar, "CENTER", 0, 0)
+        elseif q.on then t.text:SetAlpha(0) end
+    end
+    if not q.spot then
+        local on = g and g.on or bar
+        q.word:SetPoint(g and "LEFT" or "CENTER", on, g and "LEFT" or "CENTER", g and g.x + 2 or 0, g and g.y or 0)
+        q.icon:SetPoint(g and "LEFT" or "CENTER", on, g and "LEFT" or "CENTER", g and g.x or 0, g and g.y or 0)
         q.spot = "middle"
     end
 end
 function RD.CueShow(sp, on)
     local q = sp.cue
     if not q then return end
+    q.on = on and true or false
     RD.CueSpot(sp)
     -- BiS Cues (21 Nov 2026): the cue card's LOOK - "icon" shows the spell's icon in the middle, else the word
-    local icon = on and q.ck and q.tex and NS.CU and NS.CU.Look(q.ck) == "icon"
+    local CU = NS.CU
+    local pic = on and q.ck and CU and CU.PicName and CU.PicName(q.ck) or nil
+    if pic and not q.at and CU.Look(q.ck) == "learn" then pic = nil end          -- (the old deck keeps its words until somebody picks a picture)
+    local tex = pic and RD.SpellTex(pic) or q.tex
+    if on and tex and q.wore ~= tex then q.wore = tex pcall(q.icon.SetTexture, q.icon, tex) end
+    local icon = on and q.ck and q.tex and CU and (pic ~= nil or CU.Look(q.ck) == "icon")
     local model = on and q.ck and NS.CU and NS.CU.ModelOf(q.ck) or nil        -- (a model: its own dark square, CU.Face)
     if model and not q.face then
         q.face = NS.CU.Face(q.hold, q.ck, RD.CUE_FACE)
@@ -6554,17 +7048,65 @@ function RD.CueShow(sp, on)
     if on and not icon and not model then
         local W = RD.CUE_WORD
         local size = RD.WordSize(q.bar, W.size, W.padY)
-        if q.size ~= size then
-            q.size = size
-            pcall(q.word.SetFont, q.word, W.font, size, "OUTLINE")
+        local room = q.room or (sp.deckW and sp.deckW - 2 * W.padX - 2)
+        if q.at then size = q.at.size end
+        if q.size ~= size or q.forW ~= room or q.forText ~= q.text then
+            q.size, q.forW, q.forText = size, room, q.text
+            local fits
+            local short = RD.CUE_SHORT[q.text or ""]
+            q.word:SetText(q.text or "")
+            if q.at then
+                size, fits = NS.RU.FitWord(q.word, q.at)
+                if short and not fits then q.word:SetText(short) size, fits = NS.RU.FitWord(q.word, q.at) end
+            else
+                size, fits = RD.FitLetters(q.word, W.font, size, short and 7 or 6, room)
+            end
+            if short and not fits and not q.at then                      -- (a raid box: "Chain", never two lines or dots)
+                q.word:SetText(short)
+                size, fits = RD.FitLetters(q.word, W.font, q.size, 6, room)
+            end
+            q.tooWide = not fits
+            -- the seconds behind it (EN.LineTick) only where the word and two digits fit
+            q.base = short and q.word:GetText() == short and short or q.text
+            q.word:SetText((q.base or "") .. " 88")
+            local okW, tw = pcall(q.word.GetStringWidth, q.word)
+            q.noSecs = q.room and (not okW or type(tw) ~= "number" or tw > room) or nil
+            q.word:SetText(q.base or "")
             local pad = (size < W.size) and 0 or W.padY                 -- (a thin bar: the box hugs the word)
             q.back:ClearAllPoints()
-            q.back:SetPoint("TOPLEFT", q.word, "TOPLEFT", -W.padX, pad)
-            q.back:SetPoint("BOTTOMRIGHT", q.word, "BOTTOMRIGHT", W.padX, -pad)
+            local side = q.at and 4 * q.at.m.u or W.padX             -- (the ruler's: flush with the health's left edge)
+            q.back:SetPoint("TOPLEFT", q.word, "TOPLEFT", -side, pad)
+            q.back:SetPoint("BOTTOMRIGHT", q.word, "BOTTOMRIGHT", side, -pad)
+            local g = q.at and NS.RU.GROUND or W.back
+            q.back:SetColorTexture(g[1], g[2], g[3], q.at and 1 or W.back[4])
         end
-        q.word:Show() q.back:Show()
-    else q.word:Hide() q.back:Hide() end
-    if icon then q.icon:Show() q.edge:Show() else q.icon:Hide() q.edge:Hide() end
+        if q.tooWide and q.tex then icon = true else q.word:Show() q.back:Show() end    -- a box too small for the word: its icon
+    end
+    if icon or model or not on then q.word:Hide() q.back:Hide() end
+    if icon then q.icon:Show() q.edge:SetShown(not q.at) else q.icon:Hide() q.edge:Hide() end
+    -- THE SECONDS STAY BESIDE THE PICTURE (29 Dec 2026): one dark ground behind both; the letters are only the number (EN.LinePaint)
+    q.pic = icon and q.at and true or nil
+    if q.pic then
+        local at, u = q.at, q.at.m.u
+        q.size, q.base = nil, ""                                -- (the words are fitted anew when they come back)
+        q.word:SetFont(NS.RU.FONT, at.size, "")
+        q.word:SetText("88")
+        local ok, w = pcall(q.word.GetStringWidth, q.word)
+        q.noSecs = (not ok or type(w) ~= "number" or (NS.Secret and NS.Secret(w)) or at.pic + 3 * u + w > at.room) or nil
+        q.word:SetText("")
+        q.word:ClearAllPoints()
+        q.word:SetPoint("LEFT", q.icon, "RIGHT", 3 * u, 0)
+        q.icon:ClearAllPoints()
+        q.icon:SetPoint("LEFT", (sp.en and sp.en.bar) or sp.heal or sp.deckPlate, "LEFT", at.x - 3 * u, at.y)
+        local g = NS.RU.GROUND
+        q.back:SetColorTexture(g[1], g[2], g[3], 1)
+        q.back:ClearAllPoints()
+        q.back:SetPoint("TOPLEFT", q.icon, "TOPLEFT", -u, u)
+        q.back:SetPoint("BOTTOM", q.icon, "BOTTOM", 0, -u)
+        q.back:SetPoint("RIGHT", q.word, "RIGHT", 3 * u, 0)
+        q.back:Show()
+        q.word:Show()
+    end
 end
 
 RD.cueTold = {}                                    -- "rip:<person>" whose mark is up: its sound is not said again
@@ -6590,6 +7132,7 @@ function RD.RipMarks()
     local cueNext = RD.CuePrune(now)
     local deck = RD.Deck()
     local on = deck and RD.Sw("rip")
+    local EN, line = NS.EN, deck and RD.Sw("timeline")
     local told, still = RD.cueTold, {}
     for _, sp in ipairs(RD.spokes or {}) do
         local shown = sp.unit and sp.deckPlate and sp.deckPlate:IsShown()
@@ -6597,11 +7140,13 @@ function RD.RipMarks()
         local has = on and key and RD.rips[key] and RD.rips[key] - lead > now
         local tex, word, ck
         if key and RD.CueDead(sp.unit) then key, has = nil, nil end   -- (dead: nothing to heal there - the mark waits)
+        -- somebody the game hides in a fight (your target's target): it paints the cue itself (DeckHots.lua, DH.CueSee)
+        if sp.pair and NS.DH and NS.DH.CueSee(sp, shown) then key, has = nil, nil end
         if has then tex, word, ck = RD.SpellTex(RD.RIPTIDE), RD.CUE_WORD.rip, "rip" elseif deck and key then tex, word, ck = RD.CueFor(key, now) end
         if tex or word then
             local q = RD.CueMark(sp)
             q.ck = ck
-            if q.tex ~= tex then q.tex = tex pcall(q.icon.SetTexture, q.icon, tex) end
+            q.tex = tex                                        -- (RD.CueShow puts it on, or the hint's own picture)
             if q.text ~= word then q.text = word q.word:SetText(word or "") end
             if has then sp.ripMark = q.word end
             -- the card's sound, once when the mark comes on somebody (off unless picked; one person, however many boxes)
@@ -6612,8 +7157,11 @@ function RD.RipMarks()
             end
         end
         if sp.cue then RD.CueShow(sp, (tex or word) ~= nil) end
+        if sp.line then EN.LineSet(sp, RD.LineFor(line and key, now)) end
     end
     RD.cueTold = still
+    -- (a Riptide's own end too: the bar's ticker did it, and the bar is gone where the line stands)
+    if nextAt and (not cueNext or nextAt < cueNext) then cueNext = nextAt end
     RD.CueArm(cueNext)
 end
 
@@ -6723,7 +7271,7 @@ RD.cueSecs, RD.cueTex = {}, {}
 --- A spell's icon (asked once).
 function RD.SpellTex(name)
     if RD.cueTex[name] == nil and C_Spell and C_Spell.GetSpellTexture then
-        local ok, t = pcall(C_Spell.GetSpellTexture, name)
+        local ok, t = pcall(NS.SpellPic, name)
         RD.cueTex[name] = (ok and plain(t)) or false
     end
     return RD.cueTex[name] or nil
@@ -6806,10 +7354,36 @@ end
 --- a cast started later lands after the buff is gone (Arn, 21 Nov). Plain numbers only; the book's own cast time.
 function RD.CueLead(spell)
     local FM, EN = NS.FM, NS.EN
+    local mine = FM and FM.CastSecs and FM.CastSecs(spell)              -- your own last one, timed (FM.TimeCast)
+    if mine then return mine + ((EN and EN.Lag and EN.Lag()) or 0) end
     local ct = (FM and FM.SeqCastTime and spell and FM.SeqCastTime(spell)) or 2.5
     if spell ~= "Chain Heal" and FM and FM.CAST_GUESS and ct == FM.CAST_GUESS then ct = 0 end   -- (an instant)
     local haste = (FM and FM.Haste and FM.Haste()) or 0
     return ct / (1 + haste / 100) + ((EN and EN.Lag and EN.Lag()) or 0)
+end
+-- your cast begins: timed; a new length for a spell a mark waits for = the marks and the lines asked again
+RD.castEv = CreateFrame("Frame")
+if RD.castEv.RegisterUnitEvent then RD.castEv:RegisterUnitEvent("UNIT_SPELLCAST_START", "player") else RD.castEv:RegisterEvent("UNIT_SPELLCAST_START") end
+RD.castEv:SetScript("OnEvent", function(_, _, unit)
+    if unit ~= "player" or not NS.FM.TimeCast then return end
+    local _, new = NS.FM.TimeCast()
+    if new and NS.EN and next(NS.EN.lines or {}) then RD.RipMarks() end
+end)
+--- The time a person's box shows: YOUR mark on them - its end, its length, how long before the end it is too late to start
+--- the heal it helps, and which mark. Riptide first, else the class cue with the highest prio. The marks themselves are
+--- kept whatever the cue switches say; nothing when nobody is marked.
+function RD.LineFor(key, now)
+    if not key then return nil end
+    local t = RD.rips[key]
+    if t and t > now then return t, RD.RipLength(), RD.CueLead(RD.CUE_WORD.rip), "rip" end
+    local best, at
+    for _, d in ipairs(RD.CUE_DEFS) do
+        local m = RD.cueMarks[d.key]
+        local e = m and m[key]
+        if e and e > now and (not best or d.prio > best.prio or (d.prio == best.prio and e > at)) then best, at = d, e end
+    end
+    if not best then return nil end
+    return at, RD.SpellSecs(best.cast, best.len), RD.CueLead(best.show), best.sw
 end
 --- The icon a person's box should show for a class cue (the highest prio standing), or nil.
 function RD.CueFor(key, now)
@@ -6822,6 +7396,20 @@ function RD.CueFor(key, now)
         end
     end
     return best and RD.SpellTex(best.show) or nil, best and best.show or nil, best and best.sw or nil
+end
+--- For what a hint learns (CU.HintCast): is that hint up on anybody, and is it up on this person?
+function RD.HintUp(cue, who, now)
+    local up, on = false, false
+    local function look(marks, lead)
+        for p, t in pairs(marks or {}) do
+            if t - lead > now then up = true if p == who then on = true end end
+        end
+    end
+    if cue == "rip" then look(RD.rips, RD.CueLead(RD.CUE_WORD.rip)) end
+    for _, d in ipairs(RD.CUE_DEFS) do
+        if d.sw == cue and (d.gate ~= "swift" or RD.SwiftReady(now)) then look(RD.cueMarks[d.key], RD.CueLead(d.show)) end
+    end
+    return up, on
 end
 --- One timer for the next change (never one per cue): the marks repainted then.
 function RD.CueArm(at)
@@ -7030,9 +7618,11 @@ function RD.BounceJudge()
     for _, h in ipairs(hits) do add(h.sp, h.crit) end
     b.armedAt = nil
     while #path > 3 do table.remove(path) end
+    if NS.PS then NS.PS.Path(path) end                -- each box it found gives a small bump (Press.lua)
     local crits = 0
     for _, sp in ipairs(path) do if crit[sp] then crits = crits + 1 end end
     b.last = { n = #path, crits = crits, at = at }
+    if NS.BE then for _, sp in ipairs(path) do NS.BE.Bounce(sp.unit) end end      -- who your bounces find (Beats.lua)
     if RD.Sw("jmp") and (RD.inFight or combat()) then RD.JmpAdd(#path, crits) end   -- the fight's count (JMP)
     if #path > 0 and RD.Sw("bounce") then             -- a fight feature's first deploy: a slip never breaks your casts
         local okD, err = pcall(RD.BounceDraw, path, crit)
@@ -7140,7 +7730,7 @@ function RD.BounceDraw(path, crit)
             si = si + 1
             local s = bounceStar(fx, si)
             s:ClearAllPoints()
-            s:SetPoint("CENTER", sp.deckPlate, "TOPRIGHT", -26, -9)
+            s:SetPoint("CENTER", sp.deckPlate, "TOP", 0, -9)
             s:SetSize(18, 18)
             s:Show()
         end
@@ -7269,7 +7859,7 @@ function RD.TrinketChip(b)
         b.num = cd
     end
     b:HookScript("PostClick", function(_, button)
-        if button == "RightButton" and not combat() and NS.CU and NS.CU.Open then NS.CU.Open("trinkets") end
+        if button == "RightButton" and not combat() then NS.DO.trinkets() end
     end)
     -- the pink box: a plain child of the button (it hides with it, takes no mouse), sized round the chip by RD.SizeChip
     local P = RD.TRINK_BOX_COL
@@ -7319,15 +7909,16 @@ function RD.TrinketReadyLook(b, cooling)
     return back and "flash" or (cooling and "faint" or "lit")
 end
 --- The first word of a name, in capitals ("Burst of Knowledge" -> "BURST"); nil for none.
-function RD.TrinketWord(name)
+function RD.TrinketWord(name, asIs)
     if type(name) ~= "string" then return nil end
     local w = name:match("^%s*([^%s]+)")
     if not w then return nil end
     w = w:gsub("[,:]+$", "")
-    return w:upper()
+    return asIs and w or w:upper()
 end
 --- The chip's width: the icon, the gap, the word's box (its word, never under a "4:59").
 function RD.SizeChip(b)
+    if NS.RU and NS.RU.On() then b.chipW = nil return RD.SYS_PX end      -- the mini action bars place it themselves (Bars.lua RU.DressTrinket)
     local ww = RD.TRINK_MIN_W
     if b.word and b.word.GetStringWidth then
         local ok, w = pcall(b.word.GetStringWidth, b.word)
@@ -7413,6 +8004,7 @@ function RD.ArmTrinkets()
                     b.tip = { title, "No Use: to click (trinket slot " .. (slot - 12) .. ")." .. foot }
                 end
                 b.wordText = RD.TrinketWord(nm) or ("TRINKET " .. (slot - 12))
+                b.wordPlain = RD.TrinketWord(nm, true) or ("Trinket " .. (slot - 12))
                 -- the worn slot's own icon (always known for what you wear), else the item's
                 local okT, tex = false, nil
                 if GetInventoryItemTexture then okT, tex = pcall(GetInventoryItemTexture, "player", slot) end
@@ -7420,7 +8012,7 @@ function RD.ArmTrinkets()
                 b.face:SetAlpha(1)
             elseif carry then
                 b.tip = { "Trinket " .. (slot - 12) .. ": empty", "Nothing on." .. foot }
-                b.wordText = "EMPTY"
+                b.wordText, b.wordPlain = "EMPTY", nil
                 b.face:SetAlpha(0)
             end
             if shown then
@@ -7428,7 +8020,7 @@ function RD.ArmTrinkets()
                 if b.word then b.word:SetText((RD.Deck and RD.Deck()) and b.wordText or "") end
                 RD.SizeChip(b)
             else
-                b.tip, b.wordText, b.chipW = nil, nil, nil
+                b.tip, b.wordText, b.wordPlain, b.chipW = nil, nil, nil, nil
                 if b.word then b.word:SetText("") end
                 b.face:SetAlpha(0)
                 b:Hide()
@@ -7459,7 +8051,9 @@ function RD.PaintTrinkets()
                 else pcall(b.num.SetCooldown, b.num, 0, 0) end
             end
             if b.word then if cooling then b.word:Hide() else b.word:Show() end end
+            if b.more and b.cd and b.cd.SetHideCountdownNumbers then b.cd:SetHideCountdownNumbers(cooling) end    -- (a hidden time: on its picture)
             RD.TrinketReadyLook(b, cooling)
+            if b.cooling and not cooling and type(s) == "number" and NS.RO then NS.RO.Ready(b) end    -- (hidden = not known)
             b.cooling = cooling
             -- the icon at full, always (Arn, 26 Nov: "on all looks always show trinket icon lit")
             if b.food then
@@ -7504,8 +8098,8 @@ function RD.ArmTools()
     RD.ItemIcon(RD.potion, potion)                   -- the potion and the drink you would use, their own icons
     RD.ItemIcon(RD.fuel, drink)
     RD.SpellIcon(RD.tide, tide and RD.TIDE or nil)   -- Mana Tide and Mana Spring, their spells' own icons
-    RD.SpellIcon(RD.reserve, spring and RD.SPRING or nil)
     local spring = FM and FM.Ranks and #FM.Ranks(RD.SPRING) > 0
+    RD.SpellIcon(RD.reserve, spring and RD.SPRING or nil)          -- (asked before it was known until 27 Dec: never its own icon)
     armTool(RD.reserve, spring and ("/cast " .. RD.SPRING) or nil, spring and describe(RD.SPRING), "MANA SPRING",
             RD.SPRING .. " - the last resort: lights only when Mana Tide and your potion are spent (or not here)")
     -- the potion's use-spell, so our own clock knows it when you drink one in a fight
@@ -7520,13 +8114,14 @@ function RD.ArmTools()
     RD.ArmTrinkets()
     RD.SeedCooldowns()
     RD.PaintKnobs()
+    if NS.RU and NS.RU.BarsCheck then NS.RU.BarsCheck() end
     return true
 end
 
 --- Your chaff: RD.CHAFF[class] if trained, and never the same spell as your interrupt (a priest whose only interrupt is
 --- Psychic Scream has no second answer). nil = none.
 function RD.ChaffSpell()
-    local okC, _, class = pcall(UnitClass, "player")
+    local okC, _, class = pcall(NS.UnitClass, "player")
     class = okC and plain(class) or nil
     local name = RD.CHAFF[class or ""]
     local FM, FG = NS.FM, NS.FG
@@ -7885,6 +8480,7 @@ function RD.PaintResWord()
         end
     end
     if b.word.__res ~= word then b.word:SetText(word) b.word.__res = word end
+    if b.wordBack then b.wordBack:SetShown(word ~= "") end
     return word ~= "" and word or nil
 end
 
@@ -8052,8 +8648,13 @@ end
 --- turns ready (or spent). Two plain comparisons a tick.
 function RD.WatchReady()
     local readyNow = (RD.ToolReady("tide") and 1 or 0) + (RD.ToolReady("potion") and 2 or 0)
-    if readyNow == RD.toolsReadyWas then return false end
+    local was = RD.toolsReadyWas
+    if readyNow == was then return false end
     RD.toolsReadyWas = readyNow
+    if was and NS.RO then                                             -- ready again: its picture rolls in
+        if readyNow % 2 > was % 2 then NS.RO.Ready(RD.tide) end
+        if readyNow >= 2 and was < 2 then NS.RO.Ready(RD.potion) end
+    end
     RD.PaintQuiet()
     return true
 end
@@ -8175,6 +8776,7 @@ end
 function RD.Arm()
     if combat() then RD.pending = true return false end
     RD.pending = nil
+    local was = NS.RO and NS.RO.Before()             -- (who stood where: the places that change roll, Roll.lua)
     RD.Build()
     RD.heal = RD.Heal()
     RD.HealAmount(RD.heal)
@@ -8230,12 +8832,16 @@ function RD.Arm()
         if RD.Deck() then
             -- (the sort is read HERE, out of a fight only: frozen for the fight - RD.DeckSort)
             RD.deckSorted = RD.DeckSort()
+            RD.deckN = T.n
             order, RD.deckTanks, RD.deckBlocks = RD.DeckOrder(units, T.n, RD.deckSorted, raid)
             RD.conOrder = order
+            if RD.deckSorted == "pump" then NS.PU.Keep(order, units) end
             local pets = RD.Sw("pets") and RD.DeckPets(units, T.n) or {}
             RD.deckPets = #pets
             slots = RD.DeckSlots(T, #pets)
-            units = RD.DeckUnits(units, T.n, pets)
+            local main = RD.Sw("tanktgt") and RD.Pyramid(RD.deckSorted) and (RD.deckTanks or 0) > 0 and units[order[1]] or nil
+            RD.pairMain = main
+            units = RD.DeckUnits(units, T.n, pets, main)
         end
         RD.slots = slots
         RD.ApplyShip(RD.SHIPS[T.ship] or RD.ShipFor(T.n))
@@ -8244,9 +8850,14 @@ function RD.Arm()
         local sp = RD.Spoke(i)
         local unit = units[i]
         sp.unit = unit
+        sp.pair = NS.FA and NS.FA.PairKind(unit) or false
         if sp.cd then
             sp.cd.active = unit and true or false
             if not unit and sp.cd.Clear then pcall(sp.cd.Clear, sp.cd) end
+        end
+        if s.box then
+            RD.pairBoxes = RD.pairBoxes or {}
+            RD.pairBoxes[i - (RD.deckN or 0)] = sp
         end
         RD.PlaceSpoke(sp, s, rim)
         sp.heal:Show()
@@ -8272,7 +8883,7 @@ function RD.Arm()
     -- spokes beyond this layout (a raid became a party): off, out of the way
     for i = #slots + 1, #RD.spokes do
         local sp = RD.spokes[i]
-        sp.unit, sp.kick, sp.paintTex = nil, nil, nil
+        sp.unit, sp.kick, sp.paintTex, sp.pair = nil, nil, nil, nil
         sp.heal:SetAttribute("unit", nil) sp.heal:SetAttribute("type1", nil) sp.heal:EnableMouse(false) sp.heal:Hide()
         sp.bogey:SetAttribute("unit", nil) sp.bogey:EnableMouse(false) sp.bogey:Hide()
         armCures(sp, nil)
@@ -8298,6 +8909,7 @@ function RD.Arm()
     RD.ApplyView()                                   -- what steps aside in the console, and the view button
     RD.Paint()
     if RD.Deck() then RD.CueSeed() end               -- (out of a fight here: a login, a /reload, a new group - the cues read the truth)
+    if NS.RO then NS.RO.Roll(was) end
     return true
 end
 
@@ -8494,7 +9106,7 @@ function RD.MakeCastStrip(sp)
         if type(lvl) == "number" then b:SetFrameLevel(lvl + 4) end
         b.bg = b:CreateTexture(nil, "BACKGROUND")
         b.bg:SetAllPoints(b)
-        b.bg:SetColorTexture(0, 0, 0, 0.7)
+        b.bg:SetColorTexture(0, 0, 0, 1)               -- the resource bar under it goes dark while they cast
         b:SetAlpha(0)
         sp.castStrip = b
     end
@@ -8531,9 +9143,9 @@ function RD.CastStrip(sp, lit)
     if not b then return false end
     if not lit or not RD.Deck() then b:SetAlpha(0) return false end
     -- the thin line: over the box's health bar, whatever was built over the pip since; the icon row: UNDER the kick and the
-    -- cures (pip + 3), so they stay on top and take the click (a plain frame: allowed in a fight)
+    -- cures (RD.ROW_UP), so they stay on top and take the click (a plain frame: allowed in a fight)
     local pl = sp.heal and sp.heal.GetFrameLevel and sp.heal:GetFrameLevel()
-    if type(pl) == "number" then b:SetFrameLevel(pl + (sp.castRow and 2 or 8)) end
+    if type(pl) == "number" then b:SetFrameLevel(pl + (sp.castRow and RD.ROW_UP or 8)) end
     if not b.SetTimerDuration or not Enum or not Enum.StatusBarTimerDirection then return false end
     local tok = sp.tok
     local dir, dur = Enum.StatusBarTimerDirection.RemainingTime, nil
@@ -8552,6 +9164,12 @@ function RD.CastStrip(sp, lit)
     -- never `x and flag or false`: in a fight the flag is a secret boolean and `and`/`or` test it (live 15 Nov, Radar:5087)
     local ni = false
     if NS.KG then ni = NS.KG.Protected(tok) end
+    if sp.ru and sp.bogey and sp.bogey.wide then                -- (one nobody can stop is no interrupt: the resource bar stays, Guard.lua KG.Paint)
+        b:SetStatusBarColor(A[1], A[2], A[3])
+        if not (NS.Secret and NS.Secret(ni)) then b:SetAlpha(ni == true and 0 or 1)
+        elseif not pcall(b.SetAlphaFromBoolean, b, ni, 0, 1) then b:SetAlpha(1) end
+        return true
+    end
     if NS.Secret and NS.Secret(ni) then
         local tern = C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean
         local drew = false
@@ -8596,12 +9214,14 @@ local function paintContact(sp, lit)
     if lit then
         bogeyAlpha(k, 1, col)
         -- a cast you cannot interrupt wears a shield (Guard.lua, Arn 12 Nov)
-        if NS.KG then pcall(NS.KG.Paint, k.face, sp.tok, k.GetWidth and k:GetWidth()) end
+        if NS.KG then pcall(NS.KG.Paint, k.face, sp.tok, k.px or k.GetWidth and k:GetWidth()) end
         -- the kick is lit FIRST; nothing the mini cast bar does can put it out (a failure is kept for /bish alpha)
         local okS, err = pcall(RD.CastStrip, sp, true)
         if not okS then RD.stripErr = err end
+        if not sp.rowLit then sp.rowLit = true if NS.RO then NS.RO.Row(sp) end end
         return true
     end
+    sp.rowLit = nil
     if sp.castStrip then pcall(RD.CastStrip, sp, false) end
     bogeyAlpha(k, 0, col)
     -- ONLY WHEN IT CASTS (Arn, 8 Nov, four green triangles over a party on one mob: "why is it showing interrupt buttons
@@ -8634,7 +9254,8 @@ function RD.StandUpWatch()
                 local okD, dead = pcall(UnitIsDeadOrGhost, sp.unit)
                 up = okD and plain(dead) == false
             end
-            if up then sp.deadSeen = nil RD.PaintHeal(sp) end
+            if up then sp.deadSeen = nil RD.PaintHeal(sp)
+            elseif sp.en and sp.en.res and sp.en.res:IsShown() then NS.EN.PaintStatus(sp) end      -- (a res that never landed)
         end
     end
 end
@@ -8693,11 +9314,11 @@ function RD.ClickWords()
     return clickWords
 end
 
---- A failed click: the word under the pip under the mouse, fading by itself. The grid's switch (`flash`) turns it off
---- here too. Answers the word, or nil.
+--- A failed click: the word under the pip under the mouse, fading by itself. Answers the word, or nil.
+--- THE CLASSIC CELLS' `flash` IS NOT ASKED ANY MORE (27 Dec 2026): since 1.0 a new install starts with it OFF, so every
+--- new player's deck stayed silent about line of sight and range while its own switch ("LOS / RANGE / OVER boxes")
+--- said on - and Arn's save, older than that, showed them. The deck's switch only picks where the word stands.
 function RD.HeardError(msg)
-    local d = NS.DB()
-    if d.flash == false then return nil end
     if type(msg) ~= "string" or (NS.Secret and NS.Secret(msg)) then return nil end
     local word = RD.ClickWords()[msg]
     -- the res under the mouse (RD.ArmRes): LOS stays a while; RANGE it already says by itself
@@ -8751,6 +9372,7 @@ function RD.PaintMana()
             num:SetText("")
         end
     end
+    if NS.RU and NS.RU.strip then NS.RU.PaintMana() NS.RU.ManaTrail() end
     return handTo({ g.mana, g.ruler }, UnitPowerMax, UnitPower, "player", 0)
 end
 
@@ -8800,6 +9422,8 @@ function RD.PaintRegen()
     -- regen his fuel"): the clock is read ONCE - the dashes count it down, the chevron lights when it is out
     local left = (fight and FR and FR.Left) and FR.Left() or 0
     if g.regen then g.regen:SetText((left > 0 and FR.Text) and FR.Text(true) or "100%") end
+    local st = NS.RU and NS.RU.strip
+    if st and st.on then st.regen:SetText("+" .. ((left > 0 and FR.Text) and FR.Text(true) or "100%")) end
     RD.PaintFSR(left)
     if not fight or not (FR and FR.Left) then g.chev:SetAlpha(0) return 0 end
     local a = 1
@@ -8878,9 +9502,19 @@ function RD.KickCooldown()
     if not (name and get) then return false end
     local ok, dur = pcall(get, name)
     if not ok then return false end
+    local own = nil
     for _, sp in ipairs(RD.spokes or {}) do
         local cd = sp.bogey and sp.bogey.cd
         if cd and cd.SetCooldownFromDurationObject then pcall(cd.SetCooldownFromDurationObject, cd, dur) end
+        local k = sp.bogey
+        if k and k.blind then
+            if own == nil then
+                local okO, o = pcall(get, name, true)              -- (without the global cooldown)
+                own = okO and not isNil(o) and o or false
+            end
+            k.wait:SetCooldownFromDurationObject(dur)
+            k.blind:SetCooldownFromDurationObject(own or nil)
+        end
     end
     return true
 end
@@ -8929,6 +9563,7 @@ local function startTicker()
     RD.ticker = C_Timer.NewTicker(RD.TICK, function()
         if not RD.Active() then return end
         RD.Look()
+        RD.PairTick()                       -- somebody else's target: no event ever comes for it
         RD.PaintRegen()                     -- the five second rule runs out on a clock, not an event
         -- the reserve tank opens on a clock too (a cooldown running out): repainted only when its gate turns
         if RD.reserve and RD.reserve.macro then
@@ -8982,7 +9617,7 @@ function RD.Apply()
         RD.Arm()
         startTicker()
     else
-        RD.shownFor = nil
+        RD.shownFor, RD.pending = nil, nil
         if RD.frame then RD.frame:Hide() end
         stopTicker()
     end
@@ -9049,8 +9684,7 @@ function RD.Command(rest)
         RD.Place()
         P("radar scale: %d%%", math.floor((db().scale or 1) * 100 + 0.5))
     elseif word == "center" or word == "centre" then
-        db().pos = nil
-        RD.Place()
+        RD.Center()
         P("radar: back in its place")
     elseif word == "brains" then
         RD.BrainsSay(P)
@@ -9113,6 +9747,12 @@ if sentEv.RegisterUnitEvent then pcall(sentEv.RegisterUnitEvent, sentEv, "UNIT_S
 sentEv:SetScript("OnEvent", function(_, _, _, target, _, spellID)
     RD.RipSent(target)
     RD.BounceSent(spellID)                            -- a Chain Heal on its way: the bounce path starts listening
+    if NS.CU and NS.CU.HintCast and RD.Deck() and next(NS.CU.HINT) then    -- how you use the hint on the boxes: its picture learns
+        local id = plain(spellID)
+        local okN, name = false, nil
+        if type(id) == "number" and C_Spell and C_Spell.GetSpellName then okN, name = pcall(C_Spell.GetSpellName, id) end
+        if okN and plain(name) then NS.CU.HintCast(plain(name)) end
+    end
 end)
 ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
     if event == "PLAYER_LOGIN" then RD.TideHook() RD.Apply() return end
@@ -9135,6 +9775,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
     end
     if event == "PLAYER_TOTEM_UPDATE" and (RD.inFight or combat()) then
         if RD.TotemSlotChanged(a1) and RD.Active() then RD.PaintTotems() end   -- a fight: the slot number only
+        if NS.RU and NS.RU.PaintTotems then NS.RU.PaintTotems() end            -- (which one ran out: its red edge)
         RD.PaintChaff()                                          -- Grounding: still standing, or gone
         return
     end
@@ -9155,6 +9796,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
         return
     end
     if event == "PLAYER_REGEN_DISABLED" then
+        if NS.FI then NS.FI.Pause() end    -- (the set-up's pretend party goes, while boxes may still be laid)
         -- a fight: the drag ends first (before the lockdown takes the mouse), then everything goes quiet
         if RD.frame then endDrag(RD.frame) end
         RD.EndGrip()                       -- and a resize by the corner grip, the same way
@@ -9173,6 +9815,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
         elseif RD.Active() then
             RD.ArmTools()                  -- the numbers are plain again: each tool re-learns where it lights
             RD.PaintQuiet() RD.PaintShield() RD.PickFuel() RD.PaintFuel()
+            if not combat() and RD.NewMain() then RD.Arm() end       -- the hits named another main tank
         end
         RD.LearnTimers()                   -- a totem swapped in the fight: its box learns it now
         RD.CueSeed()                       -- the heal cues: the truth off every box, now it is plain again
@@ -9204,6 +9847,7 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
             if sp.unit == a1 then RD.PaintHeal(sp) elseif sp.petUnit == a1 then RD.PaintPet(sp) end
         end
         if a1 ~= nil and a1 == RD.fuelUnit then RD.PaintBoss() end
+        if (RD.deckTanks or 0) == 0 and event == "UNIT_MAXHEALTH" and not (RD.inFight or combat()) and RD.NewMain() then RD.Arm() end      -- (they have loaded)
     elseif event == "UNIT_PET" then
         -- an owner called or sent away a pet: the client's watch shows or hides the pip; we repaint its colour
         if NS.Secret and NS.Secret(a1) then return end
@@ -9234,6 +9878,8 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
             if combat() then RD.pending = true elseif RD.Deck() then RD.Arm() else RD.ArmTrinkets() end
         end
     elseif event == "UNIT_TARGET" then
+        if NS.Secret and NS.Secret(a1) then return end
+        if a1 ~= nil and a1 == RD.pairMain then RD.PaintDeckBox() RD.RipMarks() end     -- the main tank picked another target
         if a1 == "target" then RD.PaintCross() RD.PaintDeckBox() RD.RipMarks() end   -- your target picked someone else: the amber mark moves, the cues follow
     elseif event == "PLAYER_TARGET_CHANGED" then
         RD.PaintCross()

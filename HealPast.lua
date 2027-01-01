@@ -44,19 +44,20 @@ HP.COL = {
 HP.LINE_W, HP.EDGE_W = 3, 2
 HP.PULSE = { 1, 0.35, 0.5 }                      -- from, to, seconds (a breath, as the deck's soft pulse)
 
---- On = the cue's row ticked in BiS Cues (off by default, as every cue).
+--- On = the cue's row ticked in BiS Cues.
 function HP.On()
     local CU = NS.CU
     return CU and CU.On and CU.On("past") or false
 end
 
 --- Every line: ours first, then what the debuff book learned on the fly (DebuffBook.lua) - ours wins on a shared id.
-function HP.All()
+function HP.All(locked)
     local all = {}
     local learned = NS.DK and NS.DK.Past and NS.DK.Past() or {}
     for id, d in pairs(learned) do all[id] = d end
     for id, d in pairs((NS.DD and NS.DD.Of and NS.DD.Of("past")) or {}) do all[id] = d end   -- the known list (Debuffs.lua)
     for id, d in pairs(HP.DEBUFFS) do all[id] = d end
+    if not locked and NS.DC and NS.DC.Open then for id in pairs(all) do if not NS.DC.Open(id) then all[id] = nil end end end
     return all
 end
 
@@ -159,9 +160,7 @@ function HP.Init(sp, p)
         local h = sp.hp
         if not h then return end
         local e = h.e
-        local CU = NS.CU
-        -- the debuff's icon lives in the row after the name now (DebuffCues.lua, Arn: "put the icons next to the name")
-        local look = "word"
+        -- (the picture and "PAST 90%" stand at the health's left: Signs.lua)
         if button.GetRegions then
             for _, r in ipairs({ button:GetRegions() }) do if r.Hide then pcall(r.Hide, r) end end
         end
@@ -216,12 +215,6 @@ function HP.Init(sp, p)
                 a:SetFromAlpha(HP.PULSE[1]) a:SetToAlpha(HP.PULSE[2]) a:SetDuration(HP.PULSE[3])
                 g:SetLooping("BOUNCE")
                 g:Play()
-            end
-            if look ~= "icon" then
-                local w = hold:CreateFontString(nil, "OVERLAY")
-                if w.SetFont then w:SetFont("Fonts\\ARIALN.TTF", 10, "OUTLINE") end
-                w:SetPoint("BOTTOM", l, "TOP", 0, 1)
-                w:SetText(tostring(math.floor(p * 100 + 0.5)))
             end
         end)
         HP.Tint(sp)

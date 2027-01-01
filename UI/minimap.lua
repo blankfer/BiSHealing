@@ -45,7 +45,7 @@ end
 --- ONE STANDARD FOR THE FAMILY (Forever 1.0, Arn 7 Nov 2026: "sometimes left click does one thing,
 --- sometimes right click does another ... we gotta get everything on the same page"):
 ---
----   left-click   the addon's main window - here the mouse binds, the one thing opened most
+---   left-click   the addon's main window - here the tablet, since 29 Dec 2026 the only one (it was the mouse binds)
 ---   right-click  its own options window, a toggle - right-click again closes it (8 Nov, Arn: "when i
 ---                right click the minimap again it should close that option window"); never the game's
 ---                options, even with the BiS> page there
@@ -66,8 +66,8 @@ function MM.Build()
         label     = "Healing",
         db        = MM.DB(),
         menu      = function() return {} end,
-        onLeft    = act("mouse"),
-        leftLabel = "mouse binds",
+        onLeft    = act("options"),                                          -- (one window for everything since 29 Dec 2026: both open the tablet)
+        leftLabel = "everything, in one window",
         onRight   = act("options"),
     })
     return MM.button

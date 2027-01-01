@@ -72,6 +72,16 @@ local function line(parent, x1, y1, x2, y2, w)
     return l
 end
 
+--- The shield as big as the interrupt's picture is now (28 Dec 2026, a raid: it kept the button's width, and the button is the
+--- whole row since the deck's rebuild - a grey smear over everybody's mana while the boss cast).
+function KG.Fit(g, px)
+    px = tonumber(px)
+    if not (g and g.icon and px) or g.px == px then return end
+    g.px = px
+    local h = math.max(8, px * KG.ICON_SHARE)
+    g.icon:SetSize(h * 0.85, h)
+end
+
 --- The shield on a face (the frame lit only while a cast is on): a plate and a drawn shield, see-through to start.
 function KG.Build(face, px)
     if not face then return nil end
@@ -84,10 +94,9 @@ function KG.Build(face, px)
     g.plate:SetAllPoints(g)
     g.plate:SetColorTexture(KG.PLATE[1], KG.PLATE[2], KG.PLATE[3], KG.PLATE[4])
     if KG.AtlasOK() then
-        local h = math.max(8, (tonumber(px) or 20) * KG.ICON_SHARE)
         g.icon = g:CreateTexture(nil, "OVERLAY")
         g.icon:SetAtlas(KG.ATLAS, false)
-        g.icon:SetSize(h * 0.85, h)
+        KG.Fit(g, px or 20)
         g.icon:SetPoint("CENTER", g, "CENTER", 0, 0)
         g:SetAlpha(0)
         face.guard = g
@@ -109,15 +118,37 @@ end
 
 --- Show the shield on `face` when `tok`'s cast cannot be interrupted. Answers true / false / "secret" (the client's) /
 --- nil (no cast).
+--- The dark plate no wider than the shield, at the right end of the piece: the mana's number (or a sign's picture and seconds)
+--- stands at its left (29 Dec 2026, a raid of twenty: in the middle it cut "100%" down to "10" in every box while the boss cast).
+function KG.Bare(g, px)
+    px = px or g.px
+    if g.bare == px or not px then return end
+    g.bare = px
+    g.plate:ClearAllPoints()
+    g.plate:SetPoint("RIGHT", g, "RIGHT", 0, 0)
+    g.plate:SetSize(px * 1.2, px)
+    if g.icon then
+        g.icon:ClearAllPoints()
+        g.icon:SetPoint("CENTER", g.plate, "CENTER", 0, 0)
+    end
+end
 function KG.Paint(face, tok, px)
     local g = KG.Build(face, px)
     if not g then return nil end
+    KG.Fit(g, px)
     local ni = KG.Protected(tok)
-    if ni == "none" then g:SetAlpha(0) return nil end
-    if secret(ni) then
+    -- the new deck's lit piece (Ruler.lua, RU.KickDress): a cast nobody can stop is nothing to interrupt, so the piece stays the
+    -- resource bar it was, with the shield alone on it
+    if face.lit then
+        KG.Bare(g, tonumber(px))
+        if not secret(ni) then face.lit:SetAlpha(ni == true and 0 or 1)
+        elseif not pcall(face.lit.SetAlphaFromBoolean, face.lit, ni, 0, 1) then face.lit:SetAlpha(1) end
+    end
+    if secret(ni) then                                      -- (asked first: the game refuses to compare a hidden answer, even with a word)
         if not pcall(g.SetAlphaFromBoolean, g, ni, 1, 0) then g:SetAlpha(0) end
         return "secret"
     end
+    if ni == "none" then g:SetAlpha(0) return nil end
     g:SetAlpha(ni == true and 1 or 0)
     return ni == true
 end

@@ -47,6 +47,33 @@ end
 --- login.
 function CFG.Sections()
     local DO = NS.DO or {}
+    -- a STEPPER, not a slider: the family's options lib has none, on purpose - "230 px has
+    -- no room for a track, and a stepper is exact" (Libs/BiSKit/Options.lua)
+    -- WHATEVER SHOWS (11 Nov 2026, Arn: "people might try to reize from here" ... "only the scale work on the rader and
+    -- nothing else"): with the deck this row is the deck's size - the corner grip's own setting - and
+    -- touches nothing else; otherwise the cells'. 50-200% for the deck, 60-160% for the cells.
+    -- (27 Dec 2026) THE ENDS ARE THE LOOK'S OWN: the arrows ran to 50-200% over cells that stop at 60-160%. The kit asks
+    -- get() before it clamps, so the ends are set there.
+    local size
+    size = { key = "scale", kind = "step", label = "size", help = "How big BiS Healing is on screen: every cell, bar and word together - or, with the deck, the whole deck (the same as dragging its corner). The deck only changes size out of a fight.",
+      min = 0.5, max = 2, step = 0.05,
+      get = function(db)
+          local RD, FG = NS.RD, NS.FG
+          local deck = FG and FG.Look and FG.Look() == "radar" and RD and RD.Scale
+          size.min = deck and RD.SCALE_MIN or (FG and FG.SCALE_MIN) or 0.6
+          size.max = deck and RD.SCALE_MAX or (FG and FG.SCALE_MAX) or 1.6
+          return deck and RD.Scale() or (db.scale or 1)
+      end,
+      set = function(_, v)
+          local RD = NS.RD
+          if NS.FG and NS.FG.Look and NS.FG.Look() == "radar" and RD and RD.SetScale then RD.SetScale(v) return end
+          if NS.FG and NS.FG.SetScale then NS.FG.SetScale(v) end
+      end,
+      show = function(db)
+          local RD = NS.RD
+          local v = (NS.FG and NS.FG.Look and NS.FG.Look() == "radar" and RD and RD.Scale) and RD.Scale() or (db.scale or 1)
+          return ("%d%%"):format(math.floor(v * 100 + 0.5))
+      end }
     return {
         -- THE BINDS FIRST. Arn, 21 Sep: "always keep the bind on top". The minimap button opens
         -- this window and nothing else now, so the first row is the thing a healer came for.
@@ -78,39 +105,18 @@ function CFG.Sections()
               set = function(_, on) if DO.pad then DO.pad(on) end end },
         } },
         { title = "frames", options = {
-            { key = "shown", kind = "toggle", label = "show the cells", help = "Show or hide the healing cells. Hidden, nothing is drawn and nothing is clicked.",
-              get = function(db) return db.shown ~= false end,
+            { key = "shown", kind = "toggle", label = "show the frames", help = "Show or hide the healing frames - the deck or the classic cells, whichever you use. Hidden, nothing is drawn and nothing is clicked.",
+              get = function() return NS.IsShown() end,
               set = function(_, on) if DO.show then DO.show(on) end end },
             { key = "minimap", kind = "toggle", label = "minimap button", help = "Show the BiS Healing button on the minimap. /bish still opens everything.",
               get = function() return not (NS.MM and NS.MM.Hidden()) end,
               set = function(_, on) if NS.MM then NS.MM.SetHidden(not on) end end },
-            -- a STEPPER, not a slider: the family's options lib has none, on purpose - "230 px has
-            -- no room for a track, and a stepper is exact" (Libs/BiSKit/Options.lua)
-            -- WHATEVER SHOWS (11 Nov 2026, Arn: "people might try to reize from here" ... "only the scale work on the rader and
-            -- nothing else"): with the radar look this row is the radar's size - the corner grip's own setting - and
-            -- touches nothing else; otherwise the cells'. 50-200% for the radar; the cells' setter keeps theirs (60-160%).
-            { key = "scale", kind = "step", label = "size", help = "How big BiS Healing is on screen: every cell, bar and word together - or, with the radar look, the whole radar (the same as dragging its corner). Out of a fight for the radar.",
-              min = 0.5, max = 2, step = 0.05,
-              get = function(db)
-                  local RD = NS.RD
-                  if NS.FG and NS.FG.Look and NS.FG.Look() == "radar" and RD and RD.Scale then return RD.Scale() end
-                  return db.scale or 1
-              end,
-              set = function(_, v)
-                  local RD = NS.RD
-                  if NS.FG and NS.FG.Look and NS.FG.Look() == "radar" and RD and RD.SetScale then RD.SetScale(v) return end
-                  if NS.FG and NS.FG.SetScale then NS.FG.SetScale(v) end
-              end,
-              show = function(db)
-                  local RD = NS.RD
-                  local v = (NS.FG and NS.FG.Look and NS.FG.Look() == "radar" and RD and RD.Scale) and RD.Scale() or (db.scale or 1)
-                  return ("%d%%"):format(math.floor(v * 100 + 0.5))
-              end },
-            { key = "center", kind = "button", label = "centre on screen", help = "Puts the cells back in the middle of the screen, if they were dragged out of reach.", button = "centre",
+            size,
+            { key = "center", kind = "button", label = "centre on screen", help = "Puts the deck or the classic cells back where they started, if they were dragged out of reach.", button = "centre",
               action = function() if DO.center then DO.center() end end },
             -- FOREVER 1.0: off for a new install, so it needs a switch a player can find (it was a
             -- slash command only, /bish flash)
-            { key = "flash", kind = "toggle", label = "LOS flash", help = "Flashes LOS in the middle of a cell when your heal could not see that player (line of sight).",
+            { key = "flash", kind = "toggle", label = "LOS flash", help = "Classic only: flashes LOS in the middle of a cell when your heal could not see that player (line of sight). The deck always says it.",
               get = function(db) return db.flash ~= false end,
               set = function(_, on) if DO.flash then DO.flash(on) end end },
             -- THE RADAR'S OVERHEAL WORD (Arn, 12 Nov 2026: "lets determine how we let the people know what determines
@@ -123,8 +129,8 @@ function CFG.Sections()
               set = function(_, v) if DO.overword and NS.OV then DO.overword(NS.OV.MODES[v]) end end,
               show = function() return (NS.OV and NS.OV.Mode()) or "half" end },
             { key = "overbutton", kind = "step", label = "hover heal",
-              help = "Which mouse button's heal the overheal word judges while your mouse is on someone (radar and "
-                  .. "engineer view): left, right, wheel, thumb1, thumb2. A click always judges the button you pressed.",
+              help = "Which mouse button's heal the overheal word judges while your mouse is on someone (the "
+                  .. "deck): left, right, wheel, thumb1, thumb2. A click always judges the button you pressed.",
               min = 1, max = 5, step = 1,
               get = function() return NS.OV and NS.OV.ButtonIndex() or 1 end,
               set = function(_, v) if DO.overbutton and NS.OV and NS.OV.BUTTONS[v] then DO.overbutton(NS.OV.BUTTONS[v][1]) end end,
@@ -159,33 +165,33 @@ function CFG.Sections()
             -- three answers, so segments rather than a switch: "lost" is what they still need
             -- after incoming heals, blank at full
             -- THE LOOK (Arn, 8 Nov 2026: "reimage the cells and frames as if its on a cockpit")
-            { key = "look", kind = "seg", label = "look", help = "classic - the plain grid. cockpit - a dark display: the name big on top behind a lamp in their class colour, the health a gauge tape along the bottom (green, amber, red by how hurt they are), the missing health in amber above it, your target in magenta. radar - the grid becomes a quiet radar: only what needs a click lights up (who needs a heal, a dispel, an interrupt, your mana tools), everything else invisible in a fight; its corner button switches to the engineer's view, the same buttons on a plain grid. Drag its corner to resize.",
-              -- "radar" (Arn, 11 Nov 2026: "can you not make it cut off pls" - "dashboard" ran out of the kit's fixed
-              -- segment width; then the look was named radar)
-              values = { "classic", "cockpit", "radar" },
-              get = function() return (NS.FG and NS.FG.Look and NS.FG.Look()) or "classic" end,
-              set = function(_, v) if DO.look then DO.look(v) end end },
+            -- DECK OR CLASSIC (27 Dec 2026): three words were one too many - cockpit is classic in dark colours, so it is a
+            -- switch of its own on the BiS> page (CFG.DressRow; this window is full: a row more and the kit folds it into three). The saved word for the deck is still "radar" (NS.DO.look)
+            { key = "look", kind = "seg", label = "look", help = "classic - the plain grid of cells. deck - one window with everything a healer looks at: your tanks, your target, everyone's health, dispels, interrupts, your mana and your totems. Drag the deck's corner to resize it. Dark cockpit colours for classic: on the BiS> page.",
+              values = { "classic", "deck" },
+              get = function() return (NS.FG and NS.FG.Look and NS.FG.Look() == "radar") and "deck" or "classic" end,
+              set = function(_, v) if DO.look then DO.look(v == "classic" and NS.Dress() or v) end end },
             { key = "number", kind = "seg", label = "number", help = "The number on each cell: lost - the health they still need after heals on the way; % - their health; off - none.",
               values = { "lost", "%", "off" },
               get = function(db)
-                  local m = db.text
+                  local m = NS.YO.View(db).text
                   return (m == "percent" and "%") or (m == "off" and "off") or "lost"
               end,
               set = function(_, v)
                   if DO.number then DO.number((v == "%" and "percent") or (v == "off" and "off") or "missing") end
               end },
             { key = "colour", kind = "toggle", label = "bar colour by health", help = "Colour health bars green to red by how hurt they are, instead of by class.",
-              get = function(db) return db.color == "health" end,
+              get = function(db) return NS.YO.View(db).color == "health" end,
               set = function(_, on) if DO.colour then DO.colour(on) end end },
             -- a player's two asks, 7 Oct: "a toggle highlight self or highlight target", and "a
             -- slider for how much it dims out of range" - a stepper, like the cell size
             { key = "ring", kind = "seg", label = "gold ring", help = "The gold ring marks a cell: me - your own; target - whoever you have targeted.",
               values = { "me", "target" },
-              get = function(db) return db.ring == "target" and "target" or "me" end,
+              get = function(db) local r = NS.YO.View(db).ring return r == "target" and "target" or r ~= "off" and "me" or "" end,
               set = function(_, v) if DO.ring then DO.ring(v) end end },
             -- 7 Oct, Arn's cousin's idea: light up the cell of whoever the mouse is on
             { key = "hover", kind = "toggle", label = "mouse crosshair", help = "Light up the cell of whoever your mouse is on, anywhere on screen.",
-              get = function(db) return db.hover ~= false end,
+              get = function(db) return NS.YO.View(db).hover ~= false end,
               set = function(_, on) if DO.hover then DO.hover(on) end end },
             { key = "dim", kind = "step", label = "out of range", help = "How far a cell dims when that player is out of your healing range.",
               min = 0.2, max = 0.9, step = 0.05,
@@ -551,7 +557,7 @@ function CFG.Status()
     local FS = NS.FS
     local sound = FS and FS.Watching and FS.Watching() and not (FS.Quiet and FS.Quiet())
     return table.concat({
-        say("frames", db.shown ~= false),
+        say("frames", NS.IsShown()),
         say("crosshair", db.hover ~= false),
         say("LOS flash", db.flash ~= false),
         say("buff sound", sound and true or false),
@@ -564,6 +570,34 @@ end
 --- they are about; a section with an on/off of its own gets a switch through the same NS.DO door the
 --- slash command uses. Only the shared kit's four kinds reach the page: the window's `cells` row (four
 --- switches drawn by hand) arrives as four toggles over the very same get/set.
+--- Classic in dark colours: a row of the BiS> page only.
+function CFG.DressRow()
+    return { key = "dress", kind = "toggle", label = "cockpit colours", help = "Classic only: dark cells with the name big on top beside a lamp in their class colour, the health a tape along the bottom (green, amber, red), the missing health in amber above it, your target in magenta.",
+      get = function() return NS.Dress() == "cockpit" end,
+      set = function(_, on) if NS.DO.dress then NS.DO.dress(on) end end }
+end
+
+--- The one window for everything (Tablet.lua, 28 Dec 2026).
+function CFG.TabletRow()
+    return { key = "tablet", kind = "button", label = "the new window", button = "OPEN",
+      help = "Your frames, your clicks and every switch in one window: colours, letters, what a click does. The windows you know stay.",
+      action = function() if NS.DO.tablet then NS.DO.tablet() end end }
+end
+
+--- The deck sets itself up again (First.lua).
+function CFG.SetupRow()
+    return { key = "setup", kind = "button", label = "set up my deck again", button = "SET UP",
+      help = "One question at a time, above the deck. Your data stays: nothing changes until the last press.",
+      action = function() if NS.DO.setup then NS.DO.setup() end end }
+end
+
+--- A VIP: somebody you want up with the tanks, whatever they are (27 Dec 2026; RD.IsVip).
+function CFG.VipRow()
+    return { key = "vip", kind = "button", label = "make my target a VIP", button = "VIP",
+      help = "Target somebody who will need you - a tank the game shows as damage, a shaman kiting something - and press this: they move up with the tanks in your frames. Press it again on them to undo. It ends when you leave the group, and only you see it.",
+      action = function() if NS.DO.vip then NS.DO.vip() end end }
+end
+
 local CELL_WORDS = {
     target = { "a cell for your target", "A cell for whoever you have targeted, beside the grid. /bish target left|right|top|under, or drag its header." },
     tot    = { "your target's target", "And one for your target's target, beside it." },
@@ -577,6 +611,10 @@ function CFG.Entries()
     for _, sec in ipairs(CFG.Tables()) do
         for _, opt in ipairs(sec.options) do o[opt.key] = opt end
     end
+    o.dress = CFG.DressRow()
+    o.vip = CFG.VipRow()
+    o.setup = CFG.SetupRow()
+    o.tablet = CFG.TabletRow()
     local function pick(...)
         local out = {}
         for _, k in ipairs({ ... }) do if o[k] then out[#out + 1] = o[k] end end
@@ -602,8 +640,8 @@ function CFG.Entries()
 
     local list = {
         { key = "frames", title = "frames",
-          desc = "The healing cells themselves: whether they show, how big they are, and the LOS flash on a cell your heal could not see. Off hides every cell - nothing is drawn and nothing is clicked.",
-          switch = { get = function() return NS.DB().shown ~= false end,
+          desc = "The healing frames themselves, deck or classic: whether they show, how big they are, and where. Off hides them - nothing is drawn and nothing is clicked.",
+          switch = { get = function() return NS.IsShown() end,
                      set = function(on) if NS.DO.show then NS.DO.show(on) end end },
           options = pick("scale", "center", "flash"), db = db,
           usage = "/bish show  -  /bish hide  -  /bish center  -  /bish scale 90  -  /bish flash" },
@@ -613,19 +651,19 @@ function CFG.Entries()
           options = pick("clique", "pad", "efficiency", "minimap"), db = db,
           usage = "/bish mouse  -  /bish clique  -  /bish pad  -  /bish efficiency" },
         { key = "look", title = "look",
-          desc = "What each cell shows: the number on it, the bar colour, the gold ring, the mouse crosshair, how far it dims out of range and the size of the debuff markers.",
-          options = pick("look", "number", "colour", "ring", "hover", "dim", "markers"), db = db,
-          usage = "/bish number  -  /bish colour  -  /bish ring me|target  -  /bish hover  -  /bish dim 40  -  /bish markers 12" },
+          desc = "Deck or classic - and on the classic cells: the number on it, the bar colour, the gold ring, the mouse crosshair, how far it dims out of range and the size of the debuff markers.",
+          options = pick("look", "dress", "number", "colour", "ring", "hover", "dim", "markers"), db = db,
+          usage = "/bish look deck|classic  -  /bish number  -  /bish colour  -  /bish ring me|target  -  /bish hover  -  /bish dim 40  -  /bish markers 12" },
         { key = "layout", title = "layout",
           desc = "How the groups sit: a column each, a row each, or tanks on top. PvP mode adds, beside everyone, whoever they are targeting, to click - in whichever of those shapes you picked.",
-          options = pick("layout", "pvp", "kickfx"), db = db,
-          usage = "/bish layout columns|across|pyramid  -  /bish pvpmode off|bg|on" },
+          options = pick("tablet", "setup", "layout", "vip", "pvp", "kickfx"), db = db,
+          usage = "/bish layout columns|across|pyramid  -  /bish pvpmode off|bg|on  -  /bish vip  -  /bish setup" },
         { key = "cells", title = "target & pets",
           desc = "Extra cells beside the grid - your target, its target, the other healers' mana - and where pets go.",
           options = extra, db = db,
           usage = "/bish target  -  /bish tot  -  /bish me  -  /bish mana  -  /bish pets grid|own|off" },
         { key = "now", title = "BiS> now",
-          desc = "The block of buttons that matter right now, beside the grid. Its Tank button puts a teal mark over your tank, shaped and sized here.",
+          desc = "The block of buttons that matter right now, beside the classic cells (the deck has buttons of its own). Its Tank button puts a teal mark over your tank, shaped and sized here.",
           switch = { get = function() return NS.DB().now == true end,
                      set = function(on) if NS.DO.now then NS.DO.now(on and "on" or "off") end end },
           options = pick("tanklook", "tanksize", "tanklift"), db = db,

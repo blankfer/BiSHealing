@@ -59,7 +59,7 @@ end
 
 --- Your class and which of the three has the most points: "SHAMAN", 3. No second answer = not known, a tie or no points yet.
 function SP.Mine()
-    local ok, _, class = pcall(UnitClass, "player")
+    local ok, _, class = pcall(NS.UnitClass, "player")
     class = ok and NS.Plain(class) or nil
     local best, most, tie = nil, 0, false
     for i, g in ipairs(SP.Groups() or {}) do
@@ -71,6 +71,12 @@ function SP.Mine()
     end
     if tie or not SP.CLASS[class or ""] or (best or 0) > 3 then best = nil end
     return class, best
+end
+
+--- The same, safe to ask from anywhere (`a and f()` would lose the second answer).
+function NS.MySpec()
+    if not SP.Mine then return nil end
+    return SP.Mine()
 end
 
 --- The picture for the minimap button.

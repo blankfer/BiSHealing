@@ -78,4 +78,4 @@ The middle cues keep their place (sheet 1, "big cues keep their own place"); the
 
 ## Explorer
 
-`Explorer/BiSCues.html` (ships in the addon folder): double-click it to open in the browser, offline; add `?selftest` to the address (or press CHECK) for the round-trip test.
+Gone since 29 Dec 2026 (Arn: "I just totally forgot about that. Don't even know if it's useful"). The line stays and carries more: `deck` = everything the settings window sets (Pages.lua, `TB.Share` / `TB.Take`). A line from before that still sets the cues.

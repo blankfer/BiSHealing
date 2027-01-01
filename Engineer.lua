@@ -66,17 +66,30 @@ EN.HEAD_DECK = { { key = "los", x = 0, w = 34 }, { key = "range", x = 37, w = 34
 -- up top ... make them fit that icon tallness"): the strip is the icons' 22 px tall, and the Riptide bar is six 22 px
 -- squares (6 x 22 + its 2 px edge), its Riptide icon as big as the kick and the tools
 EN.HEAD_DECK_H = 22
+-- THE BAR IS GONE WHERE THE LINE STANDS (27 Dec 2026, Arn: "we can remove the top bar now that there is a line on the
+-- frame"): with "Time on the box" on, the fifth box is only the place Revelation's CRIT shows in - no edge, no bar, as wide
+-- as the badge. Switched off, the synergy bar is back.
+EN.HEAD_LINE = { EN.HEAD_DECK[1], EN.HEAD_DECK[2], EN.HEAD_DECK[3], EN.HEAD_DECK[4], { key = "rip", x = 198, w = 40 } }
+--- Does the synergy bar stand on top (nobody sees the time on the boxes then)?
+--- On the new deck never (28 Dec 2026, his first look at the set-up: it came back over the question, because "only names and
+--- health" has the line switched off): the switch off = no time at all.
+function EN.BarUp()
+    local RD = NS.RD
+    if NS.RU and NS.RU.On() then return false end
+    return not (RD and RD.Sw and RD.Sw("timeline"))
+end
 --- The boxes and their height for the surface showing now: the deck's bigger ones, else the console's / radar's.
 function EN.Heads()
     local RD = NS.RD
     if RD and RD.Deck and RD.Deck() then
         -- a narrow window (16 Nov 2026, down to Ellesmere's width): the three boxes shrink to fit beside the switches button
         local room = (tonumber(RD.deckInnerW) or 999) - 18
-        local full = EN.HEAD_DECK[#EN.HEAD_DECK].x + EN.HEAD_DECK[#EN.HEAD_DECK].w
-        if room >= full then return EN.HEAD_DECK, EN.HEAD_DECK_H end
+        local set = EN.BarUp() and EN.HEAD_DECK or EN.HEAD_LINE
+        local full = set[#set].x + set[#set].w
+        if room >= full then return set, EN.HEAD_DECK_H end
         local k = math.max(0.3, room / full)
         EN.headNarrow = EN.headNarrow or {}
-        for i, h in ipairs(EN.HEAD_DECK) do
+        for i, h in ipairs(set) do
             local n = EN.headNarrow[i] or {}
             n.key, n.x, n.w = h.key, math.floor(h.x * k), math.floor(h.w * k)
             EN.headNarrow[i] = n
@@ -118,6 +131,7 @@ end
 --- An alert's spot ("los", "range" or "over"): point, relative frame, relative point, x, y. LOS and RANGE are centred in
 --- their box; OVER/H's clipping window starts at its box's left edge (the word hangs 4 px in).
 function EN.HeadSpot(kind, sp)
+    if NS.RU and NS.RU.On() and NS.RU.sizes then return NS.RU.Spot(kind, sp) end
     -- the alert boxes switched off (16 Nov 2026): the word shows on the box it is about
     local RD = NS.RD
     if sp and sp.heal and RD and RD.Deck and RD.Deck() and RD.Sw and not RD.Sw("alerts") then
@@ -173,6 +187,7 @@ function EN.HeadBoxes()
         q:ClearAllPoints()
         q:SetPoint("CENTER", f, "TOPLEFT", x0 + h.x + h.w / 2, y)
         q:SetShown(wanted(h.key))
+        if h.key == "rip" then for _, t in ipairs(q.edges) do t:SetShown(EN.BarUp()) end end
         if h.key == "cc" then                         -- a click says it again (EN.LossSay): a plain frame, fine in a fight
             if not q.saysOnClick then
                 q:SetScript("OnMouseDown", function() EN.LossSay("click") end)
@@ -186,6 +201,7 @@ function EN.HeadBoxes()
         for _, h in ipairs(list) do if h.key == key then listed = true end end
         if not listed then q:Hide() end
     end
+    if con and NS.RU and NS.RU.On() then NS.RU.Heads(set) end
     if set.cc and set.cc:IsShown() then EN.LossPaint() end
     if set.rip and set.rip:IsShown() then EN.RipPaint() end
     if not con then
@@ -252,6 +268,7 @@ function EN.Box(sp)
     local bg = box:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(box)
     bg:SetColorTexture(EN.BG[1], EN.BG[2], EN.BG[3], EN.BG[4])
+    e.bg = bg
     local bar = CreateFrame("StatusBar", nil, box)
     bar:SetAllPoints(box)
     bar:SetStatusBarTexture(EN.TEX)
@@ -298,6 +315,20 @@ function EN.Box(sp)
         if mask and t and t.AddMaskTexture then t:AddMaskTexture(mask) end
         return o
     end
+    -- HEALING THEY CANNOT TAKE and THE SHIELD (EN.Shield): the first is a dark piece at the end of the health, under the
+    -- overheal; the second a thin line along the top of the bar
+    local habs = band(EN.HABS, fill, "TOPRIGHT")
+    local shield = CreateFrame("StatusBar", nil, box)
+    shield:SetPoint("TOPLEFT", bar, "TOPLEFT", 0, 0)
+    shield:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, 0)
+    shield:SetHeight(EN.SHIELD_H)
+    shield:SetStatusBarTexture(EN.TEX)
+    shield:SetStatusBarColor(EN.SHIELD[1], EN.SHIELD[2], EN.SHIELD[3], EN.SHIELD[4])
+    shield:SetMinMaxValues(0, 1)
+    shield:SetValue(0)
+    local bl = bar.GetFrameLevel and bar:GetFrameLevel()
+    if type(bl) == "number" then habs:SetFrameLevel(bl + 2) shield:SetFrameLevel(bl + 4) end
+    e.habs, e.shield = habs, shield
     local over = band(EN.OVER, box, "TOPRIGHT")
     -- a white tick where the waste begins (the grid's overTick), masked the same way: drawn only when there IS an overheal
     local overFill = over:GetStatusBarTexture()
@@ -356,6 +387,7 @@ function EN.HeadH()
     return math.floor(EN.HEAD_H * k + 0.5)
 end
 function EN.HeadOn(sp)
+    if sp and sp.ru then return false end                      -- the ruler's box: the name stands on the health, no band
     local b = sp and sp.heal
     local h = b and b.GetHeight and b:GetHeight()
     local RD = NS.RD
@@ -423,6 +455,7 @@ function EN.HeadPower(unit, cls)
     end
     return 0
 end
+EN.FOOT_SIZE = 11
 EN.HMANA_FONT, EN.HMANA_SIZE = "Fonts\\ARIALN.TTF", 8
 EN.HMANA_TEXT = { 0.80, 0.90, 1.00, 1 }                  -- the % on the fill -- art
 function EN.HeadManaOn()
@@ -445,7 +478,7 @@ function EN.PctFits(sp, w, corner)
 end
 --- The px the name gives up for the % on this box (0 = no % there).
 function EN.PctReserve(sp, w, corner)
-    if not (sp and EN.HeadManaOn() and EN.HeadOn(sp)) then return 0 end
+    if not (sp and EN.HeadManaOn() and EN.HeadOn(sp)) or EN.HasFoot(sp) then return 0 end
     local u = sp.unit
     if type(u) ~= "string" or u:find("pet", 1, true) then return 0 end
     local RD = NS.RD
@@ -453,6 +486,236 @@ function EN.PctReserve(sp, w, corner)
     if not EN.PctFits(sp, w, corner) then return 0 end
     return EN.PctW() + 2
 end
+--[[ THE RESOURCE BAR UNDER THE HEALTH (27 Dec 2026, Arn: "we're making a resource bar ... the druids with their three ... as
+  long as there's like a little gap between the health and the mana, people won't try and heal by clicking their mana bar").
+  The row under each box's bar holds the kick and the cures, armed from before the pull and unseen until needed ("40 earth
+  shock buttons ... it just looked ugly"). It used to rest black; now it rests as that person's mana, rage or energy,
+  drawn dim, and the enemy's cast, your interrupt and the cure light up over it. A bar of its own on the pip: the box
+  (e.box) clips whatever leaves it. The power, the colours and the events are the name header's; while this bar stands the
+  header carries no fill (one of each). Switch `resbar`, on. ]]
+EN.FOOT_GAP = 5                                           -- px of dark between the health and the bar (the time line runs in it)
+EN.FOOT_BG = { 0.03, 0.02, 0.05, 0.95 }                   -- art
+EN.FOOT_A = { [0] = 0.50, [1] = 0.38, [3] = 0.42 }        -- dimmer than the header's: never a second health bar; rage dimmest (a cast is red)
+function EN.HasFoot(sp) return sp and sp.foot and sp.foot.placed and true or false end
+--- Lays the bar on the row { left, top, right, bottom } (the window's px from its top-left), nil = none. Out of a fight.
+function EN.PlaceFoot(sp, row, gap, M)
+    local pip, f = sp and sp.heal, NS.RD and NS.RD.frame
+    local b = sp and sp.foot
+    if not (row and pip and f) then
+        if b then
+            if b.placed and NS.SG then NS.SG.Forget(sp) end
+            b.placed = nil
+            b:Hide()
+        end
+        return false
+    end
+    if not b then
+        if InCombatLockdown and InCombatLockdown() then return false end      -- a child of the secure pip
+        b = CreateFrame("StatusBar", nil, pip)
+        b:SetStatusBarTexture(EN.TEX)
+        b:SetMinMaxValues(0, 100)
+        b:SetValue(0)
+        b.bg = b:CreateTexture(nil, "BACKGROUND")
+        b.bg:SetAllPoints(b)
+        b.bg:SetColorTexture(EN.FOOT_BG[1], EN.FOOT_BG[2], EN.FOOT_BG[3], EN.FOOT_BG[4])
+        b.pct = b:CreateFontString(nil, "OVERLAY")
+        b.pct:SetFont(EN.HMANA_FONT, EN.FOOT_SIZE, "")          -- (no outline: at this size it smears the number; his word, 27 Dec)
+        if b.pct.SetShadowOffset then b.pct:SetShadowOffset(1, -1) b.pct:SetShadowColor(0, 0, 0, 0.8) end
+        b.pct:SetPoint("CENTER", b, "CENTER", 0, 0)
+        b.pct:SetTextColor(EN.HMANA_TEXT[1], EN.HMANA_TEXT[2], EN.HMANA_TEXT[3], EN.HMANA_TEXT[4])
+        sp.foot = b
+    end
+    b:ClearAllPoints()
+    gap = gap or EN.FOOT_GAP
+    b:SetPoint("TOPLEFT", f, "TOPLEFT", row[1], -(row[2] + gap))
+    b:SetPoint("BOTTOMRIGHT", f, "TOPLEFT", row[3], -row[4])
+    local lvl = pip.GetFrameLevel and pip:GetFrameLevel()
+    if type(lvl) == "number" then b:SetFrameLevel(lvl + 1) end    -- under the signs, the cast, the kick and the cures (RD.ROW_UP)
+    local w, h = row[3] - row[1], row[4] - row[2] - gap
+    if M then                                                     -- the ruler's: the number at the left end, on solid colours
+        NS.RU.Fill(b.bg, NS.RU.FOOT)
+        NS.RU.Letters(b.pct, M, math.min(M.name, M.foot - 2))
+        b.pct:ClearAllPoints()
+        b.pct:SetPoint("LEFT", b, "LEFT", 5 * M.u, 0)
+    end
+    b.solid = M and true or nil
+    if not b.placed or b.rowW ~= w or b.rowH ~= h then
+        b.isRow, b.rowW, b.rowH = true, w, h                      -- the notification row (Signs.lua, SG.Row)
+        b.placed = true
+    end
+    b:Show()
+    return true
+end
+--- How full, straight from the client into the bar (never read). The road of every power event: four calls.
+function EN.FootFill(sp)
+    local b = sp.foot
+    local scale = CurveConstants and CurveConstants.ScaleTo100
+    local okP, pct = false, nil
+    if scale and UnitPowerPercent then okP, pct = pcall(UnitPowerPercent, sp.unit, b.ptype, true, scale) end
+    if okP and pct ~= nil then
+        pcall(b.SetValue, b, pct)
+        if b.words then pcall(b.pct.SetFormattedText, b.pct, "%d%%", pct) end
+        return true
+    end
+    local okM, mx = pcall(UnitPowerMax, sp.unit, b.ptype)
+    local okV, v = pcall(UnitPower, sp.unit, b.ptype)
+    if okM and okV then pcall(b.SetMinMaxValues, b, 0, mx) pcall(b.SetValue, b, v) end
+    b.pct:SetText("")
+    return okM and okV
+end
+--- The colour of a power on a class (the header's and the bar's).
+function EN.PowerColor(ptype, cls)
+    return (ptype == 1 and EN.HRAGE_COL) or (ptype == 3 and (cls == "ROGUE" and EN.HENERGY_ALT or EN.HENERGY_COL))
+        or (EN.HMANA_TINT[cls] and EN.HMANA_ALT) or EN.HMANA_COL
+end
+--- LIFE TAP (27 Dec 2026, Arn's pick): their mana bar bright for a moment, its word on it (Burn.lua). Answers true on a change.
+EN.FOOT_LIT = { 0.35, 0.45, 1.00 }                        -- art
+function EN.FootLight(sp, on)
+    local b = EN.HasFoot(sp) and sp.foot
+    on = on and true or nil
+    if not b or b.lit == on then return false end
+    b.lit = on
+    EN.HeadMana(sp)
+    return true
+end
+--- Dresses the bar for a power (nil = nobody there, or a class without one: the dark track alone).
+function EN.FootDress(sp, ptype, cls)
+    local b = sp.foot
+    b.ptype = ptype
+    local RD = NS.RD
+    b.words = ptype and not b.lit and not b.crowd and RD and RD.Sw and RD.Sw("headmana") and (not RD.BoxHas or RD.BoxHas(sp, "tags")) or false
+    if not b.words then b.pct:SetText("") end
+    b:SetMinMaxValues(0, 100)
+    if not ptype then b:SetValue(0) return false end
+    if b.lit then b:SetStatusBarColor(EN.FOOT_LIT[1], EN.FOOT_LIT[2], EN.FOOT_LIT[3], 1) return true end
+    if b.solid then                                                  -- the ruler's: quiet and solid, one colour a power
+        local q = NS.RU.POWER[ptype] or NS.RU.POWER[0]
+        b:SetStatusBarColor(q[1], q[2], q[3], 1)
+        return true
+    end
+    local c = EN.PowerColor(ptype, cls)
+    b:SetStatusBarColor(c[1], c[2], c[3], EN.FOOT_A[ptype] or EN.FOOT_A[0])
+    return true
+end
+
+--[[ THE TIME ON THE BOX (27 Dec 2026, Arn: "it's crucial for the shaman to know how much longer [their] Riptide has ... if we
+  could just present that information somehow on the frame ... now there's enough cooldown where I could Riptide 2 people").
+  A thin line in the gap under each person's health: YOUR mark on them (RD.LineFor: Riptide, Light's Vigil, Oath of Light,
+  Rejuvenation / Regrowth), running out from right to left on that person's own clock. YELLOW = the last moment to start the
+  heal it helps (one global cooldown before too late), RED = started now it would land after the buff is gone (Arn, 27 Dec:
+  "itll turn the bar yellow when its at the cast time and red where the buff will be gone if i start cast now"); how long that
+  heal takes = your own last cast of it, timed (FM.TimeCast), plus your lag. The heal cue's word carries the seconds under EN.LINE_SECS where the box has room. No row under the
+  health: the line lies on the health's foot, its left two thirds (the right side stays clear). Our own clock and plain
+  numbers: one GetTime a tick, ten ticks a second, and only while a line is up. Switch `timeline`, on. ]]
+EN.LINE_H, EN.LINE_EVERY, EN.LINE_SECS = 3, 0.1, 60
+EN.LINE_NOW, EN.LINE_LATE = { 1.00, 0.86, 0.10, 1 }, { 1.00, 0.20, 0.16, 1 }                                     -- art
+EN.LINE_COL = { rip = { 0.24, 1.00, 0.75, 1 }, vigil = { 0.62, 0.80, 1.00, 1 }, oath = { 0.90, 0.92, 1.00, 1 },   -- art (none yellow or red)
+                swift = { 0.62, 1.00, 0.42, 1 } }                                                                   -- art
+EN.lines = {}                                             -- the boxes whose line is up
+--- Where a box's line runs: in the gap over `row`, nil = on the health's foot. Out of a fight.
+function EN.PlaceLine(sp, row, M, c)
+    local pip, f = sp and sp.heal, NS.RD and NS.RD.frame
+    if not (pip and f) then return false end
+    local t = sp.line
+    if not t then
+        if InCombatLockdown and InCombatLockdown() then return false end      -- a child of the secure pip
+        t = CreateFrame("Frame", nil, pip)
+        t.tex = t:CreateTexture(nil, "OVERLAY")
+        t.tex:SetPoint("TOPLEFT", t, "TOPLEFT", 0, 0)
+        t.tex:SetPoint("BOTTOMLEFT", t, "BOTTOMLEFT", 0, 0)
+        t:Hide()
+        sp.line = t
+    end
+    t:ClearAllPoints()
+    local w = pip:GetWidth()
+    t.high = nil
+    if M then                                                  -- the ruler's: in the gap, on its own dark, edge to edge
+        if not t.bg then
+            t.bg = t:CreateTexture(nil, "BACKGROUND")
+            t.bg:SetAllPoints(t)
+            NS.RU.Fill(t.bg, NS.RU.GROUND)
+        end
+        local thick = c.row and M.brk or M.edge + 1
+        local top = c.row and c.life or c.life - thick
+        NS.RU.Put(t, M, c.l, top, c.r, top + thick)
+        t.full, t.high = c.w * M.u, thick * M.u
+        local inn = math.floor((thick - M.edge) / 2) * M.u
+        t.tex:ClearAllPoints()
+        t.tex:SetPoint("TOPLEFT", t, "TOPLEFT", 0, -inn)
+        t.tex:SetHeight(M.edge * M.u)
+    elseif row then
+        t:SetPoint("TOPLEFT", f, "TOPLEFT", row[1], -row[2])
+        t.full = row[3] - row[1]
+    else
+        t:SetPoint("BOTTOMLEFT", pip, "BOTTOMLEFT", 1, 1)
+        t.full = math.floor((type(w) == "number" and w or 30) * 2 / 3)
+    end
+    if not t.high then t:SetSize(t.full, EN.LINE_H) end
+    local lvl = pip.GetFrameLevel and pip:GetFrameLevel()
+    if type(lvl) == "number" then t:SetFrameLevel(lvl + 7) end
+    return true
+end
+--- One box's line now; answers false when its time is over.
+function EN.LinePaint(sp, now)
+    local t = sp.line
+    local left = t.untilAt - now
+    if left <= 0 then return false end
+    t.tex:SetWidth(math.max(1, t.full * math.min(1, left / t.len)))
+    local late = left <= t.lead
+    local step = late and "late" or left <= t.lead + t.warn and "now" or "ok"
+    if t.step ~= step then
+        t.step, t.late = step, late
+        local c = late and EN.LINE_LATE or step == "now" and EN.LINE_NOW or t.col
+        t.tex:SetColorTexture(c[1], c[2], c[3], c[4])
+    end
+    local q = sp.cue
+    if t.secs and q and q.text and not q.noSecs and not late and left < EN.LINE_SECS then
+        local s = math.ceil(left)
+        if t.said ~= s then t.said = s q.word:SetText(q.pic and tostring(s) or (q.base or q.text) .. " " .. s) end
+    end
+    return true
+end
+--- A box's line up, moved or (untilAt nil) away: RD.RipMarks says so on every change of a mark.
+function EN.LineSet(sp, untilAt, len, lead, kind)
+    local t = sp and sp.line
+    if not t then return false end
+    local now = GetTime()
+    if not untilAt or untilAt <= now then
+        if EN.lines[sp] then EN.lines[sp] = nil t:Hide() end
+        t.untilAt = nil
+        return false
+    end
+    local RD = NS.RD
+    t.untilAt, t.len, t.lead, t.col = untilAt, math.max(1, len or 15), lead or 0, EN.LINE_COL[kind] or EN.LINE_COL.rip
+    t.warn = NS.FM and NS.FM.SeqGcd and NS.FM.SeqGcd() or 1.5
+    t.step, t.late, t.said = nil, nil, nil
+    t.secs = not (RD and RD.BoxHas) or RD.BoxHas(sp, "tags")
+    EN.lines[sp] = true
+    EN.LinePaint(sp, now)
+    t:Show()
+    local d = EN.lineDrive
+    if not d then
+        d = CreateFrame("Frame")
+        d.acc = 0
+        d:SetScript("OnUpdate", function(self, dt)
+            self.acc = self.acc + (dt or 0)
+            if self.acc < EN.LINE_EVERY then return end
+            self.acc = 0
+            EN.LineTick()
+        end)
+        EN.lineDrive = d
+    end
+    d:Show()
+    return true
+end
+function EN.LineTick()
+    local now = GetTime()
+    for sp in pairs(EN.lines) do
+        if not EN.LinePaint(sp, now) then EN.lines[sp] = nil sp.line.untilAt = nil sp.line:Hide() end
+    end
+    if not next(EN.lines) and EN.lineDrive then EN.lineDrive:Hide() end     -- nobody marked: nothing runs
+end
+
 --- One box's fill and %. Answers true when it shows.
 function EN.HeadMana(sp)
     local e = sp and sp.en
@@ -467,12 +730,15 @@ function EN.HeadMana(sp)
     local pet = type(unit) == "string" and unit:find("pet", 1, true)
     local ptype = (unit and not pet) and EN.HeadPower(unit, cls or "") or nil
     sp.hmPower = ptype and EN.HPOWER[ptype] or nil       -- the event's power word this box listens for
+    if EN.HasFoot(sp) then                               -- the resource bar stands under the health: the header stays clear
+        hm:Hide()
+        return EN.FootDress(sp, ptype, cls) and EN.FootFill(sp) or false
+    end
     if not (EN.HeadManaOn() and (e.headH or 0) > 0 and ptype) then
         hm:Hide()
         return false
     end
-    local c = (ptype == 1 and EN.HRAGE_COL) or (ptype == 3 and (cls == "ROGUE" and EN.HENERGY_ALT or EN.HENERGY_COL))
-        or (EN.HMANA_TINT[cls] and EN.HMANA_ALT) or EN.HMANA_COL
+    local c = EN.PowerColor(ptype, cls)
     hm:SetStatusBarColor(c[1], c[2], c[3], c[4])
     local scale = CurveConstants and CurveConstants.ScaleTo100
     local okP, pct = false, nil
@@ -488,10 +754,10 @@ function EN.HeadMana(sp)
     local RD = NS.RD
     local room = not (RD and RD.BoxHas) or RD.BoxHas(sp, "tags")
     local t = sp.deckTag
-    local corner = (t and t.group and t.group.IsShown and t.group:IsShown() and RD and RD.CORNER_W) or 0
+    local corner = (t and t.group and t.group.IsShown and t.group:IsShown() and RD and RD.CornerW(true)) or 0
     if room and not EN.PctFits(sp, sp.deckW, corner) then room = false end   -- tight: the name wins (9 Dec)
     hm.pct:ClearAllPoints()
-    hm.pct:SetPoint("RIGHT", hm, "RIGHT", -2 - corner, 0)
+    hm.pct:SetPoint("RIGHT", hm, "RIGHT", -2, 0)
     if room and okP and pct ~= nil and pcall(hm.pct.SetFormattedText, hm.pct, "%d%%", pct) then
         hm.pct:Show()
     else
@@ -504,7 +770,7 @@ end
 --- Out of a fight (the layouts): which box shows whom, and the power events only while a fill can show.
 function EN.ArmHeadMana(con)
     local by, n = {}, 0
-    local want = con and EN.HeadManaOn()
+    local want = con and (EN.HeadManaOn() or (NS.RD and NS.RD.Sw and NS.RD.Sw("resbar")))
     for _, sp in ipairs((NS.RD and NS.RD.spokes) or {}) do
         if sp.en then
             if want and EN.HeadMana(sp) and type(sp.unit) == "string" then
@@ -520,7 +786,7 @@ function EN.ArmHeadMana(con)
     local ev = EN.events
     if ev and ev.UnregisterEvent then
         for _, name in ipairs({ "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER" }) do
-            if n > 0 then pcall(ev.RegisterEvent, ev, name) else ev:UnregisterEvent(name) end
+            NS.Hear(ev, name, want)                             -- (while a fill CAN show: nobody there now is no reason to sign off and on again)
         end
     end
     return n
@@ -531,12 +797,13 @@ function EN.Size(sp)
     local e, b = sp.en, sp.heal
     if not (e and b and b.GetWidth) then return end
     local hh = EN.Head(sp)
-    local w = b:GetWidth()
-    if type(w) == "number" and w > 2 then e.inc:SetWidth(w - 2) e.ghost:SetWidth(w - 2) end
+    local w, two = b:GetWidth(), 2 * (e.inset or 1)            -- (the ruler's box: the bar is the whole health)
+    if type(w) == "number" and w > 2 then e.inc:SetWidth(w - two) e.ghost:SetWidth(w - two) end
     local h = b.GetHeight and b:GetHeight()
     if type(w) == "number" and w > 2 and type(h) == "number" and h > 2 then
-        e.over:SetSize(w - 2, h - 2 - hh)
-        e.overHover:SetSize(w - 2, h - 2 - hh)
+        e.over:SetSize(w - two, h - two - hh)
+        e.habs:SetSize(w - two, h - two - hh)
+        e.overHover:SetSize(w - two, h - two - hh)
     end
 end
 
@@ -877,6 +1144,14 @@ function EN.LossSay(why, msg)
         if NS.Print then NS.Print(line .. "  |cff888888(alone: not sent)|r") end
         return line
     end
+    if why ~= "click" and not EN.Indoors() then           -- out in the world only a click may use /say (28 Dec 2026, seen live)
+        EN.saidAt = nil                                   -- (a click on the box may say it at once)
+        if not EN.toldOut and NS.Print then
+            EN.toldOut = true
+            NS.Print(line .. "  |cff888888(not sent: outside a dungeon the game lets an addon /say only on a click. Click the loss of control box to say it)|r")
+        end
+        return nil
+    end
     if not EN.ChatOpen() then                             -- the client would refuse it (9 Dec): yours only, told once a fight
         if not EN.toldShut and NS.Print then
             EN.toldShut = true
@@ -894,6 +1169,12 @@ end
   client refused us once already this fight (EN.chatShut, set by ADDON_ACTION_BLOCKED naming us within EN.SHUT_WIN of our
   send) - whatever its rule is, it is hit once a fight at most. Out of a fight it opens again. ]]
 EN.SHUT_WIN = 1
+--- In a dungeon, a raid or a battleground: there /say needs no click of yours. A hidden or missing answer = outside.
+function EN.Indoors()
+    if not IsInInstance then return false end
+    local ok, inside = pcall(IsInInstance)
+    return ok and plain(inside) == true
+end
 function EN.ChatOpen()
     local fight = InCombatLockdown and InCombatLockdown() and true or false
     if not fight then EN.chatShut, EN.toldShut = nil, nil end
@@ -929,11 +1210,10 @@ function EN.ArmLossSay()
         n = okN and plain(n) or nil
         want = n == nil and okN or (type(n) == "number" and n > 0)   -- hidden count: listen (the line checks again)
     end
-    if want then pcall(ev.RegisterEvent, ev, "UI_ERROR_MESSAGE") else ev:UnregisterEvent("UI_ERROR_MESSAGE") end
+    NS.Hear(ev, "UI_ERROR_MESSAGE", want)
     local on = RD and RD.Sw and RD.Sw("ccsay")             -- your own cast cut short: heard while the switch is on (rare)
-    if on and ev.RegisterUnitEvent then pcall(ev.RegisterUnitEvent, ev, "UNIT_SPELLCAST_INTERRUPTED", "player")
-    elseif not on then ev:UnregisterEvent("UNIT_SPELLCAST_INTERRUPTED") end
-    if on then pcall(ev.RegisterEvent, ev, "ADDON_ACTION_BLOCKED") else ev:UnregisterEvent("ADDON_ACTION_BLOCKED") end   -- EN.Blocked
+    NS.Hear(ev, "UNIT_SPELLCAST_INTERRUPTED", on, "player")
+    NS.Hear(ev, "ADDON_ACTION_BLOCKED", on)                     -- EN.Blocked
     return want and true or false
 end
 
@@ -1053,7 +1333,7 @@ function EN.RipBuild(q)
     B.icon = top:CreateTexture(nil, "OVERLAY", nil, 2)
     if B.icon.SetTexCoord then B.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
     if C_Spell and C_Spell.GetSpellTexture then
-        local ok, t = pcall(C_Spell.GetSpellTexture, (RD and RD.RIPTIDE) or "Riptide")
+        local ok, t = pcall(NS.SpellPic, (RD and RD.RIPTIDE) or "Riptide")
         if ok then pcall(B.icon.SetTexture, B.icon, t) end
     end
     B.count = top:CreateFontString(nil, "OVERLAY")              -- how many payoffs still land (the synergy bar)
@@ -1128,18 +1408,35 @@ local function ripShape(q, B, n, share)
     L.RIGHT:ClearAllPoints() L.RIGHT:SetPoint("TOPLEFT", q, "TOPLEFT", x1 - 2, -1) L.RIGHT:SetSize(2, h - 2)
 end
 local function ripLate(B, on) for _, t in pairs(B.late) do t:SetShown(on) end end
+--- The bar's own parts seen or not (Revelation's CRIT hangs on the same box and stays).
+local function ripParts(B, on)
+    if B.parts == on then return end
+    B.parts = on
+    for _, t in ipairs({ B.bar, B.iconBack, B.icon, B.count }) do t:SetShown(on) end
+    if not on then
+        ripLate(B, false)
+        for _, t in ipairs(B.ticks) do t:Hide() end
+    end
+end
 function EN.RipPaint()
     local q = EN.heads and EN.heads.rip
     local RD = NS.RD
     if not (q and q:IsShown() and RD) then return false end
+    if not EN.BarUp() then                                     -- (the line on the boxes says it: nothing up here, no ticker)
+        if q.rip then ripParts(q.rip, false) end
+        q:SetScript("OnUpdate", nil)
+        q.ripTicking = nil
+        return false
+    end
     local B = EN.RipBuild(q)
+    ripParts(B, true)
     local now = GetTime()
     local st = EN.SynergyNow(now)
     local step = (st and EN.PayTime(st.payoff) or 2.5) + EN.Lag()
     ripShape(q, B, EN.Squares(st and st.len or 15, step))
     if st and st.icon and B.iconName ~= st.icon and C_Spell and C_Spell.GetSpellTexture then   -- the payoff's own icon
         B.iconName = st.icon
-        local ok, t = pcall(C_Spell.GetSpellTexture, st.icon)
+        local ok, t = pcall(NS.SpellPic, st.icon)
         if ok then pcall(B.icon.SetTexture, B.icon, t) end
     end
     local left = st and st.left or 0
@@ -1259,6 +1556,7 @@ function EN.ManaHost(rail)
             else
                 t:SetPoint("TOP" .. side, h, "TOP" .. side) t:SetPoint("BOTTOM" .. side, h, "BOTTOM" .. side) t:SetWidth(1)
             end
+            h.edges[#h.edges + 1] = t
         end
         EN.manaHost = h
     end
@@ -1469,6 +1767,7 @@ function EN.Paint(sp)
     if okM and okV then
         pcall(e.bar.SetMinMaxValues, e.bar, 0, mx)
         pcall(e.bar.SetValue, e.bar, v)
+        if NS.RO then NS.RO.Trail(e, sp, mx, v) end                 -- (what they just lost drains away behind it)
     end
     EN.Incoming(sp, okM and mx or nil)
     local FG = NS.FG
@@ -1479,11 +1778,19 @@ function EN.Paint(sp)
     end
     local c = (FG and FG.CLASS_COLOR and FG.CLASS_COLOR[cls or ""]) or EN.FALLBACK
     if type(unit) == "string" and unit:find("pet", 1, true) then c = EN.PET end     -- a pet: never its owner's class
+    local gone = false
     if UnitIsDeadOrGhost then
         local okD, dead = pcall(UnitIsDeadOrGhost, unit)
-        if okD and plain(dead) == true then c = (FG and FG.DEAD_COLOR) or { 0.35, 0.10, 0.10 } end
+        if okD and plain(dead) == true then c = (FG and FG.DEAD_COLOR) or { 0.35, 0.10, 0.10 } gone = true end
     end
-    if not cls and unit == "targettarget" then
+    local YO = sp.ru and NS.YO or nil                              -- your own colours and number, the new deck (Yours.lua)
+    local mine = YO and not gone and YO.Colour(sp, e, c == EN.PET)
+    if YO then YO.Num(sp, gone) end
+    if type(mine) == "table" then c = mine end
+    local pair = sp.pair
+    if pair == nil then pair = NS.FA and NS.FA.PairOf(sp) end      -- a target box: "target" / "tot", yours or the main tank's
+    if mine == true then                                            -- (the client painted it by their health)
+    elseif not cls and pair == "tot" then
         local r, g, b = EN.FoldClass(unit, c)              -- the game hid its class: find it among the group
         pcall(e.bar.SetStatusBarColor, e.bar, r, g, b, 1)
         c = { r, g, b }                                    -- and the enemy check's "friendly" colour is that one
@@ -1492,10 +1799,10 @@ function EN.Paint(sp)
     end
     -- AN ENEMY IS RED (Arn: "enemies in target and target of target showing up with green health bars"): only the
     -- target box's two units can be a foe; the grid's own road, a secret answer goes through the client's curve
-    if (unit == "target" or unit == "targettarget") and FG and FG.PaintHostile then FG.PaintHostile(e, unit, c) end
+    if pair and FG and FG.PaintHostile then FG.PaintHostile(e, unit, c) end
     e.box:Show()
     EN.PaintStatus(sp)
-    return true
+    return not (pair and NS.FA.Nobody(unit))               -- a target box with nobody in it: no signs, no icons (Auras.lua, FA.Again)
 end
 
 --[[ DEAD / OFFLINE / AFK ACROSS THE BAR (17 Nov 2026, Arn: "do our frames show as dead afk and offline?" - the grid did, the
@@ -1507,9 +1814,9 @@ EN.STATUS = {
     DEAD = { 0.78, 0.10, 0.10 },
     OFFLINE = { 0.62, 0.62, 0.66 },
     AFK = { 1, 1, 1 },
-    size = 0.72, min = 9, max = 22,
+    size = 0.72, min = 9, max = 22, floor = 6, pad = 4,
 }
---- The word for a box: DEAD, OFFLINE, AFK or nil (a res on its way still reads DEAD).
+--- The word for a box: DEAD, OFFLINE, AFK or nil; and whether a res is on its way (it still reads DEAD, with the res beside it).
 function EN.StatusOf(unit)
     -- NOBODY THERE IS NOT "OFFLINE" (17 Nov, Arn's shot: the empty TARGET / ITS TARGET boxes read OFFLINE - the game
     -- answers "not connected" for a unit that does not exist): a word only for someone who plainly IS there
@@ -1519,13 +1826,68 @@ function EN.StatusOf(unit)
     local FG = NS.FG
     local w = FG and FG.StatusWord and FG.StatusWord(unit)
     if type(w) ~= "string" then return nil end
-    if w:find("^rez") then return "DEAD" end
+    if w:find("^rez") then return "DEAD", true end
     return EN.STATUS[w] and w or nil
+end
+--- A RES IS ON ITS WAY (27 Dec 2026, Arn's pick): the res picture left of the word DEAD, so nobody else starts one. No room
+--- for both: the picture alone. Out of the middle of the health only as far as the word needs.
+EN.RES_ATLAS, EN.RES_TEX = "RaidFrame-Icon-Rez", "Interface\\RaidFrame\\Raid-Icon-Rez"     -- (Blizzard's own raid frames, this client's; an older one's)
+function EN.PaintRes(sp, on, bw, bh)
+    local e = sp.en
+    local r, fs = e.res, e.status
+    local at = sp.ru and NS.RU.At(sp, on or (fs and fs.word == "DEAD")) or nil
+    if not on then
+        if r and r:IsShown() then
+            r:Hide()
+            if at then fs:ClearAllPoints() fs:SetPoint("LEFT", e.bar, "LEFT", at.x, at.y) fs:Show() return false end
+            fs:ClearAllPoints()
+            fs:SetPoint("CENTER", e.bar, "CENTER", 0, 0)
+            fs:Show()
+        end
+        return false
+    end
+    if not r then
+        r = e.statusTop:CreateTexture(nil, "OVERLAY", nil, 7)
+        local has = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(EN.RES_ATLAS)
+        if has and r.SetAtlas then r:SetAtlas(EN.RES_ATLAS, false) else r:SetTexture(EN.RES_TEX) end
+        e.res = r
+    end
+    if r:IsShown() and r.forW == bw and r.forH == bh then return true end
+    r.forW, r.forH = bw, bh
+    if at then                                             -- the ruler's: the picture, then the word, both at the left
+        r:SetSize(at.pic, at.pic)
+        r:ClearAllPoints()
+        r:SetPoint("LEFT", e.bar, "LEFT", at.x, at.y)
+        fs:ClearAllPoints()
+        fs:SetPoint("LEFT", r, "RIGHT", 4 * at.m.u, 0)
+        fs:SetShown(at.pic + 4 * at.m.u + fs:GetStringWidth() <= at.room + 4 * at.m.u)
+        r:Show()
+        return true
+    end
+    local h = type(bh) == "number" and bh > 0 and bh or 20
+    local px = math.floor(math.max(10, math.min(24, h - 2)))
+    r:SetSize(px, px)
+    r:ClearAllPoints()
+    fs:ClearAllPoints()
+    local okW, tw = pcall(fs.GetStringWidth, fs)
+    local both = okW and type(tw) == "number" and type(bw) == "number" and tw + px + 3 <= bw - EN.STATUS.pad
+    if both then
+        fs:SetPoint("CENTER", e.bar, "CENTER", (px + 3) / 2, 0)
+        r:SetPoint("RIGHT", fs, "LEFT", -3, 0)
+    else
+        fs:SetPoint("CENTER", e.bar, "CENTER", 0, 0)
+        r:SetPoint("CENTER", e.bar, "CENTER", 0, 0)
+    end
+    fs:SetShown(both)
+    r:Show()
+    return true
 end
 function EN.PaintStatus(sp)
     local e = sp and sp.en
     if not e then return nil end
-    local word = sp.unit and EN.StatusOf(sp.unit) or nil
+    local word, res
+    if sp.pretend then word, res = sp.pretend[1], sp.pretend[2]           -- (`/bish signs`: a made-up one for a moment)
+    elseif sp.unit then word, res = EN.StatusOf(sp.unit) end
     if not e.status and not word then return nil end
     if not e.status then
         local S = EN.STATUS
@@ -1538,22 +1900,63 @@ function EN.PaintStatus(sp)
         if type(lvl) == "number" and top.SetFrameLevel then top:SetFrameLevel(lvl + 4) end
         e.statusTop = top
         local fs = top:CreateFontString(nil, "OVERLAY", nil, 7)
-        local h = e.box.GetHeight and e.box:GetHeight()
-        local px = math.floor(math.max(S.min, math.min(S.max, (type(h) == "number" and h > 0 and h or 20) * S.size)))
-        fs:SetFont("Fonts\\ARIALN.TTF", px, "THICKOUTLINE")
+        fs:SetFont("Fonts\\ARIALN.TTF", S.min, "THICKOUTLINE")
+        if fs.SetWordWrap then fs:SetWordWrap(false) end
         -- in the middle of the HEALTH BAR, not of the whole box (6 Dec 2026, Arn: "lower it so it can be right in the middle
         -- of the health bar" - centred on the box it sat half on the name header); the bar moves with the header, so it follows
         fs:SetPoint("CENTER", e.bar, "CENTER", 0, 0)
         e.status = fs
     end
     local fs = e.status
-    if fs.word ~= word then
-        fs.word = word
+    -- THE WORD FITS ITS BAR (27 Dec 2026, the first raid picture: "FFLIN", cut at both ends): as tall as the health bar
+    -- allows, then as wide as the box, measured again when either changes
+    local bw, bh = sp.deckW or e.box:GetWidth(), e.bar:GetHeight()
+    if sp.ru then
+        if fs.word ~= word or fs.ruSet ~= sp.ru then
+            local RU = NS.RU
+            local at = RU.At(sp, word == "DEAD")
+            fs.word, fs.ruSet, fs.forW = word, sp.ru, nil
+            -- the health of the dead is grey all over: seen from the corner of an eye
+            local gone = word == "DEAD" or word == "OFFLINE"
+            RU.Fill(e.bg, gone and RU.DEAD or RU.LOST)
+            fs:SetText(word or "")
+            if word then
+                local _, fits = RU.FitWord(fs, at)
+                if not fits and word == "OFFLINE" then fs:SetText("OFF") RU.FitWord(fs, at) end
+                local c = gone and RU.GONE or RU.INK
+                fs:SetTextColor(c[1], c[2], c[3], 1)
+            end
+            fs:ClearAllPoints()
+            fs:SetPoint("LEFT", e.bar, "LEFT", at.x, at.y)
+            RU.Ground(e.statusTop, fs, at.m):SetShown(word ~= nil)
+            fs:SetShown(word ~= nil)
+            if e.res then e.res:Hide() end
+        end
+        if res or e.res then EN.PaintRes(sp, res and word == "DEAD", bw, bh) end
+        return word
+    end
+    if fs.ruBack then fs.ruBack:Hide() end
+    if fs.word ~= word or (word and (fs.forW ~= bw or fs.forH ~= bh)) then
+        fs.word, fs.forW, fs.forH = word, bw, bh
         fs:SetText(word or "")
+        if word then
+            local S, RD = EN.STATUS, NS.RD
+            local px = math.floor(math.max(S.min, math.min(S.max, (type(bh) == "number" and bh > 0 and bh or 20) * S.size)))
+            local room = type(bw) == "number" and bw > 0 and bw - S.pad or nil
+            local _, fits = RD.FitLetters(fs, "Fonts\\ARIALN.TTF", px, S.floor, room)
+            if not fits and word == "OFFLINE" then          -- the smallest raid box: the short word
+                fs:SetText("OFF")
+                RD.FitLetters(fs, "Fonts\\ARIALN.TTF", px, S.floor, room)
+            end
+        end
         local c = word and EN.STATUS[word]
         if c then fs:SetTextColor(c[1], c[2], c[3], 1) end
         if word then fs:Show() else fs:Hide() end
+        if e.res then e.res:Hide() end                                    -- (placed again beside the new word)
+        fs:ClearAllPoints()
+        fs:SetPoint("CENTER", e.bar, "CENTER", 0, 0)
     end
+    if res or e.res then EN.PaintRes(sp, res and word == "DEAD", bw, bh) end
     return word
 end
 --- Everyone's word again (someone logged out or in, went AFK or came back).
@@ -1561,6 +1964,41 @@ function EN.PaintStatusAll()
     for _, sp in ipairs((NS.RD and NS.RD.spokes) or {}) do
         if sp.en and sp.en.box:IsShown() then EN.PaintStatus(sp) end
     end
+end
+
+--[[ THE SHIELD ON THE DECK (27 Dec 2026, Arn: "we can see shields, but I haven't put the shields on there ... Blizzard is
+  basically giving us a secret hose. We just need to tell it where to point it"). Classic has drawn both since October; the
+  deck never did. How much a shield still takes (UnitGetTotalAbsorbs) is a thin pale line along the top of the health, from
+  the left, as long as the shield is against their full health - a line, so the missing health on the right stays in sight.
+  Healing a debuff will swallow (UnitGetTotalHealAbsorbs) is the end of the health gone dark, as in classic. Both handed
+  over untouched, on the game's own events only; nothing ticks. Switch `shield`, on. ]]
+EN.SHIELD_H = 4
+EN.SHIELD = { 1.00, 0.97, 0.80, 0.95 }                    -- art
+EN.HABS = { 0.28, 0.02, 0.07, 0.92 }                      -- art (FG.HEAL_ABSORB)
+EN.HEAL_EVENTS = { "UNIT_HEAL_PREDICTION", "UNIT_ABSORB_AMOUNT_CHANGED", "UNIT_HEAL_ABSORB_AMOUNT_CHANGED" }
+function EN.Shield(sp)
+    local e = sp and sp.en
+    if not (e and e.shield and sp.unit) then return false end
+    local RD = NS.RD
+    local on = not (RD and RD.Sw) or RD.Sw("shield")
+    e.shield:SetShown(on)
+    e.habs:SetShown(on)
+    if not on then return false end
+    local okM, mx = pcall(UnitHealthMax, sp.unit)
+    if not okM then return false end
+    EN.Pour(UnitGetTotalAbsorbs, e.shield, sp.unit, mx)
+    EN.Pour(UnitGetTotalHealAbsorbs, e.habs, sp.unit, mx)
+    return true
+end
+--- One amount of the game's straight into a bar, never looked at.
+function EN.Pour(ask, bar, unit, mx)
+    if type(ask) ~= "function" then return false end
+    local ok, v = pcall(ask, unit)
+    if not ok then return false end
+    if v == nil then v = 0 end
+    pcall(bar.SetMinMaxValues, bar, 0, mx)
+    pcall(bar.SetValue, bar, v)
+    return true
 end
 
 --- Heals on their way into the box's incoming bar, untouched, on their max (asked here when not handed). True = drawn.
@@ -1592,8 +2030,18 @@ function EN.PaintRange(sp, unit)
     local box = sp and sp.en and sp.en.box
     if not (box and FG and FG.PaintRange) then return nil end
     unit = unit or sp.unit
-    if unit == "target" then box:SetAlpha(1) return 1 end
-    box.mayBeHostile = (unit == "targettarget") or nil
+    -- THE RESOURCE BAR DIMS WITH THE HEALTH (27 Dec 2026, the first raid picture: out of range the health went dark and a
+    -- bright blue bar was left - it read as their health)
+    local foot = EN.HasFoot(sp) and sp.foot or nil
+    box.dimToo = foot
+    local pair = sp.pair
+    if pair == nil then pair = NS.FA and NS.FA.PairKind(unit) end
+    if pair == "target" then
+        box:SetAlpha(1)
+        if foot then foot:SetAlpha(1) end
+        return 1
+    end
+    box.mayBeHostile = (pair == "tot") or nil
     local ok, a = pcall(FG.PaintRange, box, unit)
     return ok and a or nil
 end
@@ -1656,6 +2104,7 @@ function EN.Layout(con)
                 EN.Box(sp)
                 EN.Size(sp)
                 EN.Paint(sp)
+                EN.Shield(sp)
             elseif sp.en then
                 sp.en.box:Hide()
                 sp.en.ghost:Hide()
@@ -1667,8 +2116,9 @@ function EN.Layout(con)
     EN.HeadBoxes()                                                      -- the three boxes on the surface showing now
     -- heals on their way: heard only while the console shows (a raid's predictions cost nothing on the radar)
     if EN.events and EN.events.UnregisterEvent then
-        if con then pcall(EN.events.RegisterEvent, EN.events, "UNIT_HEAL_PREDICTION")
-        else EN.events:UnregisterEvent("UNIT_HEAL_PREDICTION") end
+        for _, ev in ipairs(EN.HEAL_EVENTS) do
+            NS.Hear(EN.events, ev, con)
+        end
     end
     EN.ArmHeadMana(con)                                                 -- the header's mana fill: who, and its events
     EN.ArmLossSay()                                                     -- the switch may have changed
@@ -1687,6 +2137,7 @@ EN.jmpW = 0                                                        -- the room J
 --- How far the strip reaches over the console's top (the clamp keeps it on the screen); 0 when it is not there.
 function EN.GaugeTop()
     local RD = NS.RD
+    if NS.RU and NS.RU.On() then return NS.RU.Over() end
     if not (EN.rail and EN.rail:IsShown()) then return 0 end
     return EN.GAUGE.h + ((RD and RD.RAIL_GAP) or 2)
 end
@@ -1712,6 +2163,7 @@ function EN.JmpHost(rail)
     local RD = NS.RD
     if not h then
         h = CreateFrame("Frame", nil, rail)
+        h.edges = {}
         local dim = RD.DIM or { 0.22, 1.00, 0.53, 0.4 }
         for _, side in ipairs({ "TOP", "BOTTOM", "LEFT", "RIGHT" }) do
             local t = h:CreateTexture(nil, "BORDER")
@@ -1721,6 +2173,7 @@ function EN.JmpHost(rail)
             else
                 t:SetPoint("TOP" .. side, h, "TOP" .. side) t:SetPoint("BOTTOM" .. side, h, "BOTTOM" .. side) t:SetWidth(1)
             end
+            h.edges[#h.edges + 1] = t
         end
         local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
         h.word = h:CreateFontString(nil, "OVERLAY")
@@ -1784,6 +2237,15 @@ function EN.Gauge(con)
     local RD = NS.RD
     local g, f = RD and RD.gauge, RD and RD.frame
     if not (g and f) then return false end
+    if NS.RU and NS.RU.Strip then
+        if con and NS.RU.On() then
+            local r = NS.RU.Strip()
+            NS.RU.Notices()
+            NS.RU.Handles()
+            return r
+        end
+        NS.RU.StripOff()
+    end
     local E, gap = EN.GAUGE, RD.RAIL_GAP or 2
     local font = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
     if con and RD.Deck and RD.Deck() and RD.Sw and not RD.Sw("fuel") then   -- the fuel strip switched off
@@ -1900,7 +2362,10 @@ ev:SetScript("OnEvent", function(_, event, unit, ptype)
         local list = EN.hmBy and EN.hmBy[unit]
         if list then
             for _, sp in ipairs(list) do                  -- a shapeshift repaints; a power change only the box's own power
-                if event == "UNIT_DISPLAYPOWER" or ptype == nil or ptype == sp.hmPower then EN.HeadMana(sp) end
+                if event == "UNIT_DISPLAYPOWER" or ptype == nil then EN.HeadMana(sp)
+                elseif ptype == sp.hmPower then
+                    if EN.HasFoot(sp) and sp.foot.ptype then EN.FootFill(sp) else EN.HeadMana(sp) end
+                end
             end
         end
         return
@@ -1923,6 +2388,12 @@ ev:SetScript("OnEvent", function(_, event, unit, ptype)
     if event == "UNIT_HEAL_PREDICTION" then
         for _, sp in ipairs((NS.RD and NS.RD.spokes) or {}) do
             if sp.unit == unit and sp.en and sp.en.box:IsShown() then EN.Incoming(sp) end
+        end
+        return
+    end
+    if event == "UNIT_ABSORB_AMOUNT_CHANGED" or event == "UNIT_HEAL_ABSORB_AMOUNT_CHANGED" then
+        for _, sp in ipairs((NS.RD and NS.RD.spokes) or {}) do
+            if sp.unit == unit and sp.en and sp.en.box:IsShown() then EN.Shield(sp) end
         end
         return
     end

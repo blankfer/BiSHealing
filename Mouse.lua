@@ -82,7 +82,7 @@ FM.CLASS_DEFAULTS = {
 function FM.Defaults()
     local class
     if UnitClass then
-        local ok, _, token = pcall(UnitClass, "player")
+        local ok, _, token = pcall(NS.UnitClass, "player")
         if ok then class = token end
     end
     local list = FM.CLASS_DEFAULTS[class or ""] or {}
@@ -145,6 +145,7 @@ local function db()
     -- Arn, twice in ten minutes - "it did it to left click i put it back on mousewheel", then
     -- "reloaded and it put it back on left click". Asking Keep first means a remembered bind
     -- makes the mouse non-empty, and seeding never runs at all.
+    if NS.FK and NS.FK.FileBack() then FM.asked = true end         -- (this character's saved file came back: an empty mouse in it is meant, no old macro fills it. FK.Needed)
     if not FM.asked and not next(d.binds) then
         if NS.FK and NS.FK.Ready and NS.FK.Ready() then
             local kept, settings = nil, nil
@@ -531,7 +532,7 @@ FM.RES = { SHAMAN = { "Ancestral Spirit" }, PRIEST = { "Resurrection" }, PALADIN
 function FM.ResSpell()
     local d = NS.DB and NS.DB()
     if type(d) == "table" and d.resClick == false then return nil end
-    local class = UnitClass and NS.Plain(select(2, UnitClass("player"))) or nil
+    local class = UnitClass and NS.Plain(select(2, NS.UnitClass("player"))) or nil
     for _, name in ipairs(FM.RES[class or ""] or {}) do
         if #FM.BookIds(name) > 0 then return name end
     end
@@ -548,7 +549,7 @@ end
 --- This character's palette: { name, id (the highest trained rank's), rank } in class order. `list` is
 --- FM.PALETTE (the heals, the default) or FM.HARM_PALETTE (the hostile side).
 function FM.Palette(list)
-    local class = UnitClass and select(2, UnitClass("player"))
+    local class = UnitClass and select(2, NS.UnitClass("player"))
     local out = {}
     for _, name in ipairs((list or FM.PALETTE)[class or ""] or {}) do
         local ranks = FM.Ranks(name)
@@ -691,11 +692,35 @@ FM.GCD_BASE = 1.5
 FM.GCD_FLOOR = 1.0
 FM.SEQ_MAX = 14
 --- Your spell haste in %, plain, or 0 (unknown counts as none).
-function FM.Haste()
-    if not UnitSpellHaste then return 0 end
+function FM.Haste() return FM.HasteSaid() or 0 end
+--- The same, nil when the client does not say (hidden in a fight).
+function FM.HasteSaid()
+    if not UnitSpellHaste then return nil end
     local ok, h = pcall(UnitSpellHaste, "player")
-    if not ok or (NS.Secret and NS.Secret(h)) or type(h) ~= "number" or h ~= h then return 0 end
+    if not ok or (NS.Secret and NS.Secret(h)) or type(h) ~= "number" or h ~= h then return nil end
     return math.max(0, math.min(h, 400))
+end
+--[[ YOUR OWN CASTS TIMED (27 Dec 2026, Arn: "it sees the spell it sees the cast time and itll turn the bar yellow when its
+  at the cast time and red where the buff will be gone if i start cast now"). The book's cast time may or may not have the
+  haste in it and the haste may be hidden in a fight; the cast bar of the cast you just began is the truth: its end less its
+  start. Kept by the spell's name with the haste of that moment, and scaled only while both hastes are known. ]]
+FM.timed = {}
+function FM.TimeCast()
+    if not UnitCastingInfo then return nil end
+    local ok, name, _, _, s, e = pcall(UnitCastingInfo, "player")
+    if not ok then return nil end
+    for _, v in ipairs({ name or false, s or false, e or false }) do if NS.Secret and NS.Secret(v) then return nil end end
+    if type(name) ~= "string" or type(s) ~= "number" or type(e) ~= "number" or e <= s or e - s > 15000 then return nil end
+    local old = FM.CastSecs(name)
+    FM.timed[name] = { secs = (e - s) / 1000, haste = FM.HasteSaid() }
+    return name, not old or math.abs(old - FM.timed[name].secs) > 0.05
+end
+--- How long that spell's cast takes you now, off your last one; nil = not cast since you logged in.
+function FM.CastSecs(name)
+    local t = name and FM.timed[name]
+    if not t then return nil end
+    local h = t.haste and FM.HasteSaid()
+    return h and t.secs * (1 + t.haste / 100) / (1 + h / 100) or t.secs
 end
 --- The global cooldown your casts start, in seconds.
 function FM.SeqGcd()
@@ -881,7 +906,7 @@ function FM.RangeSpell()
     -- select(2, ...), not `local _, class = UnitClass and UnitClass(...)`: `x and f()` keeps only
     -- f's FIRST return, so that line left `class` nil and no class heal was ever asked (7 Oct -
     -- the truncated-returns landmine, which the suite caught and bislint did not)
-    local class = UnitClass and select(2, UnitClass("player"))
+    local class = UnitClass and select(2, NS.UnitClass("player"))
     -- in a FIXED order: `pairs` has none, and between two equal heals the winner would be chance
     local defaults = FM.CLASS_DEFAULTS[class or ""] or {}
     for _, k in ipairs({ "left", "right", "shift-left" }) do add(defaults[k]) end
@@ -1042,6 +1067,7 @@ end
 --- The book as last read, or read now. Second return: the old book's table, filled only when a
 --- caller needs it (pass true).
 function book.get(wantOld)
+    if NS.asBook then return NS.asBook end               -- (the probe pretends a class: its book, Studio.lua)
     local now = GetTime and GetTime()
     local fresh = book.names and now and book.at and (now - book.at) >= 0 and (now - book.at) < FM.BOOK_TTL
     if not fresh then
@@ -1161,13 +1187,7 @@ local function keep(d)
     -- since. The next session's FM.Reconsider then took their ranks for our guess (see there).
     d.bindsSeeded = nil
     if NS.FK and NS.FK.Save then
-        -- SAID, NOT SILENT (14 Oct 2026, Arn's cousin: a Nature's Swiftness bind "not saving").
-        -- A full macro sheds its LAST binds, and they were gone at the next load with no word.
-        local done, dropped = NS.FK.Save(d.binds)
-        if done and type(dropped) == "number" and dropped > 0 and NS.Print then
-            NS.Print("|cfff08cb0%d bind(s) did not fit in the save macro|r and will be gone after a reload"
-                .. " - /bish keep shows which", dropped)
-        end
+        NS.FK.Save(d.binds)                                   -- (the saved file keeps them; the macro only where that file is missing)
     end
     if NS.Announce then NS.Announce("BiSHealing_BindsChanged") end   -- API.lua, for other addons
 end

@@ -68,7 +68,10 @@ local NARROW = 120                      -- a bar one group wide (84) plus a litt
 function FG.Hidden(d)
     d = d or (NS.DB and NS.DB())
     if type(d) == "table" and d.shown == false then return true end
-    return (NS.RD and NS.RD.Active and NS.RD.Active()) and true or false
+    local RD = NS.RD
+    -- the deck is their look and they hid it: the cells do not come up in its place
+    if RD and RD.Picked and RD.Picked() and RD.Hidden() then return true end
+    return (RD and RD.Active and RD.Active()) and true or false
 end
 
 function FG.HeaderWord(width)
@@ -228,8 +231,12 @@ FG.TOP_SPLIT = 200
 --- `noTankRow` (21 Nov 2026, BiS Cues sheet 6, the sort switch): a sort other than "tanks, then groups" lifts nobody, so
 --- there is no tank row at all - the target pair (if on) is the top row alone, in halves. A raid goes to FG.DeckBlocks
 --- (each raid group a fixed block of five); a party keeps the rows below, exactly as before.
+--- NOBODY MARKED AS TANK, on the deck of one ruler (`m.k`; 30 Dec 2026, seen on Arn's second character: a hole top left; "so there was no empty spaces"):
+--- no tank's place is kept free, the pair takes the whole row.
+local function noHole(noTankRow, nTanks, m) return noTankRow or (m.k ~= nil and nTanks == 0) end
 function FG.DeckPlace(nTanks, nRest, party, m, W, noTarget, noTankRow)
     m = m or FG.DECK_SIZES
+    noTankRow = noHole(noTankRow, nTanks, m)
     local cell, P = m.cell, m.gap
     W = W or (5 * cell + 4 * P)
     if not party then
@@ -242,7 +249,7 @@ function FG.DeckPlace(nTanks, nRest, party, m, W, noTarget, noTankRow)
         return pl
     end
     if noTankRow and nTanks == 0 then return FG.DeckPlaceSplit(0, nRest, party, m, W, noTarget, true) end
-    if noTarget or W < FG.TOP_SPLIT then return FG.DeckPlaceSplit(nTanks, nRest, party, m, W, noTarget) end
+    if noTarget or W < FG.TOP_SPLIT * (m.k or 1) then return FG.DeckPlaceSplit(nTanks, nRest, party, m, W, noTarget) end
     -- THE TOP ROW IN EQUAL SHARES (Arn, 15 Nov: "as wide as the boxes need to fit, so for us thats 3 boxes so thats how wide
     -- each box gets"): the tanks, your target and its target split the row evenly - one tank = thirds, two = quarters. No
     -- tank still keeps a tank's share empty, so the target pair never grows past two thirds. The pair has no outline of its
@@ -262,6 +269,7 @@ function FG.DeckPlace(nTanks, nRest, party, m, W, noTarget, noTankRow)
         -- row they get longer. if 2 tanks the next row is 3 people longer to fill in"): a short row's people share the
         -- whole width; a raid's rows keep their columns, so the groups line up.
         local n = math.min(per, nRest - i + 1)
+        if party and m.k then n = math.ceil((nRest - i + 1) / math.ceil((nRest - i + 1) / per)) end   -- (the ruler's: 2 and 2, never 3 and 1)
         local cols = party and n or per
         local w = math.floor((W - (cols - 1) * P) / cols)
         for c = 1, n do
@@ -277,6 +285,7 @@ end
 --- The top row as its own row of tanks (no tank: one empty tank's place), the target pair - unless switched off - on the
 --- row under it at `m.pair` (or the people's row height), then everyone as DeckPlace lays them.
 function FG.DeckPlaceSplit(nTanks, nRest, party, m, W, noTarget, noTankRow)
+    noTankRow = noHole(noTankRow, nTanks, m)
     local cell, P = m.cell, m.gap
     local n = math.max(nTanks, 1)
     local bw = math.floor((W - (n - 1) * P) / n)
@@ -328,12 +337,87 @@ end
   `blocks` = how many spots each block holds (a number each, 5 at most). Pure: numbers in, rectangles out. ]]
 FG.BLOCK_GAP = 6
 FG.BOX_MIN_W = 22
-function FG.DeckBlocks(nTanks, blocks, m, W, noTarget, cols, noTankRow)
+
+--[[ THE PYRAMID (27 Dec 2026, Arn: "I want my smart arrangement where tanks always go up top ... it would auto collapse the
+  grid so there was no empty spaces"). RD.SmartOrder says who, this says where:
+    the TOP ROW   the main tank, half the width and the tallest box, beside your target and its target (switched off: the
+                  whole width; narrower than FG.TOP_SPLIT: the pair on its own row under it)
+    then ROWS     every other tank or VIP two shares wide, everybody else one. A row holds as many shares as fit at
+                  m.cell; what does not divide goes to the LOWER rows, so boxes only get narrower going down. Every row
+                  runs the whole width: nobody missing leaves a hole.
+  `nTanks` counts the main tank. Pure: numbers in, rectangles out, whole pixels. ]]
+FG.SMART_TOP = 1.5                                 -- the main tank's box: so many times a person's row
+function FG.SmartRows(shares, per)
+    local total = 0
+    for _, s in ipairs(shares) do total = total + math.min(s, per) end
+    if #shares == 0 then return {} end
+    for k = math.max(1, math.ceil(total / per)), #shares do
+        local rows, i, left, fits = {}, 1, total, true
+        for y = 1, k do
+            local want, row, sum = math.floor(left / (k - y + 1)), {}, 0
+            while shares[i] and (#row == 0 or y == k or sum + math.min(shares[i], per) <= want) do
+                local s = math.min(shares[i], per)
+                row[#row + 1], sum, i = s, sum + s, i + 1
+            end
+            if #row > 0 then rows[#rows + 1] = { shares = row, sum = sum } end
+            left = left - sum
+            if sum > per then fits = false end
+        end
+        if fits then return rows end
+    end
+    local rows = {}                                -- (one to a row always fits)
+    for i, s in ipairs(shares) do rows[i] = { shares = { math.min(s, per) }, sum = math.min(s, per) } end
+    return rows
+end
+function FG.DeckSmart(nTanks, nRest, m, W, noTarget)
     m = m or FG.DECK_SIZES
     local P = m.gap
     W = W or (5 * m.cell + 4 * P)
+    local topH = math.max(m.tank, math.floor(m.row * FG.SMART_TOP + 0.5))
+    local tanks, rest, y = {}, {}, 0
+    local target, tot, box = nil, nil, { x = 0, y = 0, w = 0, h = 0 }
+    local beside = not noTarget and W >= FG.TOP_SPLIT * (m.k or 1)
+    if nTanks > 0 then
+        local w = beside and math.floor((W - P) / 2) or W
+        tanks[1] = { x = 0, y = 0, w = w, h = topH }
+        y = topH + P
+    end
+    if not noTarget then
+        local side = beside and nTanks > 0
+        local x, h = side and tanks[1].w + P or 0, side and topH or (m.pair or m.row)
+        local ty = side and 0 or y
+        local tw = math.floor((W - x - P) / 2)
+        target = { x = x, y = ty, w = tw, h = h }
+        tot = { x = x + tw + P, y = ty, w = W - x - tw - P, h = h }
+        box = { x = x, y = ty, w = W - x, h = h }
+        if not side then y = y + h + P end
+    end
+    local shares = {}
+    for k = 2, nTanks do shares[#shares + 1] = 2 end
+    for _ = 1, nRest do shares[#shares + 1] = 1 end
+    local per = math.max(1, math.floor((W + P) / (m.cell + P)))
+    local n = 0
+    for _, row in ipairs(FG.SmartRows(shares, per)) do
+        local at = 0
+        for _, s in ipairs(row.shares) do
+            local l = math.floor(at * (W + P) / row.sum + 0.5)
+            at = at + s
+            local r = math.floor(at * (W + P) / row.sum + 0.5) - P
+            local b = { x = l, y = y, w = r - l, h = m.row }
+            n = n + 1
+            if n < nTanks then tanks[n + 1] = b else rest[#rest + 1] = b end
+        end
+        y = y + m.row + P
+    end
+    return { tanks = tanks, rest = rest, box = box, target = target, tot = tot, w = W, h = math.max(0, y - P) }
+end
+function FG.DeckBlocks(nTanks, blocks, m, W, noTarget, cols, noTankRow)
+    m = m or FG.DECK_SIZES
+    noTankRow = noHole(noTankRow, nTanks, m)
+    local P = m.gap
+    W = W or (5 * m.cell + 4 * P)
     local top
-    if noTarget or W < FG.TOP_SPLIT or (noTankRow and nTanks == 0) then
+    if noTarget or W < FG.TOP_SPLIT * (m.k or 1) or (noTankRow and nTanks == 0) then
         top = FG.DeckPlaceSplit(nTanks, 0, false, m, W, noTarget, noTankRow)
     else
         top = FG.DeckPlace(nTanks, 0, true, m, W, noTarget)     -- the top row in equal shares, as a party's
@@ -341,7 +425,8 @@ function FG.DeckBlocks(nTanks, blocks, m, W, noTarget, cols, noTankRow)
     local y0 = 0
     for _, r in ipairs(top.tanks) do y0 = math.max(y0, r.y + r.h + P) end
     if top.target then y0 = math.max(y0, top.target.y + top.target.h + P) end
-    local n, G = #blocks, FG.BLOCK_GAP
+    local U = m.k or 1                                    -- (the ruler's places are screen pixels: these three are the window's)
+    local n, G, least = #blocks, math.floor(FG.BLOCK_GAP * U + 0.5), math.ceil(FG.BOX_MIN_W * U)
     local out, y = {}, y0
     if n > 0 then
         local minW = cols and m.cell or (5 * m.cell + 4 * P)
@@ -352,8 +437,8 @@ function FG.DeckBlocks(nTanks, blocks, m, W, noTarget, cols, noTankRow)
         local lineH = cols and (5 * m.row + 4 * P) or m.row
         -- the gap inside a block: closed at the floor so five boxes stay at least FG.BOX_MIN_W
         local Pi = P
-        if not cols and math.floor((bw - 4 * Pi) / 5) < FG.BOX_MIN_W then
-            Pi = math.max(0, math.floor((bw - 5 * FG.BOX_MIN_W) / 4))
+        if not cols and math.floor((bw - 4 * Pi) / 5) < least then
+            Pi = math.max(0, math.floor((bw - 5 * least) / 4))
         end
         for b = 1, n do
             local c, ln = (b - 1) % per, math.floor((b - 1) / per)
@@ -507,6 +592,7 @@ function FG.ByRole(roster)
             local ok, r = pcall(UnitGroupRolesAssigned, u)
             role = ok and NS.Plain(r) or nil
         end
+        if NS.RD and NS.RD.IsVip and NS.RD.IsVip(u) then role = "TANK" end   -- a VIP stands with the tanks (27 Dec)
         local rank = ROLE_RANK[role or ""] or 4
         -- THE RAID'S OWN WORD FOR IT. Classic raids rarely set LFG roles - the leader right-clicks
         -- someone and makes them Main Tank instead - so with roles alone a real raid night sorts
@@ -2072,6 +2158,7 @@ local function paintPercent(label, unit)
     return pcall(label.SetText, label, pct) and true or false
 end
 
+FG.PaintMissing, FG.PaintPercent = paintMissing, paintPercent      -- (the deck's number too: Yours.lua)
 --- Which text the cells carry: "missing", "percent" or "off".
 function FG.TextMode()
     local d = NS.DB and NS.DB()
@@ -2565,7 +2652,7 @@ FG.PVP_W = math.floor(FRAME_W / 2)       -- half a member cell: about square (Ar
 -- is the Felhunter's, found through FM.PET_SPELLS; a protection warrior's Pummel needs Berserker Stance (FG.KICK_STANCE).
 FG.KICK = {
     SHAMAN = { "Earth Shock" }, ROGUE = { "Kick" }, WARRIOR = { "Pummel", "Shield Bash" }, MAGE = { "Counterspell" },
-    PALADIN = { "Hammer of Justice" }, PRIEST = { "Silence" }, DRUID = { "Feral Charge", "Bash" },
+    PALADIN = { "Hammer of Justice" }, PRIEST = { "Silence" }, DRUID = { "Feral Charge (Bear)", "Feral Charge", "Bash" },
     WARLOCK = { "Spell Lock", "Death Coil" }, HUNTER = { "Scatter Shot" },
 }
 -- PUMMEL OR SHIELD BASH, BY STANCE: Pummel is Berserker Stance only (stance 3), Shield Bash Battle or Defensive with a
@@ -2588,7 +2675,7 @@ FG.KICK_DIM, FG.KICK_SIZE, FG.KICK_BOUNCE, FG.KICK_GAP = 0, 20, 1.35, 1
 --- layout asks again (FG.kickSpell = nil) so a spell learned since shows at the next roster change.
 function FG.KickSpell()
     if FG.kickSpell ~= nil then return FG.kickSpell or nil end
-    local okC, _, class = pcall(UnitClass, "player")
+    local okC, _, class = pcall(NS.UnitClass, "player")
     class = okC and NS.Plain(class) or nil
     for _, name in ipairs(FG.KICK[class or ""] or {}) do
         if NS.FM and NS.FM.BookIds and #NS.FM.BookIds(name) > 0 then FG.kickSpell = name return name end
@@ -2601,7 +2688,7 @@ end
 --- (FG.backupSpell), and again at each layout, with the interrupt.
 function FG.BackupSpell()
     if FG.backupSpell ~= nil then return FG.backupSpell or nil end
-    local okC, _, class = pcall(UnitClass, "player")
+    local okC, _, class = pcall(NS.UnitClass, "player")
     class = okC and NS.Plain(class) or nil
     local main = FG.KickSpell()
     for _, name in ipairs(FG.BACKUP[class or ""] or {}) do
@@ -2627,6 +2714,7 @@ function FG.BackupIcon() return iconOf(FG.BackupSpell()) end
 function FG.KickCast()
     local name = FG.KickSpell()
     if not name then return nil end
+    if name:sub(-1) == ")" then return name .. "()" end        -- (Forever's "Feral Charge (Bear)": the game would read the end as a rank)
     local ranks = NS.FM and NS.FM.Ranks and NS.FM.Ranks(name) or {}
     local low = ranks[1] and ranks[1].rank
     return (NS.FM and NS.FM.Cast) and NS.FM.Cast(name, low) or name
@@ -2634,7 +2722,7 @@ end
 
 --- The stance-picked kick as macro text aimed at `tok`, or nil (not a warrior, or not both trained).
 function FG.KickStanceMacro(tok)
-    local okC, _, class = pcall(UnitClass, "player")
+    local okC, _, class = pcall(NS.UnitClass, "player")
     local st = FG.KICK_STANCE[okC and NS.Plain(class) or ""]
     if not st or type(tok) ~= "string" or not (NS.FM and NS.FM.BookIds) then return nil end
     if #NS.FM.BookIds(st.first) == 0 or #NS.FM.BookIds(st.other) == 0 then return nil end
@@ -3748,7 +3836,11 @@ end
 --- bargain - but no census lists which ones, so the call is guarded and what happened is recorded
 --- for `/bish range` to report. A refusal leaves the cell bright, which is where it is today.
 FG.rangeSeen = nil        -- what the last read was: "plain", "secret", "refused" or "no spell"
-
+-- `f.dimToo` (the deck's resource bar, 27 Dec 2026) gets the same alpha: a hidden one is handed over twice, never read
+local function dimTo(f, a)
+    f:SetAlpha(a)
+    if f.dimToo then f.dimToo:SetAlpha(a) end
+end
 function FG.PaintRange(f, unit, cheap)
     -- WHO IS NEVER DIMMED (7 Oct 2026). Arn, with a mob beside him: "i target these and they are
     -- right next to me why are they dimmed" - his target a hostile Thistlefur, his tot himself.
@@ -3765,14 +3857,14 @@ function FG.PaintRange(f, unit, cheap)
     end
     if me then
         FG.rangeSeen = "self"
-        f:SetAlpha(1)
+        dimTo(f, 1)
         return 1, "self"
     end
     if f.mayBeHostile and UnitCanAttack then
         local okH, hostile = pcall(UnitCanAttack, "player", unit)
         if okH and not (NS.Secret and NS.Secret(hostile)) and hostile then
             FG.rangeSeen = "hostile"
-            f:SetAlpha(1)
+            dimTo(f, 1)
             return 1, "hostile"
         end
     end
@@ -3791,7 +3883,7 @@ function FG.PaintRange(f, unit, cheap)
     local range = (C_Spell and C_Spell.IsSpellInRange) or IsSpellInRange
     if not (range and spell) then
         FG.rangeSeen = "no spell"
-        f:SetAlpha(1)
+        dimTo(f, 1)
         return 1, "no spell"
     end
     -- THE ID FIRST, THE NAME AFTER. EllesmereUI passes ids to this call, and a name it cannot
@@ -3824,7 +3916,7 @@ function FG.PaintRange(f, unit, cheap)
     end
     if not asked then
         FG.rangeSeen = "refused"
-        f:SetAlpha(1)
+        dimTo(f, 1)
         return 1, "refused"
     end
     -- A SECRET ANSWER NEVER TOUCHES AN `if`. NS.Secret asks the client whether this value may be
@@ -3833,18 +3925,18 @@ function FG.PaintRange(f, unit, cheap)
         local curve = C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean
         if not curve then
             FG.rangeSeen = "secret, no curve"
-            f:SetAlpha(1)
+            dimTo(f, 1)
             return 1, "secret, no curve"
         end
         local made, alpha = pcall(curve, answer, 1, FG.Dim())
         if not made then
             FG.rangeSeen = "curve refused"
-            f:SetAlpha(1)
+            dimTo(f, 1)
             return 1, "curve refused"
         end
-        local drew = pcall(f.SetAlpha, f, alpha)
+        local drew = pcall(dimTo, f, alpha)
         FG.rangeSeen = drew and "secret" or "alpha refused"
-        if not drew then f:SetAlpha(1) end
+        if not drew then dimTo(f, 1) end
         return nil, FG.rangeSeen
     end
     -- the plain answer: the modern call says true/false, the old one 1/0, and anything that is
@@ -3852,7 +3944,7 @@ function FG.PaintRange(f, unit, cheap)
     local reach = (answer == 0 or answer == false) and FG.Dim() or 1
     -- nil from everything that could answer: nobody is dimmed, and /bish range says which it was
     if answer == nil then FG.rangeSeen = "no answer" else FG.rangeSeen = FG.rangeSeen == "unit" and "unit" or "plain" end
-    f:SetAlpha(reach)
+    dimTo(f, reach)
     return reach, FG.rangeSeen
 end
 
@@ -4331,6 +4423,7 @@ function FG.Start()
         if tt and tt.unit and tt:IsShown() then
             if tt.name then tt.name:SetText(FG.ShortName("targettarget")) end
             FG.Paint(tt)
+            if (all or doRange) and NS.FA then NS.FA.Ask(tt.auras) end      -- no aura news comes for it either (FA.Again)
         end
         FG.tickRange = nil              -- the tick is over; the next asker asks for itself
         FG.tickMaxAsked = nil
@@ -4348,6 +4441,9 @@ function FG.Start()
     for _, e in ipairs(FG.ALL_EVENTS) do isAll[e] = true end
     uev:SetScript("OnEvent", function(_, event, unit)
         if event == FG.RANGE_EVENT then FG.MarkRange(unit) return end
+        if event == "PLAYER_TARGET_CHANGED" and NS.FA then
+            for _, c in ipairs({ FG.target or false, FG.tot or false }) do if c then NS.FA.Ask(c.auras) end end
+        end
         if event == "PLAYER_REGEN_DISABLED" then FG.EndDrags() end   -- before the lockdown: a drag still on ends
         if FG.SPREAD_EVENTS[event] then FG.MarkAllSoon()
         elseif isAll[event] then FG.dirtyAll = true

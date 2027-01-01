@@ -90,7 +90,7 @@ local function ask(fn, ...)
 end
 local function combat() return InCombatLockdown and InCombatLockdown() and true or false end
 local function knows(spell) local FM = NS.FM return spell and FM and FM.Ranks and #FM.Ranks(spell) > 0 or false end
-local function tex(spell) return spell and C_Spell and ask(C_Spell.GetSpellTexture, spell) or nil end
+local function tex(spell) return spell and C_Spell and ask(NS.SpellPic, spell) or nil end
 local function colour(name)
     local T = _G.BiSTheme
     if T and T.rgb then return T.rgb(name) end
@@ -221,6 +221,7 @@ end
 function CR.AimButton(b)
     local def = b and b.def
     if not def or combat() then return false end
+    if def.kind == "give" then return NS.GF.Aim(b, true) end
     local left, shift = CR.Spells(def)
     local unit, rank
     if def.kind ~= "seal" then unit, rank = FU.Target(def.fam) end
@@ -232,6 +233,7 @@ function CR.AimButton(b)
         return unit and ("/cast [@" .. unit .. "] " .. s) or nil
     end
     local m1, m2 = cast(left), cast(shift)
+    if def.kind == "buff" and NS.GF then m1 = NS.GF.Walk(def.fam, unit, rank, m1) end      -- on to strangers (Gifts.lua)
     if m1 ~= b.m1 then
         b:SetAttribute("*type1", m1 and "macro" or nil)
         b:SetAttribute("*macrotext1", m1)
@@ -263,7 +265,8 @@ end
 function CR.Tip(b)
     if not (GameTooltip and b.def) then return end
     local def = b.def
-    GameTooltip:SetOwner(b, "ANCHOR_TOP")
+    if def.kind == "give" then return NS.GF.Tip(b) end
+    NS.RD.TipAt(b, "ANCHOR_TOP")
     GameTooltip:AddLine((b.left or (def.fam and def.fam.name) or "SEAL"):upper())
     if def.kind == "seal" then
         GameTooltip:AddLine("Click: cast it.  Hold Shift: choose another seal.", 1, 1, 1, true)
@@ -276,7 +279,7 @@ function CR.Tip(b)
         local left = FU.Left(b.unit, def.fam)
         GameTooltip:AddLine("Next: " .. nameOf(b.unit) .. (left and left > 0 and ("  (" .. CR.Clock(left) .. " left)") or "  (missing)"), 1, 1, 1, true)
     else
-        GameTooltip:AddLine("Nobody in reach needs it.", 1, 1, 1, true)
+        GameTooltip:AddLine(b.m1 == (NS.GF and NS.GF.LOOK) and "Your group has it. Keep pressing: each press goes to the next player near you without it." or "Nobody in reach needs it.", 1, 1, 1, true)
     end
     if b.shift then
         local id, n = FU.Reagent(def.fam)
@@ -319,13 +322,16 @@ function CR.Box(spec)
         if cd.SetDrawBling then cd:SetDrawBling(false) end
         if cd.SetHideCountdownNumbers then cd:SetHideCountdownNumbers(false) end
         if cd.SetCountdownAbbrevThreshold then pcall(cd.SetCountdownAbbrevThreshold, cd, CR.TIMER_FULL) end
-        if cd.HookScript then cd:HookScript("OnCooldownDone", function() CR.PaintTimers() end) end
+        if cd.HookScript then cd:HookScript("OnCooldownDone", function()
+            CR.PaintTimers()
+            if NS.RO then NS.RO.Ready(t, tex(spec.name)) end
+        end) end
         t.cd = cd
     end
     t.spec = spec
     t:HookScript("OnEnter", function(self)
         if not GameTooltip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        NS.RD.TipAt(self, "ANCHOR_TOP")
         GameTooltip:AddLine(spec.name:upper())
         local left = (CR.readyAt[spec.name] or 0) - now()
         GameTooltip:AddLine((left > 0 and ("Ready in " .. CR.Clock(left) .. ".  ") or "Ready.  ") .. CR.AimWords(spec), 1, 1, 1, true)
@@ -611,6 +617,7 @@ function CR.Over()
     return not combat() and over(CR.menu)
 end
 function CR.Show(b, stay)
+    if b and b.def and b.def.kind == "give" then return end
     if not (b and b.def and b:IsVisible()) then return false end
     if not stay and not (over(b) and ask(IsShiftKeyDown)) then return false end
     local lines = CR.MenuLines(b)

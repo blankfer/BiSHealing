@@ -318,7 +318,7 @@ end
 function FN.ArmRes(b)
     local res = NS.FM and NS.FM.ResSpell and NS.FM.ResSpell()
     if b.art and b.art.SetTexture and res and C_Spell and C_Spell.GetSpellTexture then
-        local ok, tex = pcall(C_Spell.GetSpellTexture, res)
+        local ok, tex = pcall(NS.SpellPic, res)
         if ok and tex then pcall(b.art.SetTexture, b.art, tex) end
     end
     if not b.word and b.CreateFontString then
@@ -379,6 +379,8 @@ do
             if NS.RD then NS.RD.resDirty = true end
         elseif e == "INCOMING_RESURRECT_CHANGED" then
             FN.HeardIncoming(u)
+            local RD, EN = NS.RD, NS.EN                          -- the res picture beside DEAD (EN.PaintRes), a fight too
+            for _, sp in ipairs(RD and EN and RD.spokes or {}) do if sp.unit == u and sp.en then EN.PaintStatus(sp) end end
         end
         FN.ResSoon()
     end)

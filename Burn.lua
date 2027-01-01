@@ -12,6 +12,10 @@
     hidden answer is "could not tell" and changes nothing);
   - the cast itself: UNIT_SPELLCAST_CHANNEL_START / _STOP and _SUCCEEDED carry the spell id - used only when it is
     PLAIN (a secret id is never compared).
+  ON THE NOTIFICATION ROW (27 Dec 2026, Arn: "save the health bar for other stuff"): where a box has the resource bar under
+  the health, both stand there and nothing of this touches the health: Hellfire = the row in orange, its picture and FIRE
+  (the game draws it), Life Tap = the mana bar bright with LIFE TAP on it. A box without that row keeps the look below.
+
   Only warlocks are looked at (the group's classes are plain), nothing is asked while none is in the group, and the
   half-second repaint runs only while one burns. `/bish burn` says what it last saw.
 
@@ -218,6 +222,19 @@ function BN.Parts(e)
     return B
 end
 
+--- Life Tap on the row (SG.Note): `lit` = the mana bar itself is the picture.
+BN.TAP_NOTE = { words = { "LIFE TAP", "TAP" }, col = { 1, 1, 1 }, lit = true, icon = 136126 }
+--- The old look's pieces away (the box has the row now).
+function BN.Clear(B)
+    if B.band:IsShown() then
+        B.band:Hide()
+        if B.pulse then B.pulse:Stop() end
+    end
+    for _, x in ipairs(B.edges) do x:Hide() end
+    B.tag:Hide()
+    if B.tapFace and NS.CU then NS.CU.FaceShow(B.tapFace, false) end
+end
+
 --- Paint one deck box's burn and tap (after EN.Paint has painted it; `mx` = his max health, untouched).
 function BN.Paint(sp, mx)
     local e = sp and sp.en
@@ -225,6 +242,17 @@ function BN.Paint(sp, mx)
     local unit, t = sp.unit, now()
     local left = BN.Sw("hell") and BN.Left(unit, t) or nil
     local tapOn = BN.Sw("tap") and BN.tap[unit] and BN.tap[unit] > t or false
+    local SG = NS.SG
+    if SG and SG.Row(sp) then
+        if e.burn then BN.Clear(e.burn) end
+        if tapOn or sp.tapNote then
+            sp.tapNote = tapOn or nil
+            SG.Note(sp, "tap", tapOn and BN.TAP_NOTE or nil)
+            NS.EN.FootLight(sp, tapOn)
+            if not tapOn then BN.tap[unit] = nil end
+        end
+        return left ~= nil or tapOn
+    end
     -- a box too small for the line under the name: the extra tags go first (Radar.lua RD.BoxRoom, BiS Cues sheet 7)
     if tapOn and NS.RD and NS.RD.BoxHas and not NS.RD.BoxHas(sp, "extras") then tapOn = false end
     if not left and not tapOn and not e.burn then return false end   -- (nothing made for a box that never burned)
@@ -581,17 +609,34 @@ function BN.Container(sp)
     local FA, e = NS.FA, sp and sp.en
     if not (e and e.box and FA and FA.Available and FA.Available() and FA.AddSlot) or fightNow() then return nil end
     local warlock = BN.Warlock(sp.unit) and BN.Sw("hell")
-    local c = sp.burnC
+    local c, SG = sp.burnC, NS.SG
+    local g = SG and SG.Row(sp) and SG.Geo(sp) or nil                 -- on the notification row, or (nil) on the health
+    local place = g and table.concat({ g.px, g.room, g.w or 0 }, "|") or "box"
+    if c and sp.burnPlace ~= place and not (SG and SG.Dragging()) then     -- it stands somewhere else now: made again there
+        if c.SetEnabled then pcall(c.SetEnabled, c, false) end
+        if c.Hide then pcall(c.Hide, c) end
+        c, sp.burnC, sp.burnUnit = nil, nil, nil
+    end
+    sp.burnGeo = sp.sgGeo
     if not c then
         if not warlock then return nil end
-        local ok, made = pcall(CreateFrame, "AuraContainer", nil, e.box, "CustomAuraContainerTemplate")
+        -- (the row lies under the health, outside the box, which cuts off whatever leaves it)
+        local ok, made = pcall(CreateFrame, "AuraContainer", nil, g and (sp.deckPlate or sp.heal) or e.box, "CustomAuraContainerTemplate")
         if not ok or not made then BN.drawSeen = "refused" return nil end
         c = made
-        c:SetAllPoints(e.box)
+        sp.burnPlace = place
+        c:SetAllPoints(g and g.row or e.box)
         local lvl = e.box.GetFrameLevel and e.box:GetFrameLevel()
+        if g then lvl = SG.Level(g.row, SG.HELL) - 5 end
         if type(lvl) == "number" and c.SetFrameLevel then c:SetFrameLevel(lvl + 5) end
-        local box, pip = e.box, sp.heal
+        local box, pip = g and g.row or e.box, not g and sp.heal or nil
         local init = function(button) BN.BadgeOn(button, box, pip, sp) end
+        if g then
+            local word, size, tw = SG.Fit({ NS.CU and NS.CU.Word("hell") or "FIRE", "FIRE" }, g.room, g.tall, g.row)
+            local sign = { col = SG.COL.fire, edge = SG.COL.fire, word = word, size = size, pw = word and math.ceil(tw) + 4 }
+            init = FA.Placed(function(b) SG.Dress(b, sp, g, sign, SG.Level(g.row, SG.HELL)) BN.drawn = (BN.drawn or 0) + 1 end,
+                g.px, "LEFT", g.row, g.x, g.y)
+        end
         local flash = function(button) BN.FlashOn(button, box, pip) end
         -- HELPFUL ONLY (21 Nov 2026, Arn: "he was not hellfiring in those pictures" - a HARMFUL slot beside it lit his box
         -- in Zul'Farrak with no Hellfire up: the debuff side seems to show ANY debuff, filter or not; Hellfire is his own
@@ -619,9 +664,9 @@ if EN and EN.Paint then
     EN.Paint = function(sp, ...)
         local done = paint(sp, ...)
         -- the game-drawn burning box: only while a warlock is with you, and only re-pointed when the box changed hands
-        if done and BN.armed and sp and sp.unit and (not sp.burnC or sp.burnUnit ~= sp.unit or sp.burnC.bisOn ~= BN.Sw("hell"))
-            and not fightNow() then BN.Container(sp) end
-        if done and sp and sp.unit and (BN.on[sp.unit] or BN.tap[sp.unit] or (sp.en and sp.en.burn)) then
+        if done and BN.armed and sp and sp.unit and (not sp.burnC or sp.burnUnit ~= sp.unit or sp.burnC.bisOn ~= BN.Sw("hell")
+            or not sp.sgGeo or sp.burnGeo ~= sp.sgGeo) and not fightNow() then BN.Container(sp) end
+        if done and sp and sp.unit and (BN.on[sp.unit] or BN.tap[sp.unit] or sp.tapNote or (sp.en and sp.en.burn)) then
             local okM, mx = pcall(UnitHealthMax, sp.unit)
             BN.Paint(sp, okM and mx or nil)
         end

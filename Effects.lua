@@ -375,7 +375,7 @@ FX.castEv:SetScript("OnEvent", function(_, event, _, a2, a3, a4)
 end)
 FX.combatEv:SetScript("OnEvent", function(_, _, unit, action) FX.Heard(unit, action) end)
 pcall(FX.loginEv.RegisterEvent, FX.loginEv, "PLAYER_LOGIN")
-FX.loginEv:SetScript("OnEvent", function() FX.Stamp() FX.Arm() end)
+FX.loginEv:SetScript("OnEvent", function() FX.Stamp() if NS.TB and NS.TB.OldDeck then NS.TB.OldDeck() end FX.Arm() end)
 -- a switch flipped (RD.SetSw / RD.SwPreset / RESET all go through RD.SwApply): listen, or stop
 if RD and RD.SwApply then
     local swApply = RD.SwApply
@@ -572,7 +572,7 @@ function FX.DrawMend(prev, sp, left)
     if left then
         local fs = take(it, "label")
         fs:ClearAllPoints()
-        fs:SetPoint("BOTTOMRIGHT", sp.deckPlate, "TOPRIGHT", -2, 2)
+        fs:SetPoint("BOTTOMLEFT", sp.deckPlate, "TOPLEFT", 2, 2)
         fs:SetText(tostring(left))
     end
     FX.lastDraw = { kind = "mend", item = it }

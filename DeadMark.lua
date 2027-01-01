@@ -53,7 +53,7 @@ local function knows(spell)
 end
 local function tex(spell)
     if not (spell and C_Spell and C_Spell.GetSpellTexture) then return nil end
-    local ok, t = pcall(C_Spell.GetSpellTexture, spell)
+    local ok, t = pcall(NS.SpellPic, spell)
     return ok and t or nil
 end
 
@@ -149,6 +149,21 @@ local function hideMark(sp)
 end
 
 --- One box: the mark, its light, the Rebirth button's face. Answers "lit" / "dim" / nil (no mark).
+--- Where the mark stands: the middle of the bar, or (the ruler's boxes) at its left, who is ressing behind it.
+function DM.Stand(m, e, at, key)
+    m.at = key or nil
+    m:ClearAllPoints()
+    m.who:ClearAllPoints()
+    if not at then
+        m:SetPoint("CENTER", e.bar, "CENTER", 0, 0)
+        m.who:SetFont(DM.FONT, 10, "OUTLINE")
+        m.who:SetPoint("BOTTOMRIGHT", e.bar, "BOTTOMRIGHT", -2, 2)
+        return
+    end
+    m:SetPoint("LEFT", e.bar, "LEFT", at.x, at.y)
+    m.who:SetFont(NS.RU.FONT, at.least, "")
+    m.who:SetPoint("LEFT", m, "RIGHT", 4 * at.m.u, 0)
+end
 function DM.Paint(sp)
     local e = sp and sp.en
     if not e then return nil end
@@ -156,8 +171,9 @@ function DM.Paint(sp)
     if not (DM.On() and unit and e.box:IsShown()) then hideMark(sp) return nil end
     local okP, isPlayer = pcall(UnitIsPlayer, unit)
     if not (okP and plain(isPlayer) == true) then hideMark(sp) return nil end   -- a dead mob or pet: no res for it
+    if NS.IsPlayer and NS.IsPlayer(unit) then hideMark(sp) return nil end       -- you cannot res yourself: the word DEAD (30 Dec 2026, his own box)
     local dead, hidden = DM.Dead(unit)
-    if not dead then hideMark(sp) return nil end
+    if not hidden and not dead then hideMark(sp) return nil end          -- (a hidden answer may not be tested)
     local fight = combat()
     local reb = DM.Rebirth()
     local spell = (fight and reb) and DM.REBIRTH or (DM.Spell() or (reb and DM.REBIRTH) or nil)
@@ -188,7 +204,10 @@ function DM.Paint(sp)
     local h = e.bar.GetHeight and e.bar:GetHeight()
     if type(h) ~= "number" or h <= 0 then h = DM.ICON_MAX + 4 end
     local s = math.max(DM.ICON_MIN, math.min(DM.ICON_MAX, h - 4))
+    local at = sp.ru and NS.RU.At(sp, true) or nil
+    if at then s = at.pic end
     if m.size ~= s then m:SetSize(s, s) m.size = s end
+    if m.at ~= (at and sp.ru) then DM.Stand(m, e, at, at and sp.ru) end
     local t = icon(spell)
     if t ~= m.tex then m.icon:SetTexture(t) m.tex = t end
     if m.icon.SetDesaturated then m.icon:SetDesaturated(not lit) end
@@ -204,7 +223,15 @@ function DM.Paint(sp)
     end
     m:Show()
     -- the DEAD word steps aside for the icon (the word comes back when the mark goes: its cache is cleared)
-    if e.status and e.status.word == "DEAD" then e.status:Hide() e.status.word = nil end
+    if sp.ru and not hidden then NS.RU.Fill(e.bg, NS.RU.DEAD) end
+    -- ITS DARK GROUND GOES WITH IT, and `false` = "paint again": with nil a revived person's box looked settled and kept a black
+    -- patch and the grey of the dead (29 Dec 2026, his raid pictures)
+    if e.status and e.status.word == "DEAD" then
+        e.status:Hide()
+        if e.status.ruBack then e.status.ruBack:Hide() end
+        e.status.word = false
+    end
+    if e.res then e.res:Hide() end                                       -- (this mark says who is ressing)
     -- the Rebirth button's face, the same way
     local r = sp.rezBtn
     if r and r.face then
@@ -248,7 +275,7 @@ end
 function DM.RowButton(sp, size, lvl)
     if not combat() and RD.Sw("rez") then DM.Learn() end         -- (a layout: what you know, read again)
     local r = sp and sp.rezBtn
-    local want = not combat() and DM.On() and DM.Rebirth() and sp and sp.unit and size and size > 0
+    local want = not combat() and DM.On() and DM.Rebirth() and sp and sp.unit and size and size > 0 and not (NS.IsPlayer and NS.IsPlayer(sp.unit))
     if not want then
         if r and not combat() then r:Hide() r:SetAttribute("*type1", nil) r:SetAttribute("*macrotext1", nil) end
         return nil
@@ -266,7 +293,7 @@ function DM.RowButton(sp, size, lvl)
         sp.rezBtn = r
     end
     r:SetSize(size, size)
-    if type(lvl) == "number" then r:SetFrameLevel(lvl + 3) end      -- the kick's and the cures' own level
+    if type(lvl) == "number" then r:SetFrameLevel(lvl + RD.ROW_UP + 1) end      -- the kick's and the cures' own level
     local macro = "/cast [@" .. sp.unit .. ",help,dead] " .. DM.REBIRTH
     if r.macro ~= macro then
         r:SetAttribute("*type1", "macro")
@@ -275,6 +302,27 @@ function DM.RowButton(sp, size, lvl)
     end
     r:Show()
     return r
+end
+
+--- The dead have no use for their mana: its row goes quiet under the Rebirth button, seen only with the button's face (30 Dec
+--- 2026, Arn's own screenshot: the picture lay on the "%"). On the row's level, under every sign, cast and cure. Out of a fight.
+function DM.Quiet(r, foot)
+    if not (r and r.face) or combat() then return false end
+    if not foot then if r.quiet then r.quiet:Hide() end return false end
+    local q = r.quiet
+    if not q then
+        q = CreateFrame("Frame", nil, r.face)
+        q.tex = q:CreateTexture(nil, "BACKGROUND")
+        q.tex:SetAllPoints(q)
+        r.quiet = q
+    end
+    q:ClearAllPoints()
+    q:SetAllPoints(foot)
+    local lvl = foot.GetFrameLevel and foot:GetFrameLevel()
+    if type(lvl) == "number" then q:SetFrameLevel(lvl + 1) end
+    NS.RU.Fill(q.tex, NS.RU.FOOT)
+    q:Show()
+    return true
 end
 
 -- ------------------------------------------------------------------ hooks and events

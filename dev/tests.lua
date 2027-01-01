@@ -60,11 +60,18 @@ local function secretNumber()
     secretNumbers[s] = true
     return s
 end
+-- A SECRET YES / NO (29 Dec 2026): the game refuses even `if` on one (dev/strict.py refuses it too; plain Lua cannot).
 do
-    local rawType = type
+    local rawType, secretBools = type, setmetatable({}, { __mode = "k" })
+    function secretMeta.yesno()
+        local s = setmetatable({}, secretMeta)
+        secretBools[s] = true
+        return s
+    end
     _G.type = function(v)
         if secretStrings[v] then return "string" end
         if secretNumbers[v] then return "number" end
+        if secretBools[v] then return "boolean" end
         return rawType(v)
     end
 end
@@ -206,6 +213,7 @@ local function newFrame(kind, name, parent)
         self.__unitFilter[e] = units
     end
     function f:UnregisterEvent(e) if self.__events then self.__events[e] = nil end end
+    function f:IsEventRegistered(e) return self.__events ~= nil and self.__events[e] == true end
     function f:SetAttribute(k, v) self.__attrs[k] = v end
     function f:GetAttribute(k) return self.__attrs[k] end
     -- (23 Nov 2026: OnShow / OnHide run, as the client's do - a tag hidden by its own timer put the cue back only in the client)
@@ -292,6 +300,9 @@ local function newFrame(kind, name, parent)
             function a:SetScaleTo(x, y) self.scaleTo = { x, y } end
             function a:SetOrigin(p, x, y) self.origin = p end
             function a:SetOrder(n) self.order = n end
+            function a:SetOffset(x, y) self.offset = { x, y } end
+            function a:SetStartDelay(v) self.startDelay = v end
+            function a:SetEndDelay(v) self.endDelay = v end
             self.anims[#self.anims + 1] = a
             return a
         end
@@ -345,6 +356,7 @@ local function newFrame(kind, name, parent)
     function f:GetValue() return self.__value end
     function f:GetMinMaxValues() return self.__min, self.__max end
     function f:SetStatusBarColor(r, g, b, a) self.__color = { r, g, b, a } end   -- the client keeps the alpha too
+    function f:GetStatusBarColor() return unpack(self.__color or { 1, 1, 1, 1 }) end
     -- A STATUS BAR HAS A FILL TEXTURE, and hands back the same one every time (7 Oct 2026). This was
     -- an auto no-op answering nil, so every "anchored to the end of the fill" in the suite was
     -- anchored to nil - and the overheal's tick, which is built only when the fill answers, was
@@ -383,10 +395,12 @@ local function newFrame(kind, name, parent)
     -- options' preview) died here on "index a nil value" - a mock harsher than the client is a lie too.
     function f:CreateLine()
         local l = autoMethods({ __shown = true })
-        function l:SetStartPoint(_, _, x, y) self.from = { x, y } end
-        function l:SetEndPoint(_, _, x, y) self.to = { x, y } end
+        function l:SetStartPoint(p, on, x, y) self.from, self.fromAt = { x, y }, { p, on } end
+        function l:SetEndPoint(p, on, x, y) self.to, self.toAt = { x, y }, { p, on } end
         function l:SetVertexColor(r, g, b, a) self.color = { r, g, b, a } end
         function l:SetThickness(w) self.thick = w end
+        self.__lines = self.__lines or {}
+        self.__lines[#self.__lines + 1] = l
         -- and its alpha, as the client's does (10 Nov 2026: the radar's view button shows one sign or the other)
         function l:SetAlpha(a) self.__alpha = a end
         function l:GetAlpha() return self.__alpha end
@@ -465,21 +479,46 @@ local function newFrame(kind, name, parent)
         -- (the mouse window in the morning, the grid header in the afternoon).
         -- AND WHERE IT IS ANCHORED: "does the name stop where the number starts" is only a
         -- question if a label remembers what it was pinned to
+        -- NO FONT, NO WORDS (28 Dec 2026, live, the tablet's pretend party: "FontString:SetText(): Font not set" and nobody but the
+        -- first of them on the page). The client throws at a label that was given no template and no font yet; so does this one,
+        -- and it keeps a list, so a pcall around the painter hides nothing.
+        local hasFont = template ~= nil
+        local function needsFont(what)
+            if hasFont then return end
+            local at = (debug.traceback("", 3):match("\n%s*([^\n]-%.lua:%d+)[^\n]*") or "?")
+            STATE.fontless = STATE.fontless or {}
+            STATE.fontless[at] = true
+            error("FontString:" .. what .. "(): Font not set", 3)
+        end
         local fs = autoMethods({
-            SetText = function(self2, t) self2.__text = t end,
+            -- ONCE HIDDEN, ALWAYS HIDDEN (live 29 Dec 2026, Alterac Valley, 67 times): a label that has held a secret text goes on answering a secret for its text and
+            -- its width, with a plain word on it long after. The mock forgot it with the next word, and the deck was left half laid out.
+            SetText = function(self2, t)
+                needsFont("SetText")
+                if getmetatable(t) == secretMeta then self2.__stuck = true end
+                self2.__text = t
+            end,
             -- THE FORMAT SETTER, which is how a secret number reaches the screen without anybody
             -- reading it: the client does the formatting. EllesmereUI's healer mana is one line of
             -- exactly this, and it is the whole reason "nobody can show another player's mana"
             -- turned out to be wrong. It records what it was GIVEN, including a secret, so a test
             -- can tell "drew the value" from "drew nothing".
             SetFormattedText = function(self2, fmt, v)
+                needsFont("SetFormattedText")
                 if STATE.formatRefusesSecret and getmetatable(v) == secretMeta then
                     error("SetFormattedText: this client refuses a secret here", 2)
                 end
                 self2.__formatted = { fmt, v }
                 self2.__text = getmetatable(v) == secretMeta and "(secret)" or tostring(v)
             end,
-            GetText = function(self2) return self2.__text end,
+            -- (Lua lets a table meet a string in `==` without a word, the client does not: nothing of ours may ask such a label at all)
+            GetText = function(self2)
+                if self2.__stuck then error("GetText: this label has held a secret text, its answer is one", 2) end
+                return self2.__text
+            end,
+            -- recorded (27 Dec 2026): a label fades as a frame does; the client's starts at 1
+            SetAlpha = function(self2, a) self2.__alpha = a end,
+            GetAlpha = function(self2) return self2.__alpha or 1 end,
             -- recorded (17 Oct 2026): "is the name centred beside the cure column" needs an answer
             SetJustifyH = function(self2, j) self2.__justify = j end,
             SetJustifyV = function(self2, j) self2.__justifyV = j end,
@@ -498,6 +537,8 @@ local function newFrame(kind, name, parent)
             end,
             -- a width, as the client always gives one: ~5px a character at the small font
             GetStringWidth = function(self2)
+                if self2.__stuck then return secretNumber(#tostring(self2.__text or "") * 5) end
+                if _G.__RULER then return _G.__RULER(self2) end      -- (a truer ruler while a check wants one)
                 return type(self2.__text) == "string" and #self2.__text * 5 or 0
             end,
             SetPoint = function(self2, ...) self2.points = self2.points or {}
@@ -517,11 +558,13 @@ local function newFrame(kind, name, parent)
             GetParent = function(self2) return self2.__parent end,
             __size   = FONT_SIZE[template or ""] or 12,
             -- the font FILE is kept too, as the client keeps it (8 Nov 2026: "which type is this label in" for the cockpit)
-            SetFont  = function(self2, file, size)
-                self2.__fontFile = file
+            SetFont  = function(self2, file, size, flags)
+                hasFont = true
+                self2.__fontFile, self2.__flags = file, flags or ""      -- (outlined letters: the deck wants none, 27 Dec)
                 if type(size) == "number" then self2.__size = size end
             end,
             SetFontObject = function(self2, o)
+                hasFont = true
                 self2.__fontFile = nil
                 self2.__size = FONT_SIZE[o] or (type(o) == "table" and o.__size) or self2.__size
             end,
@@ -538,6 +581,11 @@ local function newFrame(kind, name, parent)
     -- would read it as "nothing typed", and the suite would call that a pass while the player's
     -- 567458 sat in the box in front of them. The client's own box answers "" when it is empty,
     -- never nil, and takes digits only once SetNumeric is on - so this one does the same.
+    -- A BUTTON SAYS ITS WORD BACK (15 Dec 2026): the client's Button has SetText / GetText (nil when never set)
+    if kind == "Button" then
+        function f:SetText(t) self.__text = t ~= nil and tostring(t) or nil end
+        function f:GetText() return self.__text end
+    end
     if kind == "EditBox" then
         f.__text = ""
         function f:SetText(t)
@@ -591,7 +639,7 @@ _G.UnitName = function(u) return "Name-" .. tostring(u) end
 -- EVERY UNIT HAD THE SAME CLASS (17 Oct 2026): this answered "Shaman" whoever was asked, so "res the
 -- mage before the warrior" had no answer. STATE.classes[unit] is that unit's class; you stay a shaman.
 _G.UnitClass = function(u)
-    if STATE.classSecret then return secret(), secret() end
+    if STATE.classSecret then return secretString(), secretString() end
     local c = STATE.classes and u and STATE.classes[u]
     if c then return c, c end
     return "Shaman", "SHAMAN"
@@ -604,7 +652,7 @@ _G.UnitHasIncomingResurrection = function(u) return STATE.resComing and STATE.re
 STATE.hostile = {}
 STATE.hostileSecret = false
 _G.UnitCanAttack = function(_, u)
-    if STATE.hostileSecret then return secret() end
+    if STATE.hostileSecret then return secretMeta.yesno() end
     return STATE.hostile[u] and true or false
 end
 -- WHO IS IT (8 Nov 2026, PvP mode's team focus). The client answers a GUID for a unit that exists and
@@ -629,21 +677,21 @@ end
 -- a measurement, so the mock answers plainly unless a test asks it not to.
 STATE.offline = {}
 _G.UnitIsConnected = function(u)
-    if STATE.connectedSecret then return secret() end
+    if STATE.connectedSecret then return secretMeta.yesno() end
     return not STATE.offline[u]
 end
 -- AWAY FROM THE KEYBOARD, which EllesmereUI's frames also show. Their note is what sets this one
 -- apart from dead and offline: "only UnitIsAFK can be secret" - so the mock can be told to hide it.
 STATE.afk = {}
 _G.UnitIsAFK = function(u)
-    if STATE.afkSecret then return secret() end
+    if STATE.afkSecret then return secretMeta.yesno() end
     return STATE.afk[u] and true or false
 end
 _G.UnitIsDeadOrGhost = function(u)
-    if STATE.deadSecret then return secret() end       -- a secret BOOLEAN, in combat
+    if STATE.deadSecret then return secretMeta.yesno() end       -- a secret BOOLEAN, in combat
     return STATE.dead[u] and true or false
 end
-_G.UnitHealth = function() return secret() end
+_G.UnitHealth = function() return secretNumber() end
 _G.UnitHealthMax = function(u) if u == "player" then return 297 end return secretNumber() end
 -- YOUR OWN MANA (8 Nov 2026, the radar's fuel gauge). Measured on the beta: UnitPower is SECRET (GetPowerTypeSecrecy(0)
 -- = 2), so it answers a secret that says "number" to type(), always. UnitPowerMax was never measured: it answers plain
@@ -664,7 +712,7 @@ STATE.rangeAsked = {}
 STATE.rangeNil = false          -- the client declining to answer, which is a real shape
 _G.IsSpellInRange = function(ident, u)
     STATE.rangeAsked[#STATE.rangeAsked + 1] = ident
-    if STATE.rangeSecret then return secret() end
+    if STATE.rangeSecret then return secretMeta.yesno() end
     if STATE.rangeNil then return nil end
     -- a spell that cannot be used on that unit answers NIL, not "in range" - a heal on a mob
     -- (7 Oct 2026: Arn's hostile target was dimmed; the mock had answered 1 for anyone at all)
@@ -681,10 +729,10 @@ STATE.unitRange = {}
 _G.UnitInRange = function(u)
     -- in combat BOTH answers are secret (Arn's BugGrabber, 7 Oct: checked=<secret boolean>)
     if STATE.unitRangeBothSecret then
-        STATE.lastChecked = secret()
-        return secret(), STATE.lastChecked
+        STATE.lastChecked = secretMeta.yesno()
+        return secretMeta.yesno(), STATE.lastChecked
     end
-    if STATE.unitRangeSecret then return secret(), true end
+    if STATE.unitRangeSecret then return secretMeta.yesno(), true end
     local grouped = u == "player" or tostring(u):match("^party%d") or tostring(u):match("^raid%d")
     if not grouped then return false, false end
     if STATE.unitRange[u] == nil then return nil end
@@ -696,7 +744,7 @@ _G.C_CurveUtil.EvaluateColorValueFromBoolean = function(b, whenTrue, whenFalse)
     if getmetatable(b) == secretMeta then
         -- a secret in, a secret out: the client knows which one it picked and we do not
         if STATE.curveRefuses then error("the curve refuses this value", 2) end
-        return secret()
+        return secretNumber()
     end
     if type(b) ~= "boolean" then error("EvaluateColorValueFromBoolean needs a boolean", 2) end
     return b and whenTrue or whenFalse
@@ -751,7 +799,7 @@ _G.C_Secrets = {
 -- bar and useless for a dead flag that has to go in an `if`.
 _G.UnitGetIncomingHeals = function(u)
     if STATE.incoming[u] == nil then return nil end
-    if STATE.incomingSecret then return secret() end
+    if STATE.incomingSecret then return secretNumber() end
     return STATE.incoming[u]
 end
 -- THE SHIELD. The client answers with a number that may be secret, exactly like an incoming heal -
@@ -759,13 +807,13 @@ end
 -- probe) made the whole absorb path untestable: the branch simply never ran.
 _G.UnitGetTotalAbsorbs = function(u)
     if STATE.absorb[u] == nil then return nil end
-    if STATE.absorbSecret then return secret() end
+    if STATE.absorbSecret then return secretNumber() end
     return STATE.absorb[u]
 end
 -- HEALING THEY CANNOT TAKE (8 Nov 2026): the heal absorb, the same shape and the same secrecy as the shield
 _G.UnitGetTotalHealAbsorbs = function(u)
     if STATE.healAbsorb[u] == nil then return nil end
-    if STATE.healAbsorbSecret then return secret() end
+    if STATE.healAbsorbSecret then return secretNumber() end
     return STATE.healAbsorb[u]
 end
 _G.issecretvalue = function(v) return getmetatable(v) == secretMeta end
@@ -866,6 +914,7 @@ _G.CreateFrameUnguarded = function(kind, name, parent, template)
         c.slots, c.unit, c.enabled = {}, nil, false
         function c:SetUnit(u) self.unit = u end
         function c:SetEnabled(v) self.enabled = v and true or false end
+        function c:UpdateAllAuras() self.looks = (self.looks or 0) + 1 end
         -- the slot's order, as the client's (ForeverAuras sets it so): method + direction, kept per slot key
         function c:SetAuraSlotSortMethod(k, m, dir) self.sorts = self.sorts or {} self.sorts[k] = { m, dir } end
         function c:SetFrameLevel(l) self.__level = l end
@@ -885,6 +934,9 @@ _G.CreateFrameUnguarded = function(kind, name, parent, template)
                 -- (12 Oct 2026, the shield's charges: EllesmereUI, ForeverAuras use it)
                 function slot:SetApplicationCount(fs, o) self.countText, self.countOpts = fs, o end
                 function slot:SetMouseClickEnabled(v) self.clicks = v end
+                function slot:SetIcon(t) self.pic = t end
+                function slot:SetDurationText(fs, o) self.timeText, self.timeOpts = fs, o end
+                function slot:SetDurationBar(bar, o) self.timeBar, self.timeBarOpts = bar, o end
             end
             -- A SLOT THE CLIENT WILL NOT LET US TOUCH (6 Oct 2026, 0.8.1 on a player's own PC):
             -- "Auras.lua:317: calling 'SetSize' on bad self (Attempt to access forbidden object
@@ -918,15 +970,36 @@ _G.CreateFrameUnguarded = function(kind, name, parent, template)
             -- buff is on - initializeFrame is the client handing over a button it just made for
             -- an aura. STATE.lazyAuras = that client; the eager call stays for the older checks.
             if opts and opts.initializeFrame then
+                -- WHAT WE PUT IN IT IS SHUT TOO (29 Dec 2026, live: a texture of ours in the cure's button, coloured again at a press, "Attempt
+                -- to access forbidden object ... SetColorTexture", 25 times in an evening). Always on: once handed over, every picture and
+                -- word in it refuses. A pcall round it still counts nothing: only a throw nobody catches fails a check.
+                local function shut()
+                    for _, r in ipairs(slot.__regions or {}) do
+                        for _, m in ipairs({ "SetColorTexture", "SetTexture", "SetAtlas", "SetVertexColor", "SetTexCoord", "SetSize", "SetWidth", "SetHeight", "SetPoint", "ClearAllPoints",
+                                             "SetAllPoints", "Show", "Hide", "SetShown", "SetAlpha", "SetText", "SetFont", "SetTextColor" }) do
+                            if r[m] then r[m] = function() STATE.shutTouched = (STATE.shutTouched or 0) + 1 error("Attempt to access forbidden object from code tainted by an AddOn - Usage: self:" .. m, 2) end end
+                        end
+                    end
+                end
                 if STATE.lazyAuras then
                     local init = opts.initializeFrame
-                    slot.__init = function(...) STATE.inInit = true local r = init(...) STATE.inInit = false return r end
+                    slot.__init = function(...) STATE.inInit = true local r = init(...) STATE.inInit = false shut() return r end
                 else
                     STATE.inInit = true
                     opts.initializeFrame(slot)
                     STATE.inInit = false
+                    shut()
                 end
             end
+            -- A CONTAINER HAS NO SIZE OF ITS OWN (28 Dec 2026, a druid live: the pictures of their heals over time hung fifteen pixels
+            -- too low, over the mana). The client shrinks it whatever SetSize said, so a button must hang on the edges the container
+            -- itself stands on. Every slot of the whole suite is held to it; the answer is asked at the end.
+            local on, by = slot.points and slot.points[#slot.points], self.points
+            if on and on[2] == self and by and #by == 1 then
+                local function edges(p) p = tostring(p) return (p:match("TOP") or p:match("BOTTOM") or "-") .. (p:match("LEFT") or p:match("RIGHT") or "-") end
+                if edges(on[1]) ~= edges(by[1][1]) then STATE.hung = STATE.hung or {} STATE.hung[tostring(key):gsub("%d+$", "")] = edges(on[1]) .. " in " .. edges(by[1][1]) end
+            end
+            STATE.hungAsked = (STATE.hungAsked or 0) + (on and 1 or 0)
             return slot
         end
         CONTAINERS[#CONTAINERS + 1] = c
@@ -937,6 +1010,12 @@ _G.CreateFrameUnguarded = function(kind, name, parent, template)
     if type(made) == "table" and type(template) == "string" and template:find("Secure", 1, true) then
         made.__secure = true
         if type(parent) == "table" then parent.__secureKids = true end
+    end
+    if type(made) == "table" then                                    -- (a secure button's click room cannot change in a fight)
+        function made:SetHitRectInsets(l, r, t, b)
+            if self.__secure and STATE.inCombat then error("SetHitRectInsets: refused in a fight", 2) end
+            self.__hit = { l, r, t, b }
+        end
     end
     -- A COOLDOWN FRAME, as the client's: it takes a duration object (secret or not) and runs the sweep itself
     if type(made) == "table" and kind == "Cooldown" then
@@ -1008,7 +1087,7 @@ _G.C_Spell.GetSpellTexture = function() return "Interface\Icons\INV_Misc_Questio
 -- health and auras. STATE.roles is what this character's party would answer; STATE.roleSecret
 -- makes the client hand back a secret instead, the way it does once the pull starts.
 _G.UnitGroupRolesAssigned = function(unit)
-    if STATE.roleSecret then return secret() end
+    if STATE.roleSecret then return secretString() end
     return STATE.roles and STATE.roles[unit] or "NONE"
 end
 
@@ -1021,7 +1100,7 @@ _G.CurveConstants = { ScaleTo100 = "scale100" }
 _G.UnitPowerPercent = function(unit, powerType, _, scale)
     if STATE.powerNoCall then error("no such call on this client", 2) end
     STATE.powerAsked = powerType                     -- which power was asked (the name header: mana / rage / energy)
-    if STATE.powerSecret then return secret() end
+    if STATE.powerSecret then return secretNumber() end
     return (STATE.power and STATE.power[unit]) or 100
 end
 STATE.power = {}
@@ -1314,6 +1393,11 @@ do
     toc:close()
 end
 ok(#LOADED >= 8, "the TOC's files all load: " .. #LOADED)
+-- THE SPARE MACRO (Keep.lua, FK.Needed): these tests were written for a game that gives no saved file back, and still play it; the section KEEPFILE plays the one there is
+STATE.fkReal = { Needed = NS.FK.Needed, FileBack = NS.FK.FileBack }
+NS.FK.Needed, NS.FK.FileBack = function() return true end, function() return false end
+-- TWO DECKS (27 Dec 2026): everything up to THE RULER'S DECK at the end checks the old one (`/bish deck old`)
+NS.RU.old = true
 
 -- THE GLOBALS THE ADDON MAKES BY LOADING, and nothing else (16 Oct 2026, with the API). A named
 -- frame lands in _G in the client as here, so those are not counted; everything else must be on
@@ -1325,7 +1409,7 @@ local ALLOWED_GLOBALS = {
     -- it here (the source check "no file writes a Blizzard global outright" guards the client side)
     SlashCmdList = true,
     -- the res key's line in the game's Key Bindings, under BiS>Keybinds (ResList.lua + Bindings.xml, 14 Dec 2026)
-    BINDING_HEADER_BISHEALING = true, ["BINDING_NAME_CLICK BiSHealingResNext:LeftButton"] = true,
+    BINDING_HEADER_BISHEALING = true, BINDING_NAME_BISHEALING_VIP = true, ["BINDING_NAME_CLICK BiSHealingResNext:LeftButton"] = true,
 }
 do
     local leaked = {}
@@ -2006,7 +2090,7 @@ do
        "a message or sender the client hides (chat lockdown) is dropped, never guessed")
     -- a corpse whose NAME is hidden cannot be matched: it stays DEAD
     FZ.OnMessage("BiSInn", "4|RCLAIM|Kumlust", "PARTY", "Chain")
-    _G.UnitName = function() return secret() end
+    _G.UnitName = function() return secretString() end
     ok(FG.StatusWord("party1") == "DEAD", "a hidden name is never matched to a claim")
     _G.UnitName = function(u) return NAMES[u], nil end
     -- LEAN: another addon's chatter costs one question each
@@ -2026,7 +2110,7 @@ do
     local keepCI = _G.C_ChatInfo
     _G.C_ChatInfo = { InChatMessagingLockdown = function() return true end }
     local okL, whyL = RC.MaySend()
-    _G.C_ChatInfo = { InChatMessagingLockdown = function() return secret() end }
+    _G.C_ChatInfo = { InChatMessagingLockdown = function() return secretMeta.yesno() end }
     local okS = RC.MaySend()
     _G.C_ChatInfo = { AreOutgoingAddonChatMessagesRestricted = function() return true end }
     local okB, whyB = RC.MaySend()
@@ -2891,7 +2975,7 @@ do
     local CLASS = { raid1 = "MAGE", raid4 = "ROGUE", raid3 = "WARRIOR", raid5 = "PRIEST",
                     raid2 = "PRIEST", raid7 = "DRUID", raid6 = "HUNTER" }
     _G.UnitClass = function(u)
-        if STATE.classSecret then return secret(), secret() end
+        if STATE.classSecret then return secretString(), secretString() end
         return CLASS[u] or "Shaman", CLASS[u] or "SHAMAN"
     end
     local mixed = table.concat(FG.ByRole(raid), " ")
@@ -2905,7 +2989,7 @@ do
     -- needs a mixed group: one rogue, one hidden, one mage, all three in the damage band.
     STATE.roles.raid6 = "DAMAGER"
     _G.UnitClass = function(u)
-        if u == "raid6" then return secret(), secret() end        -- this one only
+        if u == "raid6" then return secretString(), secretString() end        -- this one only
         return CLASS[u] or "Shaman", CLASS[u] or "SHAMAN"
     end
     local middle = table.concat(FG.ByRole(raid), " ")
@@ -2914,7 +2998,7 @@ do
     -- AND THE OTHER WAY ROUND, because one arrangement can only catch one mistake: with the
     -- hidden one FIRST in raid order, treating it as melee would put it above the rogue.
     _G.UnitClass = function(u)
-        if u == "raid1" then return secret(), secret() end
+        if u == "raid1" then return secretString(), secretString() end
         if u == "raid6" then return "Mage", "MAGE" end
         return CLASS[u] or "Shaman", CLASS[u] or "SHAMAN"
     end
@@ -2925,7 +3009,7 @@ do
 
     -- and with the lot hidden, nothing is reordered beyond the roles
     STATE.classSecret = true
-    _G.UnitClass = function() return secret(), secret() end
+    _G.UnitClass = function() return secretString(), secretString() end
     local hidden = table.concat(FG.ByRole(raid), " ")
     ok(hidden == "raid3 raid5 raid1 raid4 raid2 raid7 raid6",
        "with every class hidden, nothing is reordered beyond the roles", hidden)
@@ -3236,7 +3320,7 @@ do
        "and a full-width cell still gets the whole of it", FG.CellName(cell, "party1"))
 
     -- a name the client hides cannot be cut at all - it goes over whole and the client clips it
-    _G.UnitName = function() return secret() end
+    _G.UnitName = function() return secretString() end
     FG.FitCell(cell, 40)
     ok(pcall(FG.CellName, cell, "party1"), "a hidden name does not throw on the way through")
     _G.UnitName = function(u) return "Name-" .. tostring(u) end
@@ -4052,7 +4136,7 @@ do
     ok(order:match("^party2"), "the raid's Main Tank goes to the top with no LFG role set", order)
 
     -- and a secret answer must not promote anyone on a guess
-    _G.GetPartyAssignment = function() return secret() end
+    _G.GetPartyAssignment = function() return secretMeta.yesno() end
     local blind = table.concat(FG.ByRole({ "player", "party1", "party2" }), " ")
     ok(blind == "player party1 party2", "a secret answer promotes nobody", blind)
 
@@ -4099,8 +4183,8 @@ do
     for _, sec in ipairs(NS.CFG.Sections()) do
         for _, o in ipairs(sec.options) do if o.key == "scale" then found = o end end
     end
-    ok(found and found.kind == "step" and found.min == 0.5 and found.max == 2 and found.label == "size",
-       "the options window has a stepper for it (50-200%: the radar's range; the cells' setter keeps theirs)")
+    ok(found and found.kind == "step" and found.label == "size" and found.get(d) == d.scale and found.min == FG.SCALE_MIN
+       and found.max == FG.SCALE_MAX, "the options window has a stepper for it, ending where the cells end (27 Dec 2026)")
     local keepS = d.scale
     found.set(d, 2)
     ok(d.scale == FG.SCALE_MAX, "the cells never go past their own limit, whatever the stepper asks", d.scale)
@@ -4833,7 +4917,7 @@ do
     _G.GetPowerRegenForPowerType, _G.GetPowerRegen = nil, nil
     FR.known = nil
     ok(FR.Text() == "regen 62%", "read live while it can be", tostring(FR.Text()))  -- no Remember()
-    _G.GetManaRegen = function() return secret(), secret() end        -- and now the pull starts
+    _G.GetManaRegen = function() return secretNumber(), secretNumber() end        -- and now the pull starts
     ok(FR.Live() == nil, "in the fight the client says nothing")
     local f, remembered = FR.Fraction()
     ok(f and math.abs(f - 0.62) < 0.01 and remembered == true,
@@ -4916,7 +5000,7 @@ do
     mine[1] = { name = "Water Shield" }
     FS.Check()
     ok(FS.Word() == nil, "with the shield up, nothing is missing")
-    mine[1] = { name = secret() }
+    mine[1] = { name = secretString() }
     local m2, readable2 = FS.Missing()
     -- THE CONTRACT CHANGED ON 25 SEP, and this is the change: it used to answer `nil, false` - no
     -- news at all - the moment one buff came back unreadable, which threw away the answers about
@@ -5049,7 +5133,7 @@ do
         bookSaid()
 
         -- a secret ANSWER to "is it secret?" is itself an unknown, not a no
-        _G.C_Secrets.ShouldSpellAuraBeSecret = function() return secret() end
+        _G.C_Secrets.ShouldSpellAuraBeSecret = function() return secretMeta.yesno() end
         ok(FS.Present("Water Shield") == nil,
            "a secret answer about secrecy is unknown, not permission")
         _G.C_Secrets.ShouldSpellAuraBeSecret = function() error("no such call", 2) end
@@ -5364,6 +5448,50 @@ do
     ok(next(removed) ~= nil and live == 0,
        "watching something else removes the old sounds rather than leaving them playing", live)
     FS.Reset()
+
+    -- NOT IN A FIGHT (31 Dec 2026): the client refuses it there. What stands keeps standing, and it is made up for after
+    do
+        local plainAdd, refused = auras.AddAuraSound, 0
+        auras.AddAuraSound = function(...)
+            if _G.InCombatLockdown() then refused = refused + 1 return nil end
+            return plainAdd(...)
+        end
+        local keepFight, keepChat = STATE.inCombat, _G.C_ChatInfo
+        local function standing() local n = 0 for _ in pairs(registered) do n = n + 1 end return n end
+        local function hear(e, u) FS.frame.__scripts.OnEvent(FS.frame, e, u) end
+        FS.Start()
+        STATE.inCombat = false
+        FS.Sounds()
+        ok(standing() == 2 and not FS.soundsLater, "out of a fight they are set at once", standing())
+        STATE.inCombat = true
+        hear("SPELLS_CHANGED")
+        ok(refused == 0, "a new spell list in a fight never asks for what is refused", refused)
+        ok(standing() == 2 and FS.soundsLater, "and the sounds that were set still stand", standing())
+        d.buffSound = 31578
+        local n, why = FS.Sounds()
+        ok(n == false and tostring(why):find("fight"), "asked by hand it says why", tostring(why))
+        hear("UNIT_AURA", "player")
+        ok(refused == 0 and FS.soundsLater, "it waits as long as the fight lasts")
+        STATE.inCombat = false
+        hear("PLAYER_REGEN_ENABLED")
+        local one = true
+        for _, r in pairs(registered) do one = one and r.file == 31578 end
+        ok(standing() == 2 and one and not FS.soundsLater, "the end of the fight sets the new one", standing())
+        _G.C_ChatInfo = { InChatMessagingLockdown = function() return true end }
+        ok(FS.SoundsShut() and FS.Sounds() == false, "the boss's own lock counts too")
+        _G.C_ChatInfo = { InChatMessagingLockdown = function() return secretMeta.yesno() end }
+        ok(FS.SoundsShut() == true, "a lock whose answer is hidden is a lock")
+        _G.C_ChatInfo = { InChatMessagingLockdown = function() return false end }
+        hear("UNIT_AURA", "player")
+        ok(not FS.soundsLater and standing() == 2, "opened again, the next thing heard sets them")
+        STATE.inCombat = true
+        d.buffQuiet = true
+        ok(FS.Sounds() == false and standing() == 0 and not FS.soundsLater, "switched off in a fight is off at once", standing())
+        STATE.inCombat, _G.C_ChatInfo = keepFight, keepChat
+        d.buffQuiet, d.buffSound = false, nil
+        auras.AddAuraSound = plainAdd
+        FS.Sounds()
+    end
 
     -- switched off, and a client without the call: both quiet, neither an error
     NS.DO.buffsound("off")
@@ -5703,7 +5831,7 @@ do
                                 { __index = realSecrets })
     local s, w = FB.Scan()
     ok(s == nil and tostring(w):find("hiding"), "out of combat, the client saying auras are hidden is enough", tostring(w))
-    _G.C_Secrets.ShouldAurasBeSecret = function() return secret() end
+    _G.C_Secrets.ShouldAurasBeSecret = function() return secretMeta.yesno() end
     ok(NS.Blind() == true, "and an answer that is itself secret counts as hidden")
     _G.C_Secrets.ShouldAurasBeSecret = function() error("no", 2) end
     ok(NS.Blind() == true, "as does one that errors")
@@ -5713,9 +5841,9 @@ do
     -- the client says auras are fine, and a single value comes back secret anyway: the crash
     local realTotem, realDead = _G.GetTotemInfo, _G.UnitIsDeadOrGhost
     _G.GetTotemInfo = function() return secret(), secret() end
-    _G.UnitIsDeadOrGhost = function() return secret() end
-    AURAS.party2.HARMFUL[3] = { name = secret(), dispelName = secret() }
-    AURAS.party1.HELPFUL[1] = { name = secret() }
+    _G.UnitIsDeadOrGhost = function() return secretMeta.yesno() end
+    AURAS.party2.HARMFUL[3] = { name = secretString(), dispelName = secretString() }
+    AURAS.party1.HELPFUL[1] = { name = secretString() }
     local ran, got = pcall(FB.Scan)
     ok(ran, "a secret totem, dead flag and aura do not throw the scan: " .. tostring(got))
     local kinds2 = {}
@@ -5732,7 +5860,7 @@ do
 
     -- a hidden NAME: the cell paints it whole; nothing tries to cut it
     local realName = _G.UnitName
-    _G.UnitName = function() return secret() end
+    _G.UnitName = function() return secretString() end
     local r2, nm = pcall(FG.ShortName, "party1")
     ok(r2 and getmetatable(nm) == secretMeta, "a hidden name goes to the cell whole, not cut")
     _G.UnitName = realName
@@ -6284,21 +6412,6 @@ do
         for i = 10, 13 do BOOK[i] = nil end
         FM.Clear("shift-", "left")
         FM.Set("", "left", "Spell331")        -- as the checks below this one left it
-    end
-    -- A FULL SAVE MACRO SAYS SO (14 Oct 2026): binds that do not fit used to vanish at the next load
-    -- with no word (Arn's cousin, a Nature's Swiftness bind "not saving")
-    do
-        local keepSave, from = NS.FK.Save, #SAID
-        NS.FK.Save = function() return true, 2 end
-        FM.Set("alt-", "button5", "Healing Wave")
-        local said = table.concat(SAID, " / ", from + 1)
-        ok(said:find("2 bind(s) did not fit in the save macro", 1, true), "binds that did not fit: said, with /bish keep to see which", said)
-        from = #SAID
-        NS.FK.Save = function() return true, 0 end
-        FM.Set("alt-", "button5", "Healing Wave")
-        ok(#SAID == from, "everything fits: nothing said")
-        NS.FK.Save = keepSave
-        FM.Clear("alt-", "button5")
     end
 
     FM.Set("shift-", "right", "Chain Heal")
@@ -6904,7 +7017,7 @@ do
                 ok(FM.SeqCount("Lesser Healing Wave(Rank 1)") == 8, "a 1.5 s heal: eight")
                 C_Spell.GetSpellInfo = function() return { castTime = 3000 } end
                 ok(FM.SeqCount("Healing Wave(Rank 1)") == 5, "a 3 s heal: five")
-                C_Spell.GetSpellInfo = function() return { castTime = secret() } end
+                C_Spell.GetSpellInfo = function() return { castTime = secretNumber() } end
                 ok(FM.SeqCastTime(CH) == FM.CAST_GUESS and FM.SeqCount(CH) == 6, "a hidden cast time: the 2.5 s guess")
                 -- HASTE (Arn: "trolls have a racial for 10% faster cast ... haste items"): shorter casts, more heals
                 C_Spell.GetSpellInfo = function() return { castTime = 2000 } end
@@ -6913,7 +7026,7 @@ do
                 ok(FM.SeqCount(CH) == 7, "10% haste on a 2 s heal: still seven (1.82 s casts)", FM.SeqCount(CH))
                 _G.UnitSpellHaste = function() return 30 end
                 ok(FM.SeqCount(CH) == 9, "30% haste: nine (1.54 s casts, a shorter GCD too)", FM.SeqCount(CH))
-                _G.UnitSpellHaste = function() return secret() end
+                _G.UnitSpellHaste = function() return secretNumber() end
                 ok(FM.Haste() == 0, "hidden haste: none counted")
                 _G.UnitSpellHaste = keepHaste
                 ok(FM.SeqInfo(CH):find("7 heals after Riptide", 1, true), "the readout says what the list is built from", FM.SeqInfo(CH))
@@ -7348,10 +7461,10 @@ do
         NS.DO.options = function() opened = opened + 1 end
         NS.DO.mouse = function() binds = binds + 1 end
         click(b, "LeftButton")
-        ok(binds == 1 and opened == 0, "left click: the mouse binds window", binds)
+        ok(binds == 0 and opened == 1, "left click: the one window (29 Dec: one for everything)", opened)
         click(b, "RightButton")
         NS.DO.options, NS.DO.mouse = realOptions, realMouse
-        ok(opened == 1 and binds == 1, "right click (no BiS> page on this client): the options window", opened)
+        ok(opened == 2 and binds == 0, "right click: the same window", opened)
         local lines = {}
         local keepTT = _G.GameTooltip
         _G.GameTooltip = { SetOwner = function() end, Show = function() end,
@@ -7359,7 +7472,7 @@ do
         b:GetScript("OnEnter")(b)
         _G.GameTooltip = keepTT
         local tip = table.concat(lines, "|")
-        ok(tip:find("left%-click  mouse binds") and tip:find("right%-click  options"), "the tooltip says which is which", tip)
+        ok(tip:find("left%-click  everything, in one window") and tip:find("right%-click  options"), "the tooltip says which is which", tip)
         ok(not (b.menuFrame and b.menuFrame:IsShown()), "and no menu opens instead")
         -- OUR click replaces the shared one, so it must ask for the shared unbury itself (Arn,
         -- 14 Oct: "bis healing stay dark after click" - EllesmereUI's backing over the icon)
@@ -7679,7 +7792,7 @@ do
     ok(NS.AnyAuraById("player", { 974 }) == false, "and the watch believes that one")
 
     -- the answer about secrecy being itself secret, or refused, counts as hidden
-    _G.C_Secrets.ShouldSpellAuraBeSecret = function() return secret() end
+    _G.C_Secrets.ShouldSpellAuraBeSecret = function() return secretMeta.yesno() end
     ok(select(2, NS.AuraById("player", 974)) == "hidden", "a secret answer about secrecy is hidden")
     _G.C_Secrets.ShouldSpellAuraBeSecret = function() error("nope", 2) end
     ok(select(2, NS.AuraById("player", 974)) == "hidden", "so is a refusal to answer it")
@@ -7750,7 +7863,7 @@ do
 
     _G.C_Secrets.CanCompareUnitTokens = function() return false end
     ok(NS.CanCompareUnits() == false, "a clear no stops us")
-    _G.C_Secrets.CanCompareUnitTokens = function() return secret() end
+    _G.C_Secrets.CanCompareUnitTokens = function() return secretMeta.yesno() end
     ok(NS.CanCompareUnits() == false, "so does a secret answer")
     _G.C_Secrets.CanCompareUnitTokens = function() error("nope", 2) end
     ok(NS.CanCompareUnits() == false, "and so does a refusal")
@@ -7761,7 +7874,7 @@ do
     ok(NS.IsPlayer("party1") == false, "and says when it is not you")
 
     -- UnitIsUnit refusing, the compare allowed: the string road still works
-    _G.UnitIsUnit = function() return secret() end
+    _G.UnitIsUnit = function() return secretMeta.yesno() end
     ok(NS.IsPlayer("player") == true, "a secret UnitIsUnit falls back to the compare")
 
     -- both roads shut: nil, so a caller can tell "not you" from "could not tell"
@@ -8753,7 +8866,7 @@ do
     ok(pcall(NS.DO.control), "a refusal is reported too")
 
     _G.C_ChatInfo = { InChatMessagingLockdown = function() return true end,
-                      AreOutgoingAddonChatMessagesRestricted = function() return secret() end }
+                      AreOutgoingAddonChatMessagesRestricted = function() return secretMeta.yesno() end }
     ok(pcall(NS.DO.control), "a secret answer about messaging does not throw either")
 
     _G.C_LossOfControl, _G.C_ChatInfo = realLC, realCI
@@ -8925,7 +9038,7 @@ do
     mode = "plain"
 
     -- a secret ANSWER to the question itself is a no
-    _G.C_Secrets.ShouldTotemSlotBeSecret = function() return secret() end
+    _G.C_Secrets.ShouldTotemSlotBeSecret = function() return secretMeta.yesno() end
     ok(FB.TotemSlot(1) == nil, "a secret answer about secrecy is treated as secret")
     _G.C_Secrets.ShouldTotemSlotBeSecret = function() error("nope", 2) end
     ok(FB.TotemSlot(1) == nil, "so is a refusal to answer it")
@@ -9239,7 +9352,7 @@ do
     local targetSecret = false
     _G.UnitIsUnit = function(a, b)
         if b == "target" then
-            if targetSecret then return secret() end
+            if targetSecret then return secretMeta.yesno() end
             -- "target" IS the target, as the client says: answering false here let a mutant that
             -- ringed the target's own cell pass
             return a == targetIs or a == "target"
@@ -9341,7 +9454,7 @@ do
     _G.UnitIsUnit = function(a, b)
         if b == "mouseover" then
             if hoverNil then return nil end
-            if hoverSecret then return secret() end
+            if hoverSecret then return secretMeta.yesno() end
             return a == hoverIs
         end
         if b == "target" then return a == targetIs or a == "target" end
@@ -10196,7 +10309,7 @@ do
     _G.C_Spell.IsSpellPassive = nil
     FS.passiveById = {}
     ok(FS.Knows("Omen of Clarity"), "a client with no such question: the book decides, as before")
-    _G.C_Spell.IsSpellPassive = function() return secret() end
+    _G.C_Spell.IsSpellPassive = function() return secretMeta.yesno() end
     ok(FS.Knows("Omen of Clarity") and next(FS.passiveById) == nil, "a hidden answer: not passive, and asked again next time")
     d.selfBuffs, BOOK[77], _G.C_Spell.IsSpellPassive = keep.list, keep.book, keep.passive
     FS.passiveById = {}
@@ -10781,6 +10894,122 @@ do
     C_Spell.GetSpellDescription = function() return secret() end
     ok(#FE.Data().rows == 0, "secret tooltips: nothing to show, no error")
     w:Hide()
+    do  -- CHAIN HEAL, WORKED OUT (15 Dec 2026, Arn: "big shaman changes today need more comprehensive chainheal" ...
+        -- "assume i am healing the riptide target"). Forever's own words, from Arn's level-40 tooltip (16 Nov):
+        local CH = "Heals the friendly target for %d to %d, then jumps to heal additional nearby targets. If cast on a party "
+            .. "member, the heal will only jump to other party members. Each jump reduces the effectiveness of the heal by "
+            .. "50%%. Heals 3 total targets."
+        local p = FE.Parse(CH:format(320, 368))
+        ok(p and p.chain and not p.partial and p.drop == 0.5 and p.targets == 3,
+           "Chain Heal is read whole off its tooltip, never a `*` group heal (the 'party member' words tripped it)")
+        local p4 = FE.Parse("Heals the friendly target for 100 to 120, then jumps. Each jump reduces the effectiveness of the heal by 40%. Heals 4 total targets.")
+        ok(p4.drop == 0.4 and p4.targets == 4, "a hotfix to the jump or the targets is read, never assumed")
+        ok(math.abs(FE.ChainFactor(0.5, 3) - 1.75) < 1e-9 and FE.ChainFactor(0.5, 1) == 1, "three targets 1 + 1/2 + 1/4; one = 1")
+        ok(math.abs(FE.ChainFactor(0.5, 3, 0.5) - 2.25) < 1e-9, "Riptide: +50% on the first target only")
+        ok(math.abs(FE.ChainFactor(0.5, 2.5) - 1.625) < 1e-9, "an average: the last jump counted that often")
+        ok(math.abs(FE.ChainFactor(0.4, 4) - (1 + 0.6 + 0.36 + 0.216)) < 1e-9, "a 40% jump over four")
+        -- a shaman's book: Chain Heal 1-3 and Riptide
+        local CHR = { [1064] = { 260, 2500, 320, 368 }, [10622] = { 315, 2500, 405, 465 }, [10623] = { 405, 2500, 551, 629 } }
+        local book = { ["Chain Heal"] = { 1064, 10622, 10623 }, ["Riptide"] = { 408521 } }
+        local keepIds, keepCd, keepCost, keepInfo, keepDesc = NS.FM.BookIds, NS.FM.RiptideCooldown,
+            C_Spell.GetSpellPowerCost, C_Spell.GetSpellInfo, C_Spell.GetSpellDescription
+        local keepJumps, keepRip, keepJmp = FE.jumps, FE.riptide, NS.RD and NS.RD.jmp
+        local keepClass = _G.UnitClass
+        _G.UnitClass = function() return "Shaman", "SHAMAN" end
+        NS.FM.BookIds = function(name) return book[name] or {} end
+        NS.FM.RiptideCooldown = function() return 8 end
+        C_Spell.GetSpellPowerCost = function(id) return { { type = 0, name = "MANA", cost = id == 408521 and 150 or CHR[id][1] } } end
+        C_Spell.GetSpellInfo = function(id) return { name = "x", castTime = id == 408521 and 0 or CHR[id][2] } end
+        C_Spell.GetSpellDescription = function(id)
+            if id == 408521 then
+                return "Heals a friendly target for 445 over 15 sec, and increases the effectiveness of your Chain Heal casts directly on that target by 50%."
+            end
+            return CH:format(CHR[id][3], CHR[id][4])
+        end
+        local critX = 1 + 0.04643 * 0.5
+        local function ch1(dd) for _, r in ipairs(dd.rows) do if r.label == "Chain Heal 1" then return r end end end
+        FE.riptide, FE.jumps = false, "all"
+        local dd = FE.Data()
+        local r1 = ch1(dd)
+        ok(#dd.rows == 3 and math.abs(r1.heal - 344 * 1.75 * critX) < 0.01, "every jump counted: 344 x 1.75, with crit", r1 and r1.heal)
+        ok(not r1.partial and FE.Best(dd, 60)[1] ~= nil, "Chain Heal is ranked now")
+        FE.riptide = true
+        dd = FE.Data()
+        r1 = ch1(dd)
+        local one = 344 * 2.25 * critX
+        local n = math.ceil((8 - 1.5) / 2.5)                      -- 3 Chain Heals fit Riptide's 8 s
+        ok(r1.rip and r1.perCycle == n, "with Riptide: the rotation, 3 Chain Heals between Riptides", r1.perCycle)
+        ok(math.abs(r1.hpm - (445 + n * one) / (150 + n * 260)) < 1e-9,
+           "per mana: Riptide's own heal and mana in, each Chain Heal's first target +50%", r1.hpm)
+        ok(math.abs(r1.hps - (445 + n * one) / (1.5 + n * 2.5)) < 1e-9, "per second: Riptide's global cooldown in the cycle")
+        ok(math.abs(r1.dry - 1375 / ((150 + n * 260) / (1.5 + n * 2.5) - 8.3385)) < 0.01, "dry in: the rotation's mana a second")
+        FE.jumps = 1
+        r1 = ch1(FE.Data())
+        ok(r1.hits == 1 and math.abs(r1.hpm - (445 + n * 344 * 1.5 * critX) / (150 + n * 260)) < 1e-9, "hits 1: no jumps, Riptide still")
+        FE.riptide = false
+        NS.RD.jmp = { casts = 2, hits = 4, crits = 0, by = { 1, 0, 1 } }
+        FE.jumps = "fight"
+        r1 = ch1(FE.Data())
+        ok(math.abs(r1.heal - 344 * (1 + 1.75) / 2 * critX) < 0.01 and r1.hits == 2,
+           "the last fight: each cast's own count (one hit 1, one hit 3), not the average's", r1.heal)
+        -- the window
+        FE.riptide, FE.jumps = true, "all"
+        NS.DO.efficiency()
+        local cw = FE.win
+        local labelOk = false
+        for i = 1, 3 do if cw.rows[i].cells[1]:GetText() == "Chain Heal 1 (3, Riptide)" then labelOk = true end end
+        ok(labelOk, "the row says what it counts: 3 targets, the Riptide rotation")
+        ok(cw.chainBtns[1]:IsShown() and cw.chainBtns[1]:GetText() == "3" and cw.ripBtn:IsShown() and cw.ripBtn:GetText() == "Riptide: on",
+           "Chain Heal's row: the targets and Riptide", cw.chainBtns[1]:GetText())
+        ok(cw.chainBtns[4]:GetText() == "fight 2.0", "the last fight's average on its button", cw.chainBtns[4]:GetText())
+        ok(cw.note:GetText():find("Riptide every 8s", 1, true), "the note says how", cw.note:GetText())
+        cw.chainBtns[3]:Click()
+        ok(FE.jumps == 1 and cw.rows[1].cells[1]:GetText():find("(1, Riptide)", 1, true), "a click: hits 1", cw.rows[1].cells[1]:GetText())
+        cw.ripBtn:Click()
+        ok(FE.riptide == false and cw.ripBtn:GetText() == "Riptide: off" and cw.ripBtn:IsShown(), "Riptide off, its switch stays to turn it back")
+        book["Riptide"] = nil
+        FE.riptide = true
+        FE.Paint()
+        ok(not cw.ripBtn:IsShown() and cw.rows[1].cells[1]:GetText() == "Chain Heal 1 (1 target)", "no Riptide in the book: no switch, plain chain",
+           cw.rows[1].cells[1]:GetText())
+        book["Chain Heal"] = nil
+        FE.Paint()
+        ok(not cw.chainBtns[1]:IsShown() and not cw.ripBtn:IsShown(), "no chain listed: no chain row")
+        _G.UnitClass = keepClass
+        cw:Hide()
+        NS.FM.BookIds, NS.FM.RiptideCooldown = keepIds, keepCd
+        C_Spell.GetSpellPowerCost, C_Spell.GetSpellInfo, C_Spell.GetSpellDescription = keepCost, keepInfo, keepDesc
+        FE.jumps, FE.riptide = keepJumps, keepRip
+        if NS.RD then NS.RD.jmp = keepJmp end
+    end
+    do  -- HIDDEN IN A FIGHT, SO REMEMBERED (15 Dec 2026, Arn's screenshot: "+0 healing 0.0% crit ... 0.0 mana a second
+        -- back while casting" - his gear gives 76% while casting; the window was opened in a fight)
+        local d0 = FE.Data()
+        ok(d0.crit == 4.643 and d0.bonus == 150 and not d0.stale and FE.SubLine(d0):find("(51%)", 1, true),
+           "out of a fight: read now, the casting share shown", FE.SubLine(d0))
+        local keepRates = NS.FR.Rates
+        _G.GetSpellCritChance = function() return secretNumber() end
+        _G.GetSpellBonusHealing = function() return secretNumber() end
+        local keepRegenF = _G.GetManaRegen
+        _G.GetManaRegen = function() return secretNumber(), secretNumber() end         -- a fight hides it too
+        NS.FR.Rates = function() return 16.276, 8.3385, "GetManaRegen", true end
+        local d1 = FE.Data()
+        _G.GetManaRegen = keepRegenF
+        ok(d1.crit == 4.643 and d1.bonus == 150 and d1.regen == 8.3385 and d1.stale,
+           "in a fight: crit, +healing and regen from before it - never 0", tostring(d1.crit) .. " " .. tostring(d1.regen))
+        ok(FE.SubLine(d1):find("from before the fight", 1, true), "and the line says so", FE.SubLine(d1))
+        FE.kept = {}
+        NS.FR.Rates = function() return nil end
+        local d2 = FE.Data()
+        ok(d2.blind and FE.SubLine(d2):find("open this once out of combat", 1, true), "nothing known yet: says so, no 0s shown",
+           FE.SubLine(d2))
+        NS.FR.Rates = keepRates
+        _G.GetSpellCritChance = function() return 4.643 end
+        _G.GetSpellBonusHealing = function() return 150 end
+        FE.Keep()
+        ok(FE.kept.crit == 4.643 and NS.FE.listener and NS.FE.listener.__events and NS.FE.listener.__events.PLAYER_REGEN_ENABLED,
+           "kept fresh when a fight ends")
+    end
     _G.UnitPowerMax, _G.GetManaRegen, _G.GetSpellCritChance = keepPow, keepRegen, keepCrit
     NS.FM.BookIds = keep.ids
     C_Spell.GetSpellPowerCost, C_Spell.GetSpellInfo, C_Spell.GetSpellDescription = keep.cost, keep.info, keep.desc
@@ -11136,7 +11365,26 @@ do
         noMacro()
         FK.read = true
         d = login(nil, nil)
-        ok(d.look == "classic" and FG.Look() == "classic", "a new install starts in classic, nothing on (Arn, 11 Nov 2026)", tostring(d.look))
+        ok(d.look == "classic" and FG.Look() == "classic", "with the old deck a new install starts in classic, nothing on (Arn, 11 Nov 2026)", tostring(d.look))
+        do      -- THE NEW DECK: names and health, and it introduces itself (28 Dec 2026)
+            local RU, RD, CU = NS.RU, NS.RD, NS.CU
+            local old, apply, soon, applied, asked = RU.old, RD.Apply, NS.AS.Soon, 0, 0
+            RU.old = nil
+            d = login(nil, nil)
+            ok(d.look == "radar" and FG.Look() == "radar" and RD.Picked(), "a new install starts on the deck", tostring(d.look))
+            ok(d.radar.setup == "open" and NS.FI.Wants() and d.radar.sw.names and d.radar.sw.fuel == false, "with names and health, and its first question")
+            CU.Stamp()
+            local on = 0
+            for _, q in ipairs(CU.LIST) do if CU.DB().on[q.key] == true then on = on + 1 end end
+            ok(on == 0, "a new player's cues stay off: the bare switches are no old deck", on)
+            FK.read = false                          -- the macro list comes late: decided then, and laid out then
+            RD.Apply, NS.AS.Soon = function() applied = applied + 1 end, function() asked = asked + 1 end
+            d = login(nil, nil)
+            ok(d.look == nil and applied == 0, "nothing is decided before the macros are in")
+            fire(NS.events, "UPDATE_MACROS")
+            ok(d.look == "radar" and applied == 1 and asked == 1, "decided late: the deck is laid out then", applied)
+            RD.Apply, NS.AS.Soon, FK.read, RU.old = apply, soon, true, old
+        end
         d = login({ dbver = 1, owner = NS.Me(), savedAt = 1, shown = true }, nil)
         ok(d.look == "classic", "an existing save from before 1.0 keeps classic", tostring(d.look))
         -- THE COUSIN: stamped at 1.0.0, never picked a look, 1.0.3 read his nil as the cockpit
@@ -11389,7 +11637,9 @@ do
         click(b, "RightButton")
         ok(not win:IsShown() and #opened == n0, "right-click again: it closes")
         click(b, "LeftButton")
-        ok(binds == 1 and not win:IsShown() and #opened == n0, "left-click: the mouse binds")
+        ok(binds == 0 and win:IsShown() and #opened == n0, "left-click: the same window")
+        click(b, "LeftButton")
+        ok(not win:IsShown(), "and again: it closes")
         NS.DO.mouse = realMouse
     end
 
@@ -11535,21 +11785,51 @@ do
     -- ONE SWITCH BACK
     local row
     for _, o in ipairs(NS.UI.Rows()) do if o.key == "look" then row = o end end
-    ok(row and row.kind == "seg" and table.concat(row.values, ",") == "classic,cockpit,radar" and row.help
-       and row.help:find("radar - ", 1, true),
-       "the options window has a look row: classic, cockpit, radar (Arn, 11 Nov 2026: \"can you not make it cut off\")")
+    ok(row and row.kind == "seg" and table.concat(row.values, ",") == "classic,deck" and row.help
+       and row.help:find("deck - ", 1, true),
+       "the options window has a look row: classic or deck (27 Dec 2026: three looks were one too many)")
     local keepL = NS.DB().look
     for _, v in ipairs(row.values) do
         ok(#v <= 7, "the button word fits the kit's segment: " .. v)
     end
-    row.set(nil, "radar")
-    ok(NS.DB().look == "radar" and row.get() == "radar", "the radar button sets the radar look, and shows it picked")
-    ok(NS.DO.look("dashboard") == "radar" and NS.DO.look("dash") == "radar", "its one-evening name still answers")
+    ok(d.look == "cockpit" and row.get() == "classic", "cockpit is classic in dark colours: the row says classic")
+    row.set(nil, "deck")
+    ok(NS.DB().look == "radar" and row.get() == "deck", "the deck button sets the deck (saved as \"radar\", which other addons read), and shows it picked")
+    ok(NS.DO.look("dashboard") == "radar" and NS.DO.look("dash") == "radar" and NS.DO.look("deck") == "radar", "every name it ever had still answers")
+    -- THE DARK COLOURS ARE REMEMBERED: to the deck and back
+    row.set(nil, "classic")
+    ok(NS.DB().look == "cockpit" and NS.Dress() == "cockpit", "back from the deck: classic, in the dark colours they had")
+    local dress = NS.CFG.DressRow()
+    ok(dress.kind == "toggle" and dress.get() == true and dress.help, "the BiS> page has the switch for them")
+    NS.DO.look("deck")
+    dress.set(nil, false)
+    ok(NS.DB().look == "radar" and dress.get() == false, "switched off while the deck is up: the deck stays")
+    row.set(nil, "classic")
+    ok(NS.DB().look == "classic", "and classic comes back plain")
+    dress.set(nil, true)
+    ok(NS.DB().look == "cockpit", "on again: at once")
+    dress.set(nil, false)
+    -- what a player reads says deck
+    do
+        local heard, real = {}, _G.DEFAULT_CHAT_FRAME
+        _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) heard[#heard + 1] = tostring(m) end }
+        SlashCmdList.BISHEALING("look deck")
+        _G.DEFAULT_CHAT_FRAME = real
+        ok((heard[#heard] or ""):find("look: deck", 1, true) and NS.DB().look == "radar", "/bish look deck says deck", heard[#heard])
+        for _, o in ipairs(NS.UI.Rows()) do
+            local w = ((o.help or "") .. " " .. (o.label or "")):lower()
+            ok(not w:find("radar", 1, true) and not w:find("engineer", 1, true), "no option says radar or engineer: " .. o.key)
+        end
+        for _, e in ipairs(NS.CFG.Entries()) do
+            local w = (e.title .. " " .. (e.desc or "") .. " " .. (e.usage or "")):lower()
+            ok(not w:find("radar", 1, true) and not w:find("engineer", 1, true), "nor the BiS> page: " .. e.key)
+        end
+    end
     NS.DB().look = "dashboard"
     ok(FG.Look() == "radar" and NS.DB().look == "radar", "a save holding \"dashboard\" reads as radar, and is written so")
     NS.DO.look(keepL)
-    row.set(d, "classic")
-    ok(d.look == "classic" and f.__look == "classic", "classic picked: every cell back at once")
+    NS.DO.dress(false)                                  -- (27 Dec 2026: the row's "classic" keeps the dark colours)
+    ok(d.look == "classic" and f.__look == "classic", "the dark colours off: every cell back at once")
     ok(not f.band.__shown and not f.bezel.top.__shown and not f.lamp.__shown and not f.readoutBox.__shown,
        "no strip, no bezel, no lamp, no readout window")
     ok(f.targetRing:GetFrameLevel() == f:GetFrameLevel() + 2 and f.notTarget:GetFrameLevel() == f:GetFrameLevel() + 3
@@ -12565,7 +12845,7 @@ do
         local realDead = _G.UnitIsDeadOrGhost
         _G.UnitIsDeadOrGhost = function(u) return u == "party1" end
         ok(RD.PaintHeal(sp2) == false and sp2.heal.face:GetAlpha() == 0, "party1 dead: the pip goes dark")
-        _G.UnitIsDeadOrGhost = function() return secret() end
+        _G.UnitIsDeadOrGhost = function() return secretMeta.yesno() end
         RD.PaintHeal(sp2)
         ok(sp2.heal.face.__alphaFromSecret == true,
            "in a fight the answer is a secret: it goes to the client, never into an if")
@@ -12726,6 +13006,25 @@ do
             ok(EN.Incoming(sp) and e.inc:GetValue() == INC and select(2, e.inc:GetMinMaxValues()) ~= nil,
                "heals on their way handed to it untouched (a secret), on their max")
             ok(EN.events.__events and EN.events.__events.UNIT_HEAL_PREDICTION, "it listens for heal predictions while the console shows")
+            do   -- THE SHIELD (27 Dec 2026)
+                local kA, kH = _G.UnitGetTotalAbsorbs, _G.UnitGetTotalHealAbsorbs
+                local A, H, A2 = secret(), secret(), secret()
+                _G.UnitGetTotalAbsorbs = function(u) return u == "party1" and A or 0 end
+                _G.UnitGetTotalHealAbsorbs = function(u) return u == "party1" and H or 0 end
+                ok(EN.Shield(sp) and e.shield:GetValue() == A and e.habs:GetValue() == H, "the shield and the healing they cannot take: handed over untouched")
+                ok(e.shield.__h == EN.SHIELD_H and e.shield.points[1][2] == e.bar and e.habs.points[1][2] == e.bar:GetStatusBarTexture(),
+                   "the shield a thin line on top of the health; the other the health's own end")
+                A = A2
+                fire(EN.events, "UNIT_ABSORB_AMOUNT_CHANGED", "party1")
+                ok(e.shield:GetValue() == A2, "the game says the shield changed: the line follows")
+                RD.SetSw("shield", false) EN.Shield(sp)
+                ok(not e.shield:IsShown() and not e.habs:IsShown(), "the switch off: neither")
+                RD.SetSw("shield", true) EN.Shield(sp)
+                ok(e.shield:IsShown(), "on again")
+                _G.UnitGetTotalAbsorbs = nil
+                ok(EN.Shield(sp) == true, "a client without shields: no error")
+                _G.UnitGetTotalAbsorbs, _G.UnitGetTotalHealAbsorbs = kA, kH
+            end
             local INC2 = secret()
             INC = INC2
             fire(EN.events, "UNIT_HEAL_PREDICTION", "party1")
@@ -13052,7 +13351,7 @@ do
         -- and the flight deck's target box: its job is written on it (Arn: "with what the box is for")
         local q, onBox = fs.__parent, false
         while q do if q == NS.BB.rail or (RD.deckBox and q == RD.deckBox) then onBox = true break end q = q.__parent end
-        if not placard[fs] and not onBox then
+        if not placard[fs] and not onBox and fs.__parent:GetAlpha() > 0 and fs.__parent:IsShown() then       -- (the deck's MIND CONTROL waits unseen; its name lines are hidden here)
             while p do if p == f then if t and t ~= "" and not t:match("^%d+%%?$") and t ~= "?" and t ~= "(secret)" then names = names + 1 end break end p = p.__parent end
         end
     end
@@ -13184,7 +13483,8 @@ do
         ok(RD.HeardError("Not enough mana") == nil and sp2.los.word.__text == "RNG", "any other error: nothing new")
         ok(RD.HeardError(secretString()) == nil, "a secret error text is never read")
         d.flash = false
-        ok(RD.HeardError(LOSMSG) == nil, "the grid's LOS flash switched off: off here too")
+        -- 27 Dec 2026: `flash` = false is what every NEW install starts with (NS.QUIET) - it kept their deck silent
+        ok(NS.QUIET.flash == false and RD.HeardError(LOSMSG) == "LOS", "a new install (the classic cells' flash off): the deck still says LOS")
         d.flash = true
         sp2.heal.__scripts.OnLeave(sp2.heal)
         ok(RD.over == nil and RD.HeardError(LOSMSG) == nil, "the mouse gone: nothing")
@@ -13279,7 +13579,7 @@ do
            "a cast the game marks not interruptible: a grey shield over the interrupt")
         NI = false
         ok(KG.Paint(face, "party1target") == false and face.guard:GetAlpha() == 0, "an interruptible cast: no shield")
-        NI = secret()
+        NI = secretMeta.yesno()
         ok(KG.Paint(face, "party1target") == "secret" and face.guard.__alphaFromSecret,
            "in a fight the flag is secret: handed to SetAlphaFromBoolean, never tested")
         NI = "none"
@@ -13361,7 +13661,7 @@ do
         RD.CastStrip(sp, true)
         c = sp.castStrip.__color
         ok(c and c[1] == RD.CAST_SHIELDED[1], "one you cannot: grey, like the shield")
-        NI = secret()
+        NI = secretMeta.yesno()
         sp.castStrip:SetAlpha(0)
         ok(RD.CastStrip(sp, true) and sp.castStrip:GetAlpha() == 1, "in a fight (the flag secret): still shows, the client picks the colour")
         NI = true
@@ -13707,6 +14007,74 @@ do
     ok(sp2.role == "tank" and #sp2.glyph == 4, "a role set: their pip's sign becomes the tank's diamond", tostring(sp2.role))
     STATE.roles = { party1 = "HEALER" }
     ok(RD.Role("party1") == "heal", "HEALER: the cross")
+    do   -- A VIP: UP WITH THE TANKS, WHATEVER THEY ARE (27 Dec 2026)
+        local d, keepT, keepVips, keepTgt = NS.DB(), NS.DB().tank, NS.DB().vips, STATE.units.target
+        local keepName, keepFriend, keepPl, keepIn = _G.GetUnitName, _G.UnitIsFriend, _G.UnitIsPlayer, _G.IsInGroup
+        local names = { party1 = "Oda Brand", party2 = "Mira Vale", target = "Oda Brand" }
+        _G.GetUnitName = function(u) return names[u] or keepName(u) end
+        _G.UnitIsFriend = function() return true end
+        _G.UnitIsPlayer = function() return true end
+        d.tank, d.vips = nil, nil
+        STATE.units.target = STATE.units.target or true
+        STATE.roles = { party1 = "DAMAGER", party2 = "TANK" }
+        ok(RD.LogicBand("party1") ~= "tank", "the game calls them damage: not with the tanks")
+        SlashCmdList.BISHEALING("vip")
+        ok(d.vips and d.vips["Oda Brand"] and RD.LogicBand("party1") == "tank", "/bish vip: they stand with the tanks")
+        ok(RD.Role("party1") == "damage", "and keep their own sign: a VIP is a place, not a role", tostring(RD.Role("party1")))
+        local o1, n1 = RD.DeckOrder({ "player", "party3", "party1", "party2" }, 4, "tanks", false)
+        ok(n1 == 2 and ((o1[1] == 3 and o1[2] == 4) or (o1[1] == 4 and o1[2] == 3)), "the deck lifts the tank and the VIP", table.concat(o1, " "))
+        ok(NS.FG.ByRole({ "party3", "party1" })[1] == "party1", "classic's tanks-on-top lifts them too")
+        names.party1 = "Oda Brand-Haven"
+        ok(RD.IsVip("party1"), "their realm written behind the name: the same person")
+        names.party1 = "Oda"
+        ok(not RD.IsVip("party1"), "half the name: somebody else")
+        names.party1 = "Oda Brand"
+        SlashCmdList.BISHEALING("vip")
+        ok(d.vips == nil and RD.LogicBand("party1") ~= "tank", "/bish vip again: back to their place")
+        local row = NS.CFG.VipRow()
+        row.action()
+        ok(RD.IsVip("party1") and RD.VipNames()[1] == "Oda Brand", "the options' button marks your target")
+        _G.IsInGroup = function() return true end
+        fire(RD.vipEvents, "GROUP_LEFT")
+        ok(RD.IsVip("party1"), "a battleground left, still in your raid: kept")
+        _G.IsInGroup = function() return false end
+        fire(RD.vipEvents, "GROUP_LEFT")
+        ok(d.vips == nil, "the group left: a clean list")
+        d.tank = "Oda Brand"
+        ok(RD.Role("party1") == "tank", "BiS> now's tank: over the game's DAMAGER")
+        d.tank = nil
+        _G.UnitIsFriend = function(_, u) return u ~= "target" end
+        ok(RD.MarkVip() == nil and d.vips == nil, "an enemy targeted: nobody marked")
+        _G.IsInGroup = keepIn
+        -- the main tank: the raid's own mark, else the most health
+        local keepMax, keepMT = _G.UnitHealthMax, _G.GetPartyAssignment
+        local mx = { party1 = 5000, party2 = 7000, party3 = 7000 }
+        local units, mt = { "party1", "party2", "party3" }, nil
+        _G.UnitHealthMax = function(u) return mx[u] end
+        _G.GetPartyAssignment = function(_, u) return u == mt end
+        STATE.roles = { party1 = "TANK", party2 = "TANK", party3 = "TANK" }
+        local o = RD.DeckOrder(units, 3, "tanks", false)
+        ok(o[1] == 2 and o[2] == 3 and o[3] == 1, "nobody marked main tank: the tank with the most health first", table.concat(o, " "))
+        mt = "party1"
+        o = RD.DeckOrder(units, 3, "tanks", false)
+        ok(o[1] == 1 and o[2] == 2, "the raid's Main Tank before any health", table.concat(o, " "))
+        mt = nil
+        names.party1, names.party2, names.party3 = "Oda Brand", "Mira Vale", "Tor Hale"
+        NS.BE.hits = { ["Oda Brand"] = 60, ["Mira Vale"] = 30 }
+        o = RD.DeckOrder(units, 3, "tanks", false)
+        ok(o[1] == 1 and o[2] == 2 and o[3] == 3, "one tank takes twice the hits: they go on top, over more health", table.concat(o, " "))
+        NS.BE.hits["Mira Vale"] = 55
+        ok(RD.DeckOrder(units, 3, "tanks", false)[1] == 2, "nearly the same hits: health decides, nobody jumps about")
+        NS.BE.hits = { ["Oda Brand"] = 19 }
+        ok(RD.DeckOrder(units, 3, "tanks", false)[1] == 2, "a handful of hits is no proof")
+        NS.BE.hits, mt = { ["Oda Brand"] = 60 }, "party3"
+        ok(RD.DeckOrder(units, 3, "tanks", false)[1] == 3, "the raid's Main Tank mark still wins over the hits")
+        NS.BE.hits = {}
+        _G.UnitHealthMax, _G.GetPartyAssignment = keepMax, keepMT
+        _G.GetUnitName, _G.UnitIsFriend, _G.UnitIsPlayer = keepName, keepFriend, keepPl
+        d.tank, d.vips, STATE.units.target = keepT, keepVips, keepTgt
+        STATE.roles = { party1 = "HEALER" }
+    end
     STATE.roleSecret = true
     ok(pcall(RD.Role, "party1"), "a secret role (a fight) is never read - the old rules answer")
     STATE.roleSecret, STATE.roles = nil, keepRoles
@@ -14029,7 +14397,7 @@ do
     _G.UnitIsUnit = function(a, b) return b == "targettarget" and a == "player" end
     fire(RD.events, "UNIT_TARGET", "target")
     ok(sp1.totCross:GetAlpha() == 1 and sp2.totCross:GetAlpha() == 0, "it turns on you: the amber reticle moves to the centre")
-    _G.UnitIsUnit = function() return secret() end
+    _G.UnitIsUnit = function() return secretMeta.yesno() end
     local okS = pcall(RD.PaintCross)
     ok(okS, "a secret answer (inside an instance) goes to the client, never tested")
     _G.UnitIsUnit = keepIU
@@ -14659,7 +15027,60 @@ do
             ok(NS.DO.look() == "classic" and not RD.Active() and not FG.Hidden(d), "no word walks on: radar -> classic, the grid back")
             local e2, why2 = _G.BiSHealingAPI.RadarEdge()
             ok(e2 == nil and why2 == "not shown" and _G.BiSHealingAPI.Look() == "classic", "classic: RadarEdge says not shown")
-            ok(NS.DO.look() == "cockpit" and NS.DO.look() == "radar" and RD.Active(), "classic -> cockpit -> radar")
+            ok(NS.DO.look() == "radar" and RD.Active(), "no word again: back to the deck")
+            -- HIDE, SHOW AND CENTRE MOVE THE DECK (27 Dec 2026: they only ever moved the classic cells)
+            do
+                local function rowOf(k) for _, o in ipairs(NS.UI.Rows()) do if o.key == k then return o end end end
+                local showRow, sizeRow, keepCells = rowOf("shown"), rowOf("scale"), d.shown
+                local shownApi = _G.BiSHealingAPI.Shown
+                SlashCmdList.BISHEALING("hide")
+                ok(not RD.Active() and not RD.frame:IsShown() and showRow.get(d) == false and shownApi() == false, "/bish hide: the deck is gone, the switch and the API say so")
+                ok(FG.Hidden(d) and d.shown == keepCells, "and the classic cells do not come up in its place, their own switch untouched")
+                SlashCmdList.BISHEALING("show")
+                ok(RD.Active() and RD.frame:IsShown() and showRow.get(d) == true and shownApi() == true, "/bish show: back")
+                d.shown = false
+                ok(RD.On() and showRow.get(d) == true, "cells hidden long ago: an update never takes the deck away")
+                d.shown = keepCells
+                STATE.inCombat = true
+                showRow.set(nil, false)
+                ok(RD.Active() and RD.frame:IsShown() and RD.pending, "hidden in a fight: it waits")
+                STATE.inCombat = false
+                fire(RD.events, "PLAYER_REGEN_ENABLED")
+                ok(not RD.Active() and not RD.frame:IsShown() and FG.Hidden(d), "the fight over: gone")
+                ok(not RD.pending, "and nothing left waiting: the next fight's end does not lay it all out again")
+                do  -- BiS> now stands beside the classic cells: switched on under the deck, it says so
+                    local heard, real, was = {}, _G.DEFAULT_CHAT_FRAME, d.now
+                    _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, m) heard[#heard + 1] = tostring(m) end }
+                    NS.DO.now("on")
+                    local all = table.concat(heard, "\n")
+                    heard = {}
+                    NS.DO.now("off")
+                    local off = table.concat(heard, "\n")
+                    _G.DEFAULT_CHAT_FRAME = real
+                    d.now = was
+                    ok(all:find("beside the classic cells", 1, true) and not off:find("beside the classic", 1, true),
+                       "BiS> now switched on under the deck says where it stands", all)
+                end
+                NS.DO.look("deck")
+                ok(RD.Active() and not RD.Hidden(), "picking the deck brings a hidden one back")
+                NS.DB().radar.pos = { "TOPLEFT", "TOPLEFT", 9000, 9000 }
+                RD.Place()
+                NS.DO.center()
+                local p, _, _, x, y = RD.frame:GetPoint(1)
+                ok(NS.DB().radar.pos == nil and p == "CENTER" and x == -260 and y == -40, "centre: a deck dragged out of reach is back", tostring(p) .. " " .. tostring(x))
+                sizeRow.get(d)
+                ok(sizeRow.min == RD.SCALE_MIN and sizeRow.max == RD.SCALE_MAX, "the size arrows end where the deck does", sizeRow.max)
+                local keepSize = RD.Scale()
+                SlashCmdList.BISHEALING("scale 80")
+                ok(math.abs(RD.Scale() - 0.8) < 1e-9, "/bish scale 80 sizes the deck", RD.Scale())
+                RD.SetScale(keepSize)
+                NS.DB().radar.pos = nil
+                RD.Place()
+                NS.DO.look("classic")
+                sizeRow.get(d)
+                ok(sizeRow.min == FG.SCALE_MIN and sizeRow.max == FG.SCALE_MAX, "and on classic where the cells do", sizeRow.max)
+                NS.DO.look("deck")
+            end
             STATE.inCombat = true
             ok(NS.DO.look("classic") == "classic" and RD.Active() and RD.pending, "in a fight: the radar stays till the fight's end (pending)")
             STATE.inCombat = false
@@ -15668,6 +16089,18 @@ do
     ok(r.rest[36].y == S.tank + P + 7 * (S.row + P) and r.w == W, "36 more: eight rows of five, and never wider", r.rest[36].y)
     local z = FG.DeckPlace(0, 5, true)
     ok(#z.tanks == 0 and z.rest[5].y == z.rest[1].y, "nobody to call a tank: five in the first row")
+    do -- NO HOLE on the deck of one ruler (30 Dec 2026): nobody on top = the pair takes the whole row
+        local R = { cell = 100, row = 60, tank = 90, pair = 60, gap = 5, k = 1, boxIn = 3, boxTop = 11 }
+        for _, how in ipairs({ { 0, 2, true }, { 0, 4, true }, { 0, 20, false } }) do
+            for _, W in ipairs({ 180, 525 }) do
+                local p = FG.DeckPlace(how[1], how[2], how[3], R, W)
+                ok(p.target.x == 0 and p.target.y == 0 and p.tot.x + p.tot.w == W and p.rest[1].y == p.target.h + 5 and p.rest[1].x == 0, "nobody on top: no hole left of your target", how[2], W)
+            end
+        end
+        local p = FG.DeckPlace(1, 1, true, R, 525) ok(p.tanks[1].x == 0 and p.target.x > 0, "somebody on top: they stand there, the pair beside them")
+        p = FG.DeckPlace(0, 2, true, R, 525, true) ok(p.rest[1].y == 0, "the target pair switched off: the people right on top", p.rest[1].y)
+        ok(z.target.x > 0, "the deck of before: as it was")
+    end
     -- NOBODY NAMED: THE MOST HEALTH (Arn: "if there is no tank in the group the one with the most health goes up there")
     do
         local keepMax = _G.UnitHealthMax
@@ -15800,8 +16233,9 @@ do
     local under = tankSp and tankSp.bogey.points and tankSp.heal.points
         and tankSp.bogey.points[1][5] < tankSp.heal.points[1][5] - tankSp.heal.__h / 2 + 1
     ok(under, "the kick sits in the row under the bar (Arn: \"put the kick dispells under\")")
-    ok(tankSp and tankSp.bogey:GetAttribute("unit") == "party1target" and tankSp.bogey.__w <= M.kick,
-       "its kick square hangs inside its box: your interrupt at whatever it is fighting")
+    ok(tankSp and tankSp.bogey:GetAttribute("unit") == "party1target" and tankSp.bogey.beat.__w <= M.kick
+       and tankSp.bogey.__w <= tankSp.heal.__w and tankSp.bogey.__w > M.kick,
+       "its kick picture keeps its size, its button is as long as its part of the row: your interrupt at whatever it is fighting")
     local k = tankSp and tankSp.bogey
     local lines = k and k.lines or {}
     ok(k and k.deckIcon and k.deckIcon:IsShown() and k.deckIcon.__texture == NS.FG.KickIcon() and k.deckRim and #k.deckRim == 4
@@ -15911,7 +16345,7 @@ do
             if not e then return nil end
             return { spellId = id, expirationTime = e, duration = LEN[id] or 1800 }
         end }, { __index = keep.auras })
-        _G.C_Spell.IsSpellInRange = function() if STATE.inCombat then return secret() end return true end
+        _G.C_Spell.IsSpellInRange = function() if STATE.inCombat then return secretMeta.yesno() end return true end
         local BAGS = { [17026] = 14 }
         C_Item.GetItemCount = function(id) return BAGS[id] or 0 end
         C_Item.GetItemNameByID = function(id) return ({ [17026] = "Wild Thornroot", [17021] = "Wild Berries" })[id] end
@@ -16180,7 +16614,7 @@ do
         local list, H = NS.EN.Heads()
         local q = NS.EN.heads and NS.EN.heads.los
         local pt, rel, rp = NS.EN.HeadSpot("los")
-        ok(list == NS.EN.HEAD_DECK and H == NS.EN.HEAD_DECK_H and q and q.__h == H and q.__w >= 34 and pt == "CENTER",
+        ok(list == NS.EN.HEAD_LINE and H == NS.EN.HEAD_DECK_H and q and q.__h == H and q.__w >= 34 and pt == "CENTER",
            "the deck's LOS / RNG / OVH boxes: taller, sized to three letters, the word centred on its box", q and q.__w)
     end
     -- NAMES IN THE TARGET BOX TOO (Arn: "names here too"): a plain name as a callsign, a hidden (secret) one handed whole
@@ -16388,27 +16822,60 @@ do
            "the game's snippets wrapped (Shift-over, mouse-off, the pick) and every part known to the header")
         RD.LearnTimers()
         ok(WRAPPED[fire1].OnEnter.n == 1 and WRAPPED[fb[1]].OnClick.n == 1, "a second look wraps nothing twice")
-        -- DOWN FIRST (Arn, 26 Nov: "works great maybe we do down?"); up only with no room below and room above
+        -- UNDER ITS BOX, A LOW BLOCK; NEVER UP (Arn, 28 Dec: "if it opens up its going to grow into the healing bras")
         do
             local p1, rel, p2 = fc:GetPoint(1)
-            local b1, _, _, _, y1 = fb[1]:GetPoint(1)
-            local _, _, _, _, y2 = fb[2]:GetPoint(1)
-            ok(fc.dir == "down" and p1 == "TOPLEFT" and rel == fire1 and p2 == "BOTTOMLEFT" and b1 == "TOP" and y1 > y2,
-               "the pop-out hangs UNDER its box, the first icon nearest it", tostring(p1) .. " " .. tostring(p2) .. " " .. tostring(fc.dir))
-            local kb, kt, ku = fire1.GetBottom, fire1.GetTop, UIParent.GetTop
-            fire1.GetBottom = function() return 10 end
-            fire1.GetTop = function() return 30 end
-            UIParent.GetTop = function() return 768 end
-            ok(RD.FlyAim(fc, fire1) and fc.dir == "up" and select(1, fc:GetPoint(1)) == "BOTTOMLEFT" and select(1, fb[1]:GetPoint(1)) == "BOTTOM",
-               "no room under the box (the deck at the screen's foot): it goes up instead", fc.dir)
-            UIParent.GetTop = function() return 40 end
-            RD.FlyAim(fc, fire1)
-            ok(fc.dir == "down", "no room either way: down", fc.dir)
-            fire1.GetBottom = function() return 300 end
-            fire1.GetTop = function() return 320 end
-            UIParent.GetTop = function() return 768 end
+            local b1, _, _, x1, y1 = fb[1]:GetPoint(1)
+            local _, _, _, x2, y2 = fb[2]:GetPoint(1)
+            ok(fc.dir == "down" and p1 == "TOPLEFT" and rel == fire1 and p2 == "BOTTOMLEFT" and b1 == "TOPLEFT" and y1 == y2 and x1 < x2,
+               "the pop-out hangs UNDER its box, side by side, the first icon nearest it", tostring(p1) .. " " .. tostring(p2) .. " " .. tostring(fc.dir))
+            local kb, kl, kr, ku = fire1.GetBottom, fire1.GetLeft, fire1.GetRight, UIParent.GetRight
+            local low, l, r = 300, 100, 150
+            fire1.GetBottom, fire1.GetLeft, fire1.GetRight = function() return low end, function() return l end, function() return r end
+            UIParent.GetRight = function() return 1000 end
             ok(not RD.FlyAim(fc, fire1) and fc.dir == "down", "room under it: down, nothing moved twice")
-            fire1.GetBottom, fire1.GetTop, UIParent.GetTop = kb, kt, ku
+            low = 10
+            ok(RD.FlyAim(fc, fire1) and fc.dir == "beside" and select(1, fc:GetPoint(1)) == "TOPLEFT" and select(3, fc:GetPoint(1)) == "TOPRIGHT" and fc.__h == fc.size,
+               "no room under it: one line beside it, no higher than the box - never up over the health", tostring(fc.dir) .. " " .. tostring(fc.__h))
+            l, r = 940, 990
+            ok(RD.FlyAim(fc, fire1) and select(1, fc:GetPoint(1)) == "TOPRIGHT" and select(3, fc:GetPoint(1)) == "TOPLEFT" and select(4, fb[2]:GetPoint(1)) < 0, "at the screen's right edge: to its left")
+            low = 300
+            ok(RD.FlyAim(fc, fire1) and fc.dir == "down" and select(1, fc:GetPoint(1)) == "TOPRIGHT" and select(3, fc:GetPoint(1)) == "BOTTOMRIGHT", "and under it: from its right edge")
+            -- ten of them, in every spot: a block five wide, or one line; nothing over another, nothing above the box
+            local c, at = CreateFrame("Frame"), {}
+            c.b = {} for i = 1, 12 do c.b[i] = CreateFrame("Button", nil, c) end
+            local bad
+            for n = 1, 12 do for _, y in ipairs({ 5, 300 }) do for _, x in ipairs({ 20, 940 }) do
+                low, l, r = y, x, x + 50
+                local dir, side, wide = RD.FlyWhere(fire1, n, 26, 2)
+                RD.FlyLay(c, fire1, n, 26, 2, dir, side, wide)
+                at = {}
+                for i = 1, n do
+                    local _, _, _, px, py = c.b[i]:GetPoint(1)
+                    local k = px .. "," .. py
+                    if at[k] or py > 0 or math.abs(px) + 26 > c.__w or (dir == "down" and -py + 26 > c.__h) or (side == "LEFT") ~= (px < 0) then bad = n .. " " .. dir .. " " .. side .. " " .. k end
+                    at[k] = true
+                end
+                if (y == 5) ~= (dir == "beside") or ((dir == "down" and x or x + 50) + (dir == "down" and math.min(n, 5) or n) * 28 + 2 > 1000) ~= (side == "LEFT") or (dir == "down" and wide > 5) or tostring(c.points[#c.points][1]):find("BOTTOM") then bad = n .. " " .. dir .. " " .. side end
+            end end end
+            ok(not bad, "one to twelve, at every edge of the screen", bad)
+            low, l, r = 62, 20, 70
+            local d2, _, w2 = RD.FlyWhere(fire1, 18, 26, 2)
+            ok(d2 == "down" and w2 == 9, "eighteen with room for two rows: two rows of nine", tostring(d2) .. " " .. tostring(w2))
+            fc.dir, fc.side, fc.wide = nil, nil, nil
+            local kc, kb2 = fc.count, fc.b
+            fc.count, fc.b = 9, c.b low = 300 RD.FlyAim(fc, fire1) low = 32
+            ok(RD.FlyAim(fc, fire1) and fc.wide == 9 and not RD.FlyAim(fc, fire1), "the same side, another width: laid again, once", fc.wide)
+            fc.count, fc.b, fc.dir = kc, kb2, nil
+            low, l, r = 5, 20, 46
+            fire1.more = 40
+            RD.FlyLay(c, fire1, 3, 26, 2, RD.FlyWhere(fire1, 3, 26, 2))
+            local keepM = NS.RU.sizes NS.RU.sizes = { u = 0.5 }
+            RD.FlyLay(c, fire1, 3, 26, 2, RD.FlyWhere(fire1, 3, 26, 2))
+            ok(select(4, c:GetPoint(1)) == 20, "beside a trinket: after its word", select(4, c:GetPoint(1)))
+            fire1.more, NS.RU.sizes = nil, keepM
+            fire1.GetBottom, fire1.GetLeft, fire1.GetRight, UIParent.GetRight = kb, kl, kr, ku
+            fc.dir = nil RD.FlyAim(fc, fire1)
         end
         ok(RD.flyEvents.__events and RD.flyEvents.__events.MODIFIER_STATE_CHANGED, "Shift heard once there are boxes to pop out")
         -- OUT OF A FIGHT
@@ -16714,7 +17181,7 @@ do
             local bareH = RD.frame.__h
             ok(RD.SwPreset("full") == "now" and RD.SwPresetNow() == "full", "FULL: everything back")
             ok(RD.slots[1].rb ~= nil and sp1.deckTag:IsShown(), "and the kicks and names with it")
-            ok(RD.frame.__h > bareH + 40, "bare is plainly smaller than full", bareH .. " < " .. RD.frame.__h)
+            ok(RD.frame.__h > bareH + 30, "bare is plainly smaller than full", bareH .. " < " .. RD.frame.__h)
             -- narrow: Ellesmere's width
             RD.SetDeckWidth(RD.FloorInner())
             RD.Arm()
@@ -17055,7 +17522,13 @@ do
                 do
                     local said = {}
                     local keepSCM, keepIG, keepIR, keepT = _G.SendChatMessage, _G.IsInGroup, _G.IsInRaid, _G.GetTime
-                    _G.SendChatMessage = function(msg, chan) said[#said + 1] = { msg, chan } end
+                    -- (the client's rule: out in the world /say wants a click; the box's click is the only one here)
+                    local clicking, refused, keepInst = false, 0, STATE.instance
+                    STATE.instance = "party"
+                    _G.SendChatMessage = function(msg, chan)
+                        if chan == "SAY" and not STATE.instance and not clicking then refused = refused + 1 return end
+                        said[#said + 1] = { msg, chan }
+                    end
                     _G.IsInGroup, _G.IsInRaid = function() return true end, function() return false end
                     local now = 100
                     _G.GetTime = function() return now end
@@ -17199,13 +17672,13 @@ do
                            "chat locked in a fight: nothing sent (no blocked call), the line printed to you", printed[1])
                         press(320)
                         ok(#said == n0 and #printed == 1, "locked again the same fight: still nothing sent, told only once")
-                        lock = secret()
+                        lock = secretMeta.yesno()
                         press(340)
                         ok(#said == n0, "a hidden lockdown answer counts as locked")
                         lock, enc = false, true
                         press(360)
                         ok(#said == n0, "a boss fight: not sent")
-                        enc = secret()
+                        enc = secretMeta.yesno()
                         press(380)
                         ok(#said == n0, "a hidden boss-fight answer counts as a boss fight")
                         enc = false
@@ -17236,6 +17709,36 @@ do
                         _G.C_ChatInfo, _G.IsEncounterInProgress, _G.InCombatLockdown, _G.IsInRaid, NS.Print =
                             keepCI, keepIEP, keepICL, keepIR2, keepP2
                     end
+                    do      -- OUT IN THE WORLD (28 Dec 2026, live: ADDON_ACTION_BLOCKED from this line)
+                        local n0, keepP, out = #said, NS.Print, {}
+                        NS.Print = function(s) out[#out + 1] = s end
+                        STATE.instance = nil
+                        EN.saidAt, EN.saidGen, EN.toldOut = nil, nil, nil
+                        local function held(t)
+                            now, data = t, { displayText = "Stunned", locType = "STUN", timeRemaining = 4 }
+                            fire(ev, "LOSS_OF_CONTROL_ADDED")
+                            fire(ev, "UI_ERROR_MESSAGE", 52, "Can't do that while stunned")
+                        end
+                        held(500)
+                        ok(#said == n0 and refused == 0 and #out == 1 and out[1]:find("^Stunned 4 sec") and out[1]:find("Click the loss of control box", 1, true),
+                           "outside a dungeon a press never calls /say: told once why", refused, out[1])
+                        clicking = true
+                        cc:GetScript("OnMouseDown")(cc, "LeftButton")
+                        clicking = false
+                        ok(#said == n0 + 1 and said[#said][2] == "SAY" and refused == 0, "a click on the box says it, at once")
+                        held(540)
+                        ok(#said == n0 + 1 and refused == 0 and #out == 1, "the next one: quiet")
+                        local keepII = _G.IsInInstance
+                        _G.IsInInstance = function() return secretMeta.yesno(), "party" end
+                        ok(EN.Indoors() == false, "a hidden answer counts as outside")
+                        _G.IsInInstance = keepII
+                        STATE.instance = "pvp"
+                        held(580)
+                        ok(#said == n0 + 2, "a battleground: said by itself")
+                        while #said > n0 do table.remove(said) end
+                        EN.saidAt, EN.saidGen, EN.toldOut, NS.Print = nil, nil, nil, keepP
+                    end
+                    STATE.instance = keepInst
                     now = 185
                     _G.IsInGroup, _G.IsInRaid = function() return false end, function() return false end
                     data = { displayText = "Feared", locType = "FEAR", timeRemaining = 6 }
@@ -17271,13 +17774,29 @@ do
                     RD.CueSpot(mine)
                     ok(q.spot == "middle", "no tag: the cue in the middle of the bar")
                     RD.TideTag(mine, 12)
-                    ok(q.spot == "under" or q.spot == "right", "a tag on the line under the name: the cue moves off that line", tostring(q.spot))
+                    ok(q.spot == "under" or q.spot == "middle", "a tag on the line under the name", tostring(q.spot))
                     local bar = mine.heal
                     local hKeep = bar.GetHeight
                     bar.GetHeight = function() return 60 end RD.CueSpot(mine)
                     ok(q.spot == "under", "a tall bar: under the tag's line")
-                    bar.GetHeight = function() return 24 end RD.CueSpot(mine)
-                    ok(q.spot == "right", "a short bar: at its right end")
+                    ok(mine.tideTag.text:GetAlpha() == 1, "there is room for both: the tag stays")
+                    bar.GetHeight = function() return 24 end RD.CueShow(mine, true)
+                    ok(q.spot == "middle" and q.word.points[1][1] == "LEFT" and q.word.points[1][4] == NS.SG.HealthGeo(mine).x + 2 and mine.tideTag.text:GetAlpha() == 0,
+                       "a short bar: the cue at the health's left end (the signs are on the row under it); the tag's words wait")
+                    do  -- no row under the health: beside the picture's place; every debuff sign off too: the middle of the bar
+                        local kOn, kRow = NS.SG.On, NS.SG.Row
+                        NS.SG.Row = function() return nil end
+                        mine.sgGeo = nil
+                        RD.CueSpot(mine)
+                        ok(q.word.points[1][1] == "LEFT" and q.word.points[1][4] == NS.SG.Geo(mine).tx + 2, "no row: beside the debuff picture's place")
+                        NS.SG.On = function() return false end
+                        RD.CueSpot(mine)
+                        ok(q.word.points[1][1] == "CENTER" and q.word.points[1][4] == 0, "no sign can stand there: the middle")
+                        NS.SG.On, NS.SG.Row, mine.sgGeo = kOn, kRow, nil
+                        RD.CueSpot(mine)
+                    end
+                    RD.CueShow(mine, false)
+                    ok(mine.tideTag.text:GetAlpha() == 1, "the cue gone: the tag again")
                     bar.GetHeight = hKeep
                     mine.tideTag:Hide()
                     ok(q.spot == "middle", "the tag gone: the middle again", tostring(q.spot))
@@ -17340,16 +17859,104 @@ do
                 NS.FM.Ranks = function(n) if n == "Riptide" then return { { rank = "Rank 1", spell = 408521 } } end return keepRanks(n) end
                 RD.Arm()
                 local rq = EN.heads and EN.heads.rip
-                ok(rq and rq:IsShown(), "a shaman who knows Riptide: the Riptide bar on top")
+                do  -- THE LINE STANDS ON THE BOXES: NO BAR ON TOP (27 Dec 2026)
+                    ok(RD.Sw("timeline") and rq and rq:IsShown() and rq.__w == 40 and not rq.edges[1]:IsShown(), "the time on the boxes: up top only the CRIT's place, no edge", rq and rq.__w)
+                    local a, keepT, late = nil, _G.C_Timer, {}
+                    for _, sp in ipairs(RD.spokes) do if sp.unit and sp.unit:find("^party") and sp.deckPlate:IsShown() then a = sp break end end
+                    _G.C_Timer = { After = function(sec, fn) late[#late + 1] = { sec, fn } end }
+                    RD.lastClick, RD.lastClickAt = a, GetTime()
+                    RD.RipCast(GetTime())
+                    ok(a.ripMark:IsShown() and EN.RipPaint() == false and not (rq.rip and rq.rip.bar:IsShown()) and not rq:GetScript("OnUpdate"),
+                       "a Riptide out: the mark on the box, no bar, nothing ticking up there")
+                    ok(#late > 0 and late[#late][1] > 5 and late[#late][1] <= 15.1, "its end has a timer of its own", late[1] and late[1][1])
+                    RD.rips[RD.RipKey(a.unit)] = GetTime() - 0.1
+                    late[#late][2]()
+                    ok(not a.ripMark:IsShown(), "and when it comes the mark goes")
+                    RD.rips, RD.ripLast, RD.ripNext, RD.cueArmed, _G.C_Timer = {}, nil, nil, nil, keepT
+                    RD.RipMarks()
+                end
+                RD.SetSw("timeline", false)
+                rq = EN.heads and EN.heads.rip
+                ok(rq and rq:IsShown() and rq.edges[1]:IsShown(), "the time on the boxes off: the Riptide bar on top again")
                 EN.RipPaint()
                 ok(rq.__h == RD.SYS_PX and math.abs(rq.__w - (6 * RD.SYS_PX + 2)) <= 1 and rq.rip.icon.__w >= RD.SYS_PX - 3,
                    "the Riptide bar: six icon-sized squares, the strip the icons' height (Arn: \"keep the icons consistent\")",
                    tostring(rq.__w) .. " x " .. tostring(rq.__h) .. ", icon " .. tostring(rq.rip.icon.__w))
+                RD.SetSw("timeline", true)
                 local tsp
                 for _, sp in ipairs(RD.spokes) do if sp.unit and sp.unit ~= "player" and sp.unit:find("^party") and sp.deckPlate:IsShown() then tsp = sp break end end
                 RD.lastClick, RD.lastClickAt = tsp, GetTime()
                 ok(RD.RipCast(GetTime()) == tsp.unit and tsp.ripMark and tsp.ripMark:IsShown(), "Riptide on a clicked box: the mark on that box")
-                ok(tsp.ripMark:GetText() == "Chain Heal" and tsp.cue.back:IsShown(), "the mark is the spell to cast - Chain Heal in white on a dark box (Arn: people would think a click there casts Riptide)", tsp.ripMark:GetText())
+                ok(tsp.ripMark:GetText():match("^Chain Heal") and tsp.cue.back:IsShown(), "the mark is the spell to cast - Chain Heal in white on a dark box (Arn: people would think a click there casts Riptide)", tsp.ripMark:GetText())
+                do   -- THE TIME ON THE BOX (27 Dec 2026)
+                    local EN, t, t0 = NS.EN, tsp.line, GetTime()
+                    local rk, len = RD.RipKey(tsp.unit), RD.RipLength()
+                    local lead = RD.CueLead("Chain Heal")
+                    ok(t and t:IsShown() and t.tex.__w == t.full, "your Riptide on them: a full line under their health", t and t.tex.__w)
+                    RD.rips[rk] = t0 + len / 2 RD.RipMarks()
+                    ok(math.abs(t.tex.__w - t.full / 2) < 0.01 and t.late == false, "half its time: half the line, still in time", t.tex.__w)
+                    RD.rips[rk] = t0 + lead - 0.05 RD.RipMarks()
+                    ok(t:IsShown() and t.late == true and not tsp.cue.word:IsShown(), "too late for a Chain Heal: the word goes, the line stays")
+                    do  -- yellow, then red (27 Dec): by the cast time of your own last one
+                        local FM, kI, kH = NS.FM, _G.UnitCastingInfo, _G.UnitSpellHaste
+                        local function col() local c = t.tex.__color return c[1] .. "/" .. c[2] end
+                        local function is(c) return col() == c[1] .. "/" .. c[2] end
+                        local function at(sec) RD.rips[rk] = GetTime() + sec RD.RipMarks() end
+                        ok(is(EN.LINE_LATE), "red: started now it lands too late", col())
+                        at(lead + 0.5) ok(is(EN.LINE_NOW) and tsp.cue.word:IsShown(), "yellow: start it now, and the word still stands", col())
+                        at(lead + FM.SeqGcd() + 0.3) ok(is(EN.LINE_COL.rip), "before that: its own colour", col())
+                        local cast, hidden = { "Chain Heal", "", 1, 10000, 11800 }, false
+                        _G.UnitCastingInfo = function(u) if u == "player" and cast then return unpack(cast) end end
+                        _G.UnitSpellHaste = function() if hidden then return secretNumber() end return 0 end
+                        at(1.8 + EN.Lag() + 0.2)
+                        ok(is(EN.LINE_LATE), "(by the book's 2.5 s: red)", col())
+                        fire(RD.castEv, "UNIT_SPELLCAST_START", "player")
+                        ok(FM.CastSecs("Chain Heal") == 1.8 and math.abs(RD.CueLead("Chain Heal") - 1.8 - EN.Lag()) < 0.001 and is(EN.LINE_NOW),
+                           "your cast took 1.8 s: yellow at once, by the real cast", col())
+                        _G.UnitSpellHaste = function() if hidden then return secretNumber() end return 20 end
+                        ok(math.abs(FM.CastSecs("Chain Heal") - 1.5) < 0.001, "20% haste since: scaled", FM.CastSecs("Chain Heal"))
+                        hidden = true
+                        ok(FM.CastSecs("Chain Heal") == 1.8, "the haste hidden in a fight: the last cast as it was")
+                        fire(RD.castEv, "UNIT_SPELLCAST_START", "party1")
+                        cast = { secret(), "", 1, secret(), secret() }
+                        fire(RD.castEv, "UNIT_SPELLCAST_START", "player")
+                        ok(FM.CastSecs("Chain Heal") == 1.8, "a hidden cast bar: nothing learned, nothing compared")
+                        -- timed with 25% haste on, and the haste gone since: longer again
+                        cast, hidden = { "Chain Heal", "", 1, 20000, 22000 }, false
+                        _G.UnitSpellHaste = function() return 25 end
+                        fire(RD.castEv, "UNIT_SPELLCAST_START", "player")
+                        ok(FM.CastSecs("Chain Heal") == 2, "timed with haste on: as it was cast")
+                        _G.UnitSpellHaste = function() return 0 end
+                        ok(math.abs(FM.CastSecs("Chain Heal") - 2.5) < 0.001, "the haste gone: 2.5 s again", FM.CastSecs("Chain Heal"))
+                        _G.UnitCastingInfo, _G.UnitSpellHaste, FM.timed = kI, kH, {}
+                        for k, c in pairs(EN.LINE_COL) do ok(not (c[1] > .95 and c[3] < .5), "no line is yellow or red of itself: " .. k) end
+                    end
+                    local other
+                    for _, sp in ipairs(RD.spokes) do if sp ~= tsp and sp.line and sp.unit and RD.RipKey(sp.unit) ~= rk and sp.deckPlate:IsShown() then other = sp break end end
+                    RD.rips[rk], RD.rips[RD.RipKey(other.unit)] = t0 + len, t0 + len / 4
+                    RD.RipMarks()
+                    ok(t:IsShown() and other.line:IsShown() and t.tex.__w == t.full and math.abs(other.line.tex.__w - other.line.full / 4) < 0.01,
+                       "two Riptides: two lines, each on its own clock")
+                    local n = _G.Cost and _G.Cost.Count and _G.Cost.Count(function() for _ = 1, 100 do EN.LineTick() end end) or 0
+                    ok(n <= 100, "a tick of the lines asks the clock once, however many are up", n)
+                    EN.lines[other], other.line.untilAt = true, t0 - 1
+                    EN.LineTick()
+                    ok(not other.line:IsShown() and not EN.lines[other] and t:IsShown(), "one ran out: its line gone, the other stays")
+                    RD.SetSw("timeline", false) RD.RipMarks()
+                    ok(not t:IsShown() and not next(EN.lines), "the switch off: no line")
+                    EN.LineTick()
+                    ok(not EN.lineDrive:IsShown(), "nobody marked: nothing ticks")
+                    RD.SetSw("timeline", true)
+                    RD.rips[RD.RipKey(other.unit)] = nil
+                    RD.cueMarks.oath = { [rk] = t0 + 100 }
+                    RD.rips[rk] = nil
+                    local e, l, _, k = RD.LineFor(rk, t0)
+                    ok(e == t0 + 100 and k == "oath" and l >= 100, "a paladin's Oath of Light: the same line", tostring(k))
+                    RD.cueMarks.oath = nil
+                    ok(RD.LineFor(rk, t0) == nil and RD.LineFor(nil, t0) == nil, "nothing of yours on them: no time")
+                    RD.rips[rk] = t0 + len
+                    RD.RipMarks()
+                end
                 do   -- THE MARK GOES WHEN A CHAIN HEAL COULD NOT LAND IN TIME (Arn: "if my spell takes two seconds, we remove it at" 2 s + lag)
                     local keepCT, keepNS = NS.FM.SeqCastTime, _G.GetNetStats
                     NS.FM.SeqCastTime = function(sp) if sp == "Chain Heal" then return 2.0 end return keepCT(sp) end
@@ -17409,6 +18016,7 @@ do
                 ok(tsp.ripHold and tsp.ripHold:GetFrameLevel() > tsp.heal:GetFrameLevel() + 1,
                    "the mark sits OVER the health bar (pip + 1), not on the plate under it (Arn: no mark on sushii)",
                    tsp.ripHold and tsp.ripHold:GetFrameLevel(), tsp.heal:GetFrameLevel())
+                RD.SetSw("timeline", false)                        -- (the bar itself: only where the line is off)
                 ok(EN.RipPaint() == true and rq.rip.bar:GetValue() > 14 and rq.rip.iconK < 1 and rq.rip.icon:GetAlpha() == 1, "the bar full, the Riptide icon greyed (never see-through): time for Chain Heals")
                 ok(rq.rip.over and rq.rip.over:GetFrameLevel() > rq.rip.bar:GetFrameLevel(),
                    "the Riptide icon and the lines on a layer OVER the bar's fill (Arn: \"keep riptide on top of the duration bar\")")
@@ -17451,6 +18059,7 @@ do
                     RD.rips, RD.ripLast, RD.ripNext = {}, nil, nil
                     RD.RipMarks()
                 end
+                RD.SetSw("timeline", true)
                 -- THE CLASS HEAL CUES (Arn: "build all three"): Oath of Light, Light's Vigil, Swiftmend - our own clock of our casts
                 do
                     local keepTex, keepRanks2 = _G.C_Spell.GetSpellTexture, NS.FM.Ranks
@@ -17462,7 +18071,7 @@ do
                        "Oath of Light on a box: Holy Light in its middle (heal them there)")
                     RD.lastClick, RD.lastClickAt = tsp, GetTime()
                     RD.CueCast("Light's Vigil", GetTime())
-                    ok(tsp.cue.word:GetText() == "Holy Shock", "Light's Vigil on the same person: Holy Shock wins the middle (it runs out first)")
+                    ok(tsp.cue.text == "Holy Shock", "Light's Vigil on the same person: Holy Shock wins the middle (it runs out first)")
                     RD.lastClick, RD.lastClickAt = tsp, GetTime()
                     RD.CueCast("Holy Shock", GetTime())
                     ok(tsp.cue.word:GetText() == "Holy Light", "the Holy Shock went out: the Vigil spent, back to Holy Light")
@@ -17477,7 +18086,7 @@ do
                     RD.lastClick, RD.lastClickAt = tsp, GetTime()
                     RD.sentTarget, RD.sentAt = "Hogger", GetTime()
                     RD.CueCast("Holy Shock", GetTime())
-                    ok(tsp.cue.word:GetText() == "Holy Shock", "a Holy Shock the game says went to someone else (an enemy): the Vigil stays")
+                    ok(tsp.cue.text == "Holy Shock", "a Holy Shock the game says went to someone else (an enemy): the Vigil stays")
                     RD.sentTarget, RD.sentAt = nil, nil
                     -- DEAD: no cue on their box, the clock waits
                     STATE.dead[tsp.unit] = true
@@ -17509,7 +18118,7 @@ do
                     RD.swiftAt = nil
                     RD.lastClick, RD.lastClickAt = tsp, GetTime()
                     RD.CueCast("Rejuvenation", GetTime())
-                    ok(tsp.cue.word:IsShown() and tsp.cue.word:GetText() == "Swiftmend", "your Rejuvenation on them, Swiftmend ready: Swiftmend in the middle")
+                    ok(tsp.cue.word:IsShown() and tsp.cue.text == "Swiftmend", "your Rejuvenation on them, Swiftmend ready: Swiftmend in the middle")
                     RD.CueCast("Swiftmend", GetTime())
                     ok(not tsp.cue.word:IsShown(), "Swiftmend cast: the cue off while it cools (the HoT stays on Forever)")
                     RD.swiftAt = GetTime() - 1
@@ -17584,6 +18193,29 @@ do
                     _G.UnitIsConnected = function(x) return x ~= u end
                     EN.Paint(tsp)
                     ok(fs:IsShown() and fs:GetText() == "OFFLINE" and fs.__color[1] == EN.STATUS.OFFLINE[1], "offline: OFFLINE in grey")
+                    -- the first raid picture (27 Dec): the word was cut at both ends of a small box
+                    do
+                        local bar = tsp.en.bar
+                        local kw, kh, ks = tsp.deckW, bar.GetHeight, fs.GetStringWidth
+                        fs.GetStringWidth = function(s) return #(s.__text or "") * s.__size * 0.6 end
+                        tsp.deckW = 72
+                        bar.GetHeight = function() return 40 end
+                        EN.Paint(tsp)
+                        ok(fs:GetStringWidth() <= 72 and fs.__size >= 14, "OFFLINE fits a raid box, as big as it can be", fs.__size)
+                        tsp.deckW = 200
+                        EN.Paint(tsp)
+                        ok(fs.__size == EN.STATUS.max, "a wide box: the full size again", fs.__size)
+                        bar.GetHeight = function() return 18 end
+                        EN.Paint(tsp)
+                        ok(fs.__size == 12, "a thin bar: no taller than the bar", fs.__size)
+                        bar.GetHeight = function() return 40 end
+                        tsp.deckW = 22
+                        EN.Paint(tsp)
+                        ok(fs:GetText() == "OFF" and fs:GetStringWidth() <= 22, "the smallest box: the short word", fs:GetText())
+                        tsp.deckW, bar.GetHeight, fs.GetStringWidth = kw, kh, ks
+                        fs.word = nil
+                        EN.Paint(tsp)
+                    end
                     STATE.dead[u] = true
                     EN.Paint(tsp)
                     ok(fs:GetText() == "OFFLINE", "offline wins over dead (a corpse that logged out)")
@@ -17592,7 +18224,7 @@ do
                     _G.UnitIsAFK = function(x) return x == u end
                     fire(EN.events, "PLAYER_FLAGS_CHANGED", u)
                     ok(fs:IsShown() and fs:GetText() == "AFK" and fs.__color[1] == 1 and fs.__color[3] == 1, "AFK: in white, the moment they go")
-                    _G.UnitIsAFK = function() return secret() end
+                    _G.UnitIsAFK = function() return secretMeta.yesno() end
                     EN.Paint(tsp)
                     ok(not fs:IsShown(), "AFK hidden by the game mid-fight: no stale word")
                     _G.UnitIsAFK = keepAfk
@@ -17734,7 +18366,7 @@ do
                         local keepCd, keepTex = C_Spell.GetSpellCooldown, C_Spell.GetSpellTexture
                         C_Spell.GetSpellTexture = function(n) return "icon:" .. tostring(n) end   -- each spell its own icon
                         local inReach = true
-                        C_Spell.IsSpellInRange = function(s, x) if STATE.inCombat then return secret() end return inReach end
+                        C_Spell.IsSpellInRange = function(s, x) if STATE.inCombat then return secretMeta.yesno() end return inReach end
                         local claim
                         NS.FZ.ClaimOn = function() return claim end
                         STATE.dead[u] = true
@@ -17774,7 +18406,7 @@ do
                         ok(not m:IsShown() and not tsp.deckPlate.attn:IsShown(), "up again: the icon and the red go")
                         -- A FIGHT, a shaman: the answer hidden - the client draws it, nothing tested; never lit (no res in a fight)
                         STATE.inCombat = true
-                        _G.UnitIsDeadOrGhost = function() return secret() end
+                        _G.UnitIsDeadOrGhost = function() return secretMeta.yesno() end
                         ok(DM.Paint(tsp) == "dim" and m.__alphaFromSecret == true and m:IsShown(),
                            "in a fight, dead hidden by the game: the icon's alpha handed to the client, dim (no res mid-fight)")
                         do   -- and again: only the answer handed over - no outline, size or icon touched
@@ -17805,7 +18437,7 @@ do
                         STATE.inCombat = true
                         ok(DM.Paint(tsp) == "lit" and m.tex == C_Spell.GetSpellTexture("Rebirth") and r.face:GetAlpha() == 1,
                            "dead mid-fight: Rebirth's icon, bright while it is ready, the row button's face shown", m.state)
-                        _G.UnitIsDeadOrGhost = function() return secret() end
+                        _G.UnitIsDeadOrGhost = function() return secretMeta.yesno() end
                         ok(DM.Paint(tsp) == "lit" and m.__alphaFromSecret and r.face.__alphaFromSecret and not tsp.deckPlate.attn:IsShown(),
                            "the answer hidden, Rebirth ready: lit for the client to draw - the box outline off (it cannot follow a hidden answer)")
                         _G.UnitIsDeadOrGhost = keepDead
@@ -17829,7 +18461,15 @@ do
                         for _, sp in ipairs(RD.spokes) do
                             if sp.rezBtn and sp.rezBtn:IsShown() and sp.deckPlate and sp.deckPlate:IsShown() then placed = sp break end
                         end
-                        ok(placed and placed.rezBtn.__w == placed.cures[1].box.__w, "laid out: every crew box gets one, the cures' size")
+                        ok(placed and placed.rezBtn.__w == RD.deckIcon, "laid out: every crew box gets one, the pictures' size")
+                        do                                       -- in the row: kick, Rebirth, cures side by side, nothing under it
+                            local function span(b) local q = b.points[1] return q[4] - b.__w / 2, q[4] + b.__w / 2 end
+                            local r1, r2 = span(placed.rezBtn)
+                            local _, k2 = span(placed.bogey)
+                            local c1 = span(placed.cures[#placed.cures].box)
+                            for _, c in ipairs(placed.cures) do if c.placed then c1 = math.min(c1, (span(c.box))) end end
+                            ok(k2 <= r1 + 0.01 and c1 >= r2 - 0.01, "neither the kick nor a cure reaches under Rebirth", k2 .. " " .. r1 .. " " .. r2 .. " " .. c1)
+                        end
                         RD.SetSw("rez", false)
                         RD.Arm()
                         ok(not (placed and placed.rezBtn:IsShown()), "switched off: the buttons go (out of a fight)")
@@ -17860,6 +18500,13 @@ do
                 NS.FM.Ranks, RD.rips, RD.ripLast = keepRanks, keepRips, nil
                 RD.Arm()
                 ok(not (EN.heads.rip and EN.heads.rip:IsShown()), "no Riptide known: no bar")
+                EN.heads.rip:Show()
+                RD.SetSw("timeline", true)
+                EN.heads.rip:Show()
+                EN.RipPaint()
+                local B = EN.heads.rip.rip
+                ok(B and not B.bar:IsShown() and not B.icon:IsShown() and not B.count:IsShown() and not B.ticks[1]:IsShown(), "switched back on: every part of the bar gone")
+                RD.Arm()
             end
             -- PARTY MANA (Arn: "a way to only show once they are all below a certain percentage" - "50%")
             do
@@ -17953,6 +18600,8 @@ do
                     ok(RD.Sw("bounce") and RD.Sw("bsound"), "the path and its sounds: on by default (FULL)")
                     -- the client places frames; the mock does not - give the layer and three boxes their spots
                     RD.BounceDraw({ a }, {})
+                    RD.BounceDraw({ a }, { [a] = true })
+                    ok(RD.bounceFx.stars[1].points[1][3] == "TOP", "a crit's star: the middle of the box, never its right end", RD.bounceFx.stars[1].points[1][3])
                     RD.bounceFx.GetLeft = function() return 10 end
                     RD.bounceFx.GetBottom = function() return 20 end
                     a.deckPlate.GetCenter = function() return 110, 220 end
@@ -18168,7 +18817,7 @@ do
             _G.UnitIsUnit = function() return false end
             r = EN.FoldClass("targettarget", EN.FALLBACK)
             ok(r == EN.FALLBACK[1], "nobody of ours: the fallback colour as before")
-            _G.UnitIsUnit = function() return secret() end
+            _G.UnitIsUnit = function() return secretMeta.yesno() end
             r, g, b = EN.FoldClass("targettarget", EN.FALLBACK)
             ok(getmetatable(r) == getmetatable(secret()), "a secret yes/no: folded by the client's curve, never tested")
             STATE.curveRefuses = true
@@ -18187,7 +18836,10 @@ do
                 local keepSw = d.radar.sw
                 d.radar.sw = { kicks = false, cures = false }
                 RD.Arm()
-                ok(csp.castRow == false, "no icon row (kicks and cures off): the thin line under the bar")
+                ok(csp.castRow == true and csp.foot.placed, "kicks and cures off: the resource bar keeps its row, the cast over it")
+                d.radar.sw = { kicks = false, cures = false, resbar = false }
+                RD.Arm()
+                ok(csp.castRow == false and not csp.foot.placed and not csp.foot:IsShown(), "no row at all: the thin line under the bar")
                 d.radar.sw = keepSw
                 RD.Arm()
             end
@@ -18214,7 +18866,7 @@ do
                 _G.UnitCanAttack = function() return true end
                 local es = plateFor("targettarget")
                 ok(RD.PaintOutline(es) == false, "its target, a plain enemy: no warning edge")
-                _G.UnitCanAttack = function() return secret() end
+                _G.UnitCanAttack = function() return secretMeta.yesno() end
                 local keepTT, keepUHP = STATE.units.targettarget, _G.UnitHealthPercent
                 STATE.units.targettarget = true
                 _G.UnitHealthPercent = function() return { GetRGBA = function() return 1, 0.7, 0.2, 1 end } end
@@ -18284,23 +18936,114 @@ do
         return table.concat(out, "|")
     end
     local TODAY = table.concat({
-        "1 player PCENTER:54.5,-136.0,93x58,s HCENTER:54.5,-124.5,91x33,s KCENTER:21.0,-153.0,22x22,s C[CENTER:88.0,-153.0,22x22,s;CENTER:64.0,-153.0,22x22,s] T87",
-        "2 party1 PCENTER:70.5,-69.0,125x70,s HCENTER:70.5,-57.5,123x45,s KCENTER:21.0,-92.0,22x22,s C[CENTER:120.0,-92.0,22x22,s;CENTER:96.0,-92.0,22x22,s] T119",
-        "3 party2 PCENTER:150.5,-136.0,93x58,s HCENTER:150.5,-124.5,91x33,s KCENTER:117.0,-153.0,22x22,s C[CENTER:184.0,-153.0,22x22,s;CENTER:160.0,-153.0,22x22,s] T87",
-        "4 party3 PCENTER:246.5,-136.0,93x58,s HCENTER:246.5,-124.5,91x33,s KCENTER:213.0,-153.0,22x22,s C[CENTER:280.0,-153.0,22x22,s;CENTER:256.0,-153.0,22x22,s] T87",
-        "5 party4 PCENTER:343.0,-136.0,94x58,s HCENTER:343.0,-124.5,92x33,s KCENTER:309.0,-153.0,22x22,s C[CENTER:377.0,-153.0,22x22,s;CENTER:353.0,-153.0,22x22,s] T88",
-        "6 target PCENTER:198.5,-69.0,125x70,s HCENTER:198.5,-57.5,123x45,s KCENTER:21.0,-214.0,22x22,h C[CENTER:248.0,-92.0,22x22,s;CENTER:224.0,-92.0,22x22,s] T119",
-        "7 targettarget PCENTER:327.0,-69.0,126x70,s HCENTER:327.0,-57.5,124x45,s KCENTER:98.0,-214.0,22x22,h C[CENTER:377.0,-92.0,22x22,s;CENTER:353.0,-92.0,22x22,s] T120",
+        "1 player PCENTER:54.5,-136.0,93x58,s HCENTER:54.5,-124.5,91x33,s KCENTER:30.5,-153.0,43x22,s C[CENTER:88.0,-153.0,24x22,s;CENTER:64.0,-153.0,24x22,s] T87",
+        "2 party1 PCENTER:70.5,-69.0,125x70,s HCENTER:70.5,-57.5,123x45,s KCENTER:46.5,-92.0,75x22,s C[CENTER:120.0,-92.0,24x22,s;CENTER:96.0,-92.0,24x22,s] T119",
+        "3 party2 PCENTER:150.5,-136.0,93x58,s HCENTER:150.5,-124.5,91x33,s KCENTER:126.5,-153.0,43x22,s C[CENTER:184.0,-153.0,24x22,s;CENTER:160.0,-153.0,24x22,s] T87",
+        "4 party3 PCENTER:246.5,-136.0,93x58,s HCENTER:246.5,-124.5,91x33,s KCENTER:222.5,-153.0,43x22,s C[CENTER:280.0,-153.0,24x22,s;CENTER:256.0,-153.0,24x22,s] T87",
+        "5 party4 PCENTER:343.0,-136.0,94x58,s HCENTER:343.0,-124.5,92x33,s KCENTER:319.0,-153.0,44x22,s C[CENTER:377.0,-153.0,24x22,s;CENTER:353.0,-153.0,24x22,s] T88",
+        "6 target PCENTER:198.5,-69.0,125x70,s HCENTER:198.5,-57.5,123x45,s KCENTER:21.0,-214.0,24x22,h C[CENTER:229.0,-92.0,62x22,s;CENTER:167.5,-92.0,61x22,s] T119",
+        "7 targettarget PCENTER:327.0,-69.0,126x70,s HCENTER:327.0,-57.5,124x45,s KCENTER:98.0,-214.0,24x22,h C[CENTER:358.0,-92.0,62x22,s;CENTER:296.0,-92.0,62x22,s] T120",
         "frame 398x201" }, "|")
 
     -- THE COLD START: a login with nothing clicked is today's party deck, to the pixel
     fire(RD.events, "PLAYER_ENTERING_WORLD")
-    ok(RD.Deck() and dump() == TODAY, "a fake login with nothing clicked: the party deck exactly as before the raid-group work", dump())
-    ok(RD.Sw("gtag") == false and RD.Sw("cols") == false and RD.DeckSort() == "tanks" and d.radar.sw == nil and d.radar.deckSort == nil,
-       "and nothing new is on: no group tags, groups as rows, tanks then groups - none of it written")
+    ok(RD.Deck() and dump() == TODAY, "a fake login with nothing clicked: the health boxes exactly where they always were (the kick and the cures fill the row, 27 Dec)", dump())
+    ok(RD.Sw("gtag") == true and RD.Sw("cols") == false and RD.DeckSort() == "tanks" and d.radar.sw == nil and d.radar.deckSort == nil,
+       "the raid layout's start: group numbers on (Arn's pick, 27 Dec), groups as rows, tanks then groups - none of it written")
     local anyG = false
-    for _, sp in ipairs(RD.spokes) do if sp.deckTag and sp.deckTag.group and sp.deckTag.group:IsShown() then anyG = true end end
-    ok(not anyG, "no G tag on any box")
+    for _, sp in ipairs(RD.spokes) do if sp.deckPlate and sp.deckPlate:IsShown() and sp.deckTag and sp.deckTag.group and sp.deckTag.group:IsShown() then anyG = true end end
+    ok(not anyG, "a party has no groups: no number on any box")
+
+    --[[ THE RESOURCE BAR (27 Dec 2026, Arn: "we're making a resource bar ... as long as there's like a little gap between the
+      health and the mana, people won't try and heal by clicking their mana bar") ]]
+    do
+        local EN = NS.EN
+        local function on(u) for _, sp in ipairs(RD.spokes) do if sp.unit == u and sp.deckPlate and sp.deckPlate:IsShown() then return sp end end end
+        STATE.power.party1, STATE.power.party2, STATE.power.party3 = 30, 55, 80
+        RD.Arm()
+        local war, mage, priest = on("party1"), on("party2"), on("party3")
+        ok(war.foot and mage.foot and priest.foot and war.foot:IsShown() and war.foot.placed and mage.foot:IsShown(), "every person's box has the bar before any pull")
+        ok(war.foot.ptype == 1 and mage.foot.ptype == 0 and priest.foot.ptype == 0 and war.foot.__value == 30 and mage.foot.__value == 55,
+           "a warrior's rage, a mage's and a priest's mana", tostring(war.foot.__value) .. " " .. tostring(mage.foot.__value))
+        ok(war.foot.__color[1] == EN.HRAGE_COL[1] and mage.foot.__color[1] == EN.HMANA_ALT[1] and priest.foot.__color[3] == EN.HMANA_COL[3]
+           and war.foot.__color[4] <= 0.5 and mage.foot.__color[4] <= 0.5, "red, violet (his health is blue) and blue, all of them dim")
+        local hp = mage.heal.points[1]
+        local hb = -hp[5] + mage.heal.__h / 2                      -- (a CENTER point from the window's top-left)
+        local top = -mage.foot.points[1][5]
+        ok(top - hb >= 3 and top - hb <= 6, "a little gap between the health and the bar", top - hb)
+        local lvl = mage.heal:GetFrameLevel()
+        ok(mage.foot:GetFrameLevel() < mage.bogey:GetFrameLevel() and mage.foot:GetFrameLevel() > lvl and mage.cures[1].box:GetFrameLevel() > mage.foot:GetFrameLevel(),
+           "under the kick and the cures, which keep every click")
+        ok(not (mage.foot.IsMouseEnabled and mage.foot:IsMouseEnabled()), "a picture: it takes no click itself")
+        ok(mage.bogey.face:GetAlpha() == 0, "nobody casting: no Earth Shock to be seen, only the bar")
+        -- the events, and what one costs: this fires all fight long for forty people
+        STATE.power.party2 = 41
+        fire(EN.events, "UNIT_POWER_UPDATE", "party2", "MANA")
+        ok(mage.foot.__value == 41, "he spends mana: the bar follows", tostring(mage.foot.__value))
+        local Cost = dofile("../_bisdev/dev/cost.lua")
+        local n, by = Cost.Count(function() for _ = 1, 100 do fire(EN.events, "UNIT_POWER_UPDATE", "party2", "MANA") end end)
+        ok(n <= 300, "a hundred power changes: at most three questions each", n .. " " .. Cost.Top(by))
+        print("   cost: resource bar, 100 power changes = " .. n .. " calls")
+        -- a druid's three
+        local keepUPT = _G.UnitPowerType
+        local form = 0
+        _G.UnitPowerType = function() return form end
+        STATE.classes.party3 = "DRUID"
+        RD.Arm()
+        local dru = on("party3")
+        ok(dru.foot.ptype == 0, "a druid: mana")
+        -- the first raid picture (27 Dec): out of range the health went dark, the mana stayed bright
+        do
+            local FG, kf = NS.FG, NS.FM.RangeSpell
+            local keepR = _G.C_Spell.IsSpellInRange
+            NS.FM.RangeSpell = function() return "Chain Heal", 1064 end
+            local far = true
+            _G.C_Spell.IsSpellInRange = function() return not far end
+            EN.PaintRange(dru)
+            ok(dru.en.box:GetAlpha() == FG.Dim() and dru.foot:GetAlpha() == FG.Dim(), "out of range: the resource bar dims with the health", tostring(dru.foot:GetAlpha()))
+            far = false
+            EN.PaintRange(dru)
+            ok(dru.en.box:GetAlpha() == 1 and dru.foot:GetAlpha() == 1, "back in range: both bright")
+            local hid = secretMeta.yesno()
+            _G.C_Spell.IsSpellInRange = function() return hid end
+            local keepC, handed = _G.C_CurveUtil.EvaluateColorValueFromBoolean, 0
+            _G.C_CurveUtil.EvaluateColorValueFromBoolean = function(b) if rawequal(b, hid) then handed = handed + 1 end return 0.33 end
+            EN.PaintRange(dru)
+            ok(handed == 1 and dru.foot:GetAlpha() == 0.33 and dru.en.box:GetAlpha() == 0.33, "a hidden answer: asked once, handed to both", handed)
+            _G.C_Spell.IsSpellInRange, NS.FM.RangeSpell, _G.C_CurveUtil.EvaluateColorValueFromBoolean = keepR, kf, keepC
+            EN.PaintRange(dru)
+            ok(dru.deckTag.text.__wrap == false, "a long name stays on its one line")
+        end
+        for f, want in pairs({ [1] = EN.HRAGE_COL, [3] = EN.HENERGY_COL }) do
+            form = f
+            fire(EN.events, "UNIT_DISPLAYPOWER", "party3")
+            ok(dru.foot.ptype == f and dru.foot.__color[1] == want[1] and dru.foot.__color[2] == want[2], "into the form with power " .. f .. ": its own colour")
+        end
+        STATE.classes.party3, _G.UnitPowerType = "PRIEST", keepUPT
+        -- one of each: with this bar the name strip carries no fill, and its % moves down
+        RD.SetSw("headmana", true)
+        RD.Arm()
+        mage = on("party2")
+        ok(not mage.en.hm:IsShown() and mage.foot.words and tostring(mage.foot.pct:GetText()):find("^41") and EN.PctReserve(mage, mage.deckW, 0) == 0,
+           "Mana in name header with the bar: the name keeps its whole strip, the % stands on the bar", tostring(mage.foot.pct:GetText()))
+        RD.SetSw("resbar", false)
+        RD.Arm()
+        ok(not mage.foot:IsShown() and mage.castRow == true and mage.en.hm:IsShown(), "the switch off: the row rests dark, the header fills again")
+        d.radar.sw = nil
+        -- a fight: nothing is built or moved, and leaving the deck puts the kick's picture back over its whole button
+        RD.Arm()
+        STATE.inCombat = true
+        local bare = { heal = mage.heal }
+        ok(EN.PlaceFoot(bare, { 1, 2, 60, 20 }) == false and not bare.foot, "in a fight no bar is ever built")
+        STATE.inCombat = false
+        ok(mage.bogey.beat.__w == mage.bogey.beat.__h and mage.bogey.beat.__h <= mage.bogey.__h and mage.bogey.__w > mage.bogey.beat.__w, "the kick: a square picture in a long button, inside its row", mage.bogey.beat.__w)
+        RD.DeckClear()
+        ok(not mage.foot:IsShown() and not mage.foot.placed, "out of the deck: no bar")
+        ok(not (mage.bogey.beat.points[1] and mage.bogey.beat.points[1][1] == "LEFT"), "and the kick's face fills its whole button again, for the other look")
+        RD.Arm()
+        ok(mage.foot:IsShown() and mage.foot.placed, "and back")
+        STATE.power.party1, STATE.power.party2, STATE.power.party3 = nil, nil, nil
+    end
     -- from here on everybody has a long two-part name (Forever's), so the name's room is really tested
     _G.GetUnitName = function(u) return "Quandaledingle" .. tostring(u):gsub("%A", "") .. " Surname" end
 
@@ -18308,8 +19051,8 @@ do
     ok(RD.SetDeckSort("group") == "now" and d.radar.deckSort == "group" and RD.DeckSort() == "group", "the sort saved per character")
     ok(RD.Deck() and RD.deckTanks == 0, "by group: nobody lifted into a tank row")
     local seq = {}
-    for k = 1, 4 do local _, nx = RD.NextSort() seq[k] = nx end
-    ok(table.concat(seq, ",") == "class,maxhp,tanks,group", "a click moves to the next sort, round and round", table.concat(seq, ","))
+    for k = 1, 6 do local _, nx = RD.NextSort() seq[k] = nx end
+    ok(table.concat(seq, ",") == "class,maxhp,tanks,smart,pump,group", "a click moves to the next sort, round and round", table.concat(seq, ","))
     ok(RD.SetDeckSort("tanks") and d.radar.deckSort == nil, "tanks, then groups is the default: nothing kept for it")
     ok(RD.SetDeckSort("nonsense") == nil and RD.DeckSort() == "tanks", "an unknown sort: nothing")
     RD.SetRaidSettings({ gtag = true, cols = true, sort = "class", junk = 1 })
@@ -18320,19 +19063,19 @@ do
     RD.SwPreset("full")
     ok(RD.SwPresetNow() == "full", "and FULL still reads as FULL with the layout switches on")
     RD.SwReset()
-    ok(not RD.Sw("gtag") and not RD.Sw("cols") and RD.DeckSort() == "tanks", "RESET: the raid layout back to its own")
+    ok(RD.Sw("gtag") and not RD.Sw("cols") and RD.DeckSort() == "tanks", "RESET: the raid layout back to its own")
     -- the panel: a row each for the two switches, and the sort row that cycles
     RD.ToggleSwitches()
     local p = RD.swPanel
     ok(p.sortRow and p.sortRow.text.__text == "Sort: Tanks, then groups", "the panel's sort row says the sort now",
        p.sortRow and p.sortRow.text.__text)
     p.sortRow:GetScript("OnClick")(p.sortRow)
-    ok(RD.DeckSort() == "group" and p.sortRow.text.__text == "Sort: By group", "a click: the next sort, and the row says so")
+    ok(RD.DeckSort() == "smart" and p.sortRow.text.__text == "Sort: Smart: tanks on top", "a click: the next sort, and the row says so")
     local gRow
     for _, row in ipairs(p.rows) do if row.key == "gtag" then gRow = row end end
-    ok(gRow and not gRow.box.fill:IsShown(), "the group tag row, unticked")
+    ok(gRow and gRow.box.fill:IsShown(), "the group number row, ticked")
     gRow:GetScript("OnClick")(gRow)
-    ok(RD.Sw("gtag") and gRow.box.fill:IsShown(), "clicked: group tags on")
+    ok(not RD.Sw("gtag") and not gRow.box.fill:IsShown(), "clicked: group numbers off")
     RD.SwReset()
     if p:IsShown() then RD.ToggleSwitches() end
 
@@ -18412,9 +19155,10 @@ do
     -- the G tag
     RD.SetSw("gtag", true)
     local g11 = spOf("raid11").deckTag
-    ok(g11.group and g11.group:IsShown() and g11.group.__text == "G3" and g11.group.__size >= 12, "group tags on: G3 in the corner, 12 pt (Arn: \"group tags are so small\")",
+    ok(g11.group and g11.group:IsShown() and g11.group.__text == "3" and g11.group.__size >= 12, "group numbers on: a 3 before the name, 12 pt (Arn: \"group tags are so small\")",
        g11.group and g11.group.__text)
-    ok(spOf("raid7").deckTag.group.__text == "G2", "the lifted tank too says his group")
+    ok(spOf("raid7").deckTag.group.__text == "2", "the lifted tank too says their group")
+    ok(g11.group.points[1][1] == "TOPLEFT" and g11.text.points[1][4] == g11.group.points[1][4] + RD.CORNER_G, "the number before the name, at the left")
     RD.SetSw("gtag", false)
     -- OUR MVP ON THEIR BOX (Mvp.lua, 22 Nov 2026 - Arn: "in the healing frame we can show our mvp ... like how we mark who is hellfire")
     do
@@ -18437,7 +19181,7 @@ do
         RD.SetSw("pvpmvp", false)
         _G.IsInInstance, _G.BiSToolsAPI, _G.GetUnitName = keepII, keepAPI, keepGUN
     end
-    ok(not spOf("raid11").deckTag.group:IsShown(), "off again: gone")
+    ok(not spOf("raid11").deckTag.group:IsShown() and spOf("raid11").deckTag.text.points[1][4] == RD.DECK_TAG.x, "off again: gone, the name back at the edge")
 
     -- A FIGHT: the order is frozen; a sort picked in one waits for its end, and nothing secure is touched (the mock refuses)
     local before = table.concat(RD.conOrder, ",")
@@ -18466,7 +19210,7 @@ do
         setup()
         RD.SetSw("cols", cols)
         RD.SetSw("gtag", true)
-        local bad = { inside = 0, overlap = 0, min = 0, inner = 0, group = 0, order = 0, bar = 0, click = 0, icon = 0 }
+        local bad = { inside = 0, overlap = 0, min = 0, inner = 0, group = 0, order = 0, bar = 0, click = 0, icon = 0, dead = 0 }
         local firstOrder, seen, layouts, tiers = nil, {}, 0, {}
         local w = RD.FloorInner()
         while w <= 1200 do
@@ -18500,16 +19244,18 @@ do
                 if tag and tag:IsShown() then
                     if tag.text:IsShown() and tag.text.__text and tag.text.__text ~= "" then
                         if tag.text.__size < 8 then bad.inner = bad.inner + 1 end
-                        parts[#parts + 1] = { L + RD.DECK_TAG.x, T - RD.DECK_TAG.y, L + RD.DECK_TAG.x + tag.text.__w, T - RD.DECK_TAG.y + 9, "name" }
+                        local nx = L + tag.text.points[1][4]
+                        parts[#parts + 1] = { nx, T - RD.DECK_TAG.y, nx + tag.text.__w, T - RD.DECK_TAG.y + 9, "name" }
                     end
                     if tag.group and tag.group:IsShown() then
-                        parts[#parts + 1] = { R - 2 - tag.group.__w, T - RD.DECK_TAG.y, R - 2, T - RD.DECK_TAG.y + RD.GTAG.size, "gtag" }
+                        parts[#parts + 1] = { L + tag.group.points[1][4], T - RD.DECK_TAG.y, L + tag.group.points[1][4] + (tag.group.__w or RD.CornerW(true) - 1), T - RD.DECK_TAG.y + RD.GTAG.size, "gtag" }
                         seen.gtag = true
                     end
                     if tag.text:IsShown() and tag.text.__text and tag.text.__text ~= "" then seen.name = true end
                 end
                 if sp.deckPaw and sp.deckPaw:IsShown() then
-                    parts[#parts + 1] = { R - 2 - sp.deckPaw.__w, T + 1, R - 2, T + 1 + sp.deckPaw.__h, "paw" }
+                    parts[#parts + 1] = { L + 2, T + 1, L + 2 + sp.deckPaw.__w, T + 1 + sp.deckPaw.__h, "paw" }
+                    if sp.deckPaw.points[1][1] ~= "TOPLEFT" then bad.inner = bad.inner + 1 end
                     seen.paw = true
                 end
                 if sp.tideTag and sp.tideTag:IsShown() then
@@ -18521,13 +19267,26 @@ do
                 local clicks = {}
                 if sp.bogey and sp.bogey:IsShown() then clicks[#clicks + 1] = sp.bogey end
                 for _, c in ipairs(sp.cures or {}) do if c.box:IsShown() then clicks[#clicks + 1] = c.box end end
+                -- C: the row under the bar is all button, end to end (27 Dec: "you have to hunt exactly where the square is")
+                if sp.foot and sp.foot.placed and #clicks > 0 then
+                    local long = 0
+                    for _, c in ipairs(clicks) do long = long + c.__w end
+                    if math.abs(long - (R - L - 2)) > 0.01 then bad.dead = bad.dead + 1 end
+                end
                 for _, c in ipairs(clicks) do
                     local cl, ct, cr, cb = rect(c)
                     parts[#parts + 1] = { cl, ct, cr, cb, "icon" }
                     -- B: never on the bar
                     if cl < hr - 0.01 and hl < cr - 0.01 and ct < hb - 0.01 and ht < cb - 0.01 then bad.click = bad.click + 1 end
-                    iconW = iconW or c.__w
-                    if c.__w ~= iconW or c.__w < 16 or c.__w > 22 then bad.icon = bad.icon + 1 end   -- Arn's numbers, not ours
+                    if c == sp.bogey then                              -- (inside its row since 27 Dec: "one of the icons goes over the box")
+                        local pic = c.beat.__w
+                        kickW = kickW or pic
+                        if math.abs(pic - kickW) > 1 or pic < 10 or pic > c.__h or c.__w < pic then bad.icon = bad.icon + 1 bad.iconSay = pic .. " of " .. tostring(kickW) .. " in " .. c.__w .. "x" .. c.__h end
+                    else
+                        local pic = RD.deckIcon
+                        iconW = iconW or pic
+                        if pic ~= iconW or pic < 16 or pic > 22 or c.__w < pic then bad.icon = bad.icon + 1 end   -- Arn's numbers, not ours
+                    end
                 end
                 for i1 = 1, #parts do
                     local q = parts[i1]
@@ -18582,7 +19341,8 @@ do
         ok(bad.order == 0, what .. ": the same group always gives the same order", bad.order)
         ok(bad.bar == 0, what .. ": the health bar runs the box's whole inner width", bad.bar)
         ok(bad.click == 0, what .. ": no kick or cure on the bar", bad.click)
-        ok(bad.icon == 0, what .. ": every icon one size, 16 to 22 px", bad.icon)
+        ok(bad.icon == 0, what .. ": every cure one size, 16 to 22 px, every kick one size inside its row", bad.icon .. " " .. tostring(bad.iconSay))
+        ok(bad.dead == 0, what .. ": no dead spot beside a kick or a cure", bad.dead)
         ok(seen.name and (not RD.raid or (seen.gtag and seen.tide)), what .. ": the names, group tags and MANA TIDE were really there to test")
         RD.SetDeckWidth(nil)
         return tiers, seen
@@ -18607,7 +19367,2956 @@ do
     sweep("a raid of 40 by class (groups scatter)", function() raid(40, even) end, false, false)
     RD.SetDeckSort("maxhp")
     sweep("a raid of 25 by max health, columns", function() raid(25, even) end, false, true)
+    -- THE PYRAMID (27 Dec 2026)
+    RD.SetDeckSort("smart")
+    sweep("smart, a party of 5", party, false, false)
+    sweep("smart, a raid of 10", function() raid(10, even) end, false, false)
+    sweep("smart, a raid of 20", function() raid(20, even) end, false, false)
+    sweep("smart, a raid of 40 with pets", function() raid(40, even, 3) end, false, false)
+    --[[ BEST DAMAGE FIRST (27 Dec 2026, Arn: "I want to heal the people that are doing the most damage ... as long as the tanks
+      always stay on top"; Pump.lua): the pyramid, melee before ranged, inside each the biggest hitter first. ]]
+    ;(function()
+        local PU, Cost = NS.PU, dofile("../_bisdev/dev/cost.lua")
+        local kDM, kT, kClass, kGUID, kGrp, kBoss, kAtt, kHp, kArm, kFight = _G.C_DamageMeter, _G.C_Timer, _G.UnitClass, _G.UnitGUID, _G.IsInGroup, _G.UnitIsBossMob, _G.UnitCanAttack, _G.UnitHealthMax, RD.Arm, _G.UnitAffectingCombat
+        local later, book, hidden, others, heals = {}, {}, false, false, { [1] = 4000, [8] = 3000, [9] = 100 }
+        _G.C_Timer = setmetatable({ After = function(_, fn) later[#later + 1] = fn end }, { __index = kT })
+        local function wait() local l = later later = {} for _, fn in ipairs(l) do fn() end end
+        local cls = { [1] = "SHAMAN", [2] = "WARRIOR", [3] = "ROGUE", [4] = "ROGUE", [5] = "MAGE", [6] = "WARLOCK", [7] = "WARRIOR", [8] = "PRIEST", [9] = "SHAMAN", [10] = "HUNTER" }
+        _G.UnitClass = function(u) local n = tonumber(tostring(u):match("^raid(%d+)$")) if u == "player" then n = 1 end return "x", cls[n or 0] or "MAGE" end
+        _G.UnitGUID = function(u) local n = u == "player" and 1 or tonumber(tostring(u):match("^raid(%d+)$")) return n and "Player-1-" .. n or nil end
+        _G.IsInGroup = function() return true end
+        _G.UnitHealthMax = function() return 5000 end
+        _G.UnitAffectingCombat = function(u) return others and u == "raid3" end
+        _G.UnitCanAttack = function() return true end
+        _G.UnitIsBossMob = function() return true end
+        _G.C_DamageMeter = {
+            GetAvailableCombatSessions = function() local l = {} for id, f in pairs(book) do l[#l + 1] = { sessionID = id, name = f.name, durationSeconds = f.secs } end return l end,
+            GetCombatSessionFromID = function(id, what)
+                local src = {}
+                for n, amount in pairs(what == 2 and heals or book[id].who) do
+                    src[#src + 1] = { sourceGUID = hidden and secret() or "Player-1-" .. n, totalAmount = hidden and secretNumber() or amount, classFilename = cls[n] }
+                end
+                src[#src + 1] = { sourceGUID = "Creature-0-1", totalAmount = 999999, classFilename = "" }
+                return { combatSources = src, durationSeconds = book[id].secs }
+            end,
+            GetCombatSessionSourceFromID = function(id, _, guid)
+                return { combatSpells = { { spellID = 6603, totalAmount = guid == "Player-1-9" and 400 or 1 }, { spellID = 1, totalAmount = 500 } } }
+            end,
+        }
+        local kRoles
+        raid(10, even)
+        kRoles, STATE.roles = STATE.roles, { raid7 = "TANK", raid8 = "HEALER", raid1 = "HEALER" }
+        local function row() local t = {} for k = 1, 10 do local u = RD.units[RD.conOrder[k]] t[k] = u and u:match("%d+") or "-" end return table.concat(t, " ") end
+        local function fight(id, name, secs, who, boss, kill)
+            STATE.inCombat = true
+            fire(PU.events, "PLAYER_REGEN_DISABLED")
+            if boss then fire(PU.events, "ENCOUNTER_START", 1, name, 1, 40) end
+            book[id] = { name = name, secs = secs, who = who }
+            if boss then fire(PU.events, "ENCOUNTER_END", 1, name, 1, 40, kill and 1 or 0) end
+            STATE.inCombat = false
+            fire(PU.events, "PLAYER_REGEN_ENABLED")
+        end
+        NS.DB().radar.pump, PU.laid, PU.seen, PU.boss = nil, nil, 0, nil
+        RD.SetSw("tanktgt", true)
+        RD.SetDeckSort("pump")
+        RD.Arm()
+        ok(row() == "7 2 3 4 5 6 10 1 8 9", "nothing read yet: the pyramid - tank, melee, ranged, healers (a shaman with no role is taken for one)", row())
+        fight(1, "Trash", 30, { [2] = 100, [3] = 300, [4] = 200, [5] = 900, [6] = 1000, [9] = 700, [10] = 50, [7] = 40, [8] = 5 })
+        ok(row() == "7 2 3 4 5 6 10 1 8 9", "the fight just over: the meter gets its moment first")
+        wait()
+        ok(row() == "7 9 3 4 2 6 5 10 1 8", "melee by damage (the shaman who swings a weapon among them), then ranged by damage: the mage's thousand stays under the melee", row())
+        ok(spOf("raid7").deckPlate.__h > spOf("raid9").deckPlate.__h and spOf("raid7target"), "the tank stays the big box with their target beside it")
+        RD.SetSw("tanktgt", nil)
+        ok(PU.Does("raid9") == "melee" and PU.Does("raid8") == nil and PU.Does("raid2") == nil, "what they really do: read for a shaman, never against a role that is set")
+        STATE.roles.raid8 = nil
+        ok(PU.Does("raid8") == "heal", "a priest who heals more than they hit is a healer")
+        STATE.roles.raid8 = "HEALER"
+        -- hardly better: nobody moves; clearly better: they pass
+        fight(2, "Trash", 30, { [2] = 100, [3] = 300, [4] = 450, [5] = 900, [6] = 1000, [9] = 700, [10] = 50 }) wait()
+        ok(row() == "7 9 3 4 2 6 5 10 1 8", "a hair better in one fight: nobody jumps about", row())
+        for id = 3, 6 do fight(id, "Trash", 30, { [2] = 100, [3] = 100, [4] = 600, [5] = 900, [6] = 1000, [9] = 700, [10] = 50 }) wait() end
+        ok(row() == "7 9 4 3 2 6 5 10 1 8", "better again and again: up they go", row())
+        fight(6.5, "Trash", 30, { [2] = 100, [3] = 100000, [4] = 60000, [5] = 90000, [6] = 100000, [9] = 70000, [10] = 50 }) wait()
+        ok(row() == "7 9 4 3 2 6 5 10 1 8", "one giant pull does not rule the night", row())
+        fight(7, "Trash", 3, { [2] = 5000, [3] = 1 }) wait()
+        ok(PU.seen == 7 and row() == "7 9 4 3 2 6 5 10 1 8", "a fight of three seconds says nothing")
+        -- THE BOSS: its own book
+        fight(8, "Big One", 120, { [2] = 1000, [3] = 100, [4] = 90, [5] = 1000, [6] = 100, [9] = 200, [10] = 50 }, true, false) wait()
+        ok(PU.Which() == "boss" and row() == "7 2 9 3 4 5 6 10 1 8", "a wipe: the boss is next again, by the boss book", row())
+        fight(9, "Trash", 30, { [2] = 100, [3] = 100, [4] = 600, [5] = 900, [6] = 1000, [9] = 700, [10] = 50 }) wait()
+        ok(PU.Which() == "trash" and row() == "7 9 4 3 2 6 5 10 1 8", "trash again: the trash order is back", row())
+        STATE.units.target = true
+        _G.UnitIsBossMob = function() return secretMeta.yesno() end
+        fire(PU.events, "PLAYER_TARGET_CHANGED")
+        ok(PU.Which() == "trash", "a hidden answer is no boss")
+        _G.UnitIsBossMob = function() return true end
+        STATE.inCombat = true
+        fire(PU.events, "PLAYER_TARGET_CHANGED")
+        ok(PU.Which() == "trash" and row():sub(1, 7) == "7 9 4 3", "in a fight a boss target moves nobody")
+        STATE.inCombat = false
+        fire(PU.events, "PLAYER_TARGET_CHANGED")
+        ok(PU.Which() == "boss" and row() == "7 2 9 3 4 5 6 10 1 8", "you target the boss: the boss order", row())
+        fight(10, "Big One", 120, { [2] = 1000, [3] = 100, [4] = 90, [5] = 1000, [6] = 100, [9] = 200, [10] = 50 }, true, true) wait()
+        ok(PU.Which() == "trash", "the boss is dead: trash is next")
+        fire(PU.events, "READY_CHECK")
+        ok(PU.Which() == "boss", "a ready check: the boss is coming")
+        -- you die, the others fight on: nothing is read or moved until they are done
+        others = true
+        fight(11, "Trash", 30, { [2] = 100, [3] = 3000 }) wait()
+        ok(PU.seen == 10 and #later == 1, "dead while the others fight: it waits")
+        others = false wait()
+        ok(PU.seen == 11 and PU.Which() == "trash", "they are done: read")
+        -- still hidden: that fight waits for the next look; a meter somebody emptied counts from the start
+        hidden = true
+        fight(12, "Trash", 30, { [2] = 100, [3] = 300 }) wait()
+        ok(PU.seen == 11, "numbers still hidden: nothing is guessed")
+        hidden, book = false, {}
+        fight(1, "Trash", 30, { [2] = 100, [3] = 300 }) wait()
+        ok(PU.seen == 1, "the meter emptied: it goes on from its new start", PU.seen)
+        -- the same again: no new layout
+        local arms = 0
+        RD.Arm = function(...) arms = arms + 1 return kArm(...) end
+        ok(PU.Relay() == false and arms == 0, "the same order: nothing is laid out")
+        RD.Arm = kArm
+        RD.SetDeckSort("smart")
+        ok(PU.Relay() == false, "another sort: the damage moves nobody")
+        local n = Cost.Count(function() fire(PU.events, "PLAYER_TARGET_CHANGED") end)
+        ok(n <= 6, "and a new target costs next to nothing", n)
+        local b = NS.DB().radar.pump
+        b.trash["Player-1-99"] = { sum = 1, n = 1, at = 5 }
+        PU.Add("trash", { { guid = "Player-1-2", amount = 1 } }, 40 * 86400)
+        ok(b.trash["Player-1-99"] == nil and b.trash["Player-1-2"], "a month unseen: forgotten")
+        SlashCmdList.BISHEALING("pump")
+        SlashCmdList.BISHEALING("pump reset")
+        ok(NS.DB().radar.pump == nil or next(NS.DB().radar.pump.trash) == nil, "/bish pump reset empties the books")
+        STATE.units.target, STATE.roles, PU.boss, PU.laid = nil, kRoles, nil, nil
+        _G.C_DamageMeter, _G.C_Timer, _G.UnitClass, _G.UnitGUID, _G.IsInGroup, _G.UnitIsBossMob, _G.UnitCanAttack, _G.UnitHealthMax, _G.UnitAffectingCombat = kDM, kT, kClass, kGUID, kGrp, kBoss, kAtt, kHp, kFight
+        RD.SetDeckSort("smart")
+    end)()
+    --[[ THE RULER'S DECK (27 Dec 2026, his screenshots: a picture over its box, letters on their own colour, a bar one pixel
+      off - "i want you to rebuild everything so there are no little things like that"): every part of every box, the strip on
+      top and every button under them, at many widths, box heights and screen sizes. All of it in SCREEN pixels. ]]
+    ;(function()
+        local RU, kPhys = NS.RU, _G.GetPhysicalScreenSize
+        local kSw, kH = d.radar.sw, RD.BoxHeight()
+        RU.old = false
+        d.radar.sw = nil
+        for _, k in ipairs({ "tools", "totems", "timers", "resbar", "gtag" }) do RD.SetSw(k, true) end
+        local kKS, kKC, kFC = NS.FG.KickSpell, NS.FG.KickCast, NS.FA.Cures          -- (a shaman's: an interrupt and two cures)
+        NS.FG.KickSpell = function() return "Earth Shock" end
+        NS.FG.KickCast = NS.FG.KickSpell
+        NS.FA.Cures = function() return { { name = "Cure Poison", types = { Poison = true } }, { name = "Cure Disease", types = { Disease = true } } } end
+        local bad, seen, layouts = {}, {}, 0
+        local function no(what, say) bad[what] = bad[what] or tostring(say) bad.n = (bad.n or 0) + 1 end
+        local function px(fr, k)
+            local q = fr and fr.points and fr.points[1]
+            local z = fr and fr.points and fr.points[2]
+            if not (q and q[1] == "TOPLEFT" and q[2] == RD.frame) then return nil end
+            if z then return { q[4] * k, -q[5] * k, z[4] * k, -z[5] * k } end          -- (held at two corners)
+            if not (fr.__w and fr.__h) then return nil end
+            return { q[4] * k, -q[5] * k, (q[4] + fr.__w) * k, (-q[5] + fr.__h) * k }
+        end
+        local function whole(what, r, say) if not r then no(what .. " is not laid by the ruler", say) return end for i = 1, 4 do if math.abs(r[i] - math.floor(r[i] + 0.5)) > 0.02 then no(what .. " is not on whole pixels", say .. " " .. r[i]) end end end
+        local function cross(a, b) return a[1] < b[3] - 0.02 and b[1] < a[3] - 0.02 and a[2] < b[4] - 0.02 and b[2] < a[4] - 0.02 end
+        local function same(a, b) return math.abs(a - b) < 0.02 end
+        local function letters(fs, k, say)
+            if fs and fs.__shown ~= false and (fs.__text or "") ~= "" then
+                if fs.__size * k < RU.LEAST - 0.01 then no("letters under 11 pixels", say .. " " .. fs.__size * k) end
+                if (fs.__flags or "") ~= "" then no("outlined letters", say) end
+            end
+        end
+        local function look(say)
+            layouts = layouts + 1
+            local k, M = RU.Per(), RU.sizes
+            local W, H = RD.frame.__w * k, RD.frame.__h * k
+            local boxes, L, R, low = {}, nil, nil, 0
+            for _, sp in ipairs(RD.spokes) do
+                if sp.ru and sp.dc then NS.DC.Arm(sp) end                         -- (a repaint does this)
+                if sp.ru and sp.deckPlate and sp.deckPlate:IsShown() and sp.heal:IsShown() then
+                    local at = say .. " " .. tostring(sp.unit)
+                    local b, h = px(sp.deckPlate, k), px(sp.en.box, k) or px(sp.heal, k)
+                    if not (b and h) then no("a box is not laid by the ruler", at) return end
+                    whole("a box", b, at) whole("a health", h, at)
+                    boxes[#boxes + 1] = b
+                    L, R, low = math.min(L or b[1], b[1]), math.max(R or b[3], b[3]), math.max(low, b[4])
+                    if not (same(h[1], b[1]) and same(h[3], b[3]) and same(h[2], b[2])) then no("health and box have two edges", at) end
+                    if b[1] < -0.02 or b[2] < -0.02 or b[3] > W + 0.02 or b[4] > H + 0.02 then no("a box outside the window", at) end
+                    letters(sp.deckTag and sp.deckTag.text, k, at) letters(sp.deckTag and sp.deckTag.group, k, at)
+                    if sp.foot and sp.foot:IsShown() then
+                        local f = px(sp.foot, k)
+                        whole("a resource bar", f, at)
+                        seen.foot = true
+                        if not (same(f[1], b[1]) and same(f[3], b[3]) and same(f[4], b[4]) and same(f[2] - h[4], M.brk)) then no("the resource bar does not line up", at) end
+                        letters(sp.foot.pct, k, at)
+                        -- lit, a piece is filled from end to end: the interrupt left, the cures right, half each (28 Dec, Arn)
+                        local from, half = f[1] + sp.foot.pct.points[1][4] * k, sp.rowCut and f[1] + sp.rowCut * k
+                        local kick = sp.bogey and sp.kickPx and sp.bogey:IsShown() and px(sp.bogey, k)
+                        local edge, own = f[3], say:find("its own", 1, true)
+                        if kick then
+                            local b2 = sp.bogey.beat
+                            if not (same(b2.__w * k, kick[3] - kick[1]) and same(b2.__h * k, M.foot) and same(kick[1], f[1])) then no("the interrupt does not fill its piece", at) end
+                            if not same(kick[3], half or f[3]) then no("the interrupt's piece is not half / all of the row", at) end
+                            local st = px(sp.castStrip, k)
+                            if not (st and same(st[1], kick[1]) and same(st[3], kick[3])) then no("the cast runs beside the interrupt's piece", at) end
+                        end
+                        for _, q in ipairs(sp.cures or {}) do
+                            if q.placed and q.want then
+                                local r, w = px(q.box, k), q.want.w
+                                local left = (r[1] + r[3]) / 2 + q.want.off * k - w / 2
+                                seen.pic = true
+                                if math.abs(left - math.floor(left + 0.5)) > 0.02 then no("a cure's piece between two pixels", at .. " " .. left) end
+                                if left < r[1] - 0.02 or not same(left + w, r[3]) or not same(r[3], edge) then no("a cure's piece beside its button", at) end
+                                local mark = q.fills and q.fills[q.fillKey or ""]
+                                if not (mark and mark.container == q.container and q.fillKey:find(":" .. w .. ":" .. M.foot .. ":", 1, true)) then no("a cure's light has another size", at) end
+                                edge = left
+                            end
+                        end
+                        if edge < f[3] then
+                            seen.half = seen.half or half
+                            if not same(edge, half or f[1]) then no("the cures do not fill their part", at .. (" %g %s"):format(edge, tostring(half))) end
+                            local g = NS.SG.Geo(sp)
+                            if half and own and half < f[1] + (g.tx + 1.6 * math.min(13, g.h - 4)) * k then no("a cure on a debuff's seconds", at) end
+                            if half and own and sp.foot.crowd then no("no room for the number at the deck's own size", at) end
+                            if half and sp.room.tags and not sp.foot.crowd and half < from + M.name * 1.7 then no("a cure on the number", at) end
+                        end
+                    end
+                    if sp.dc and sp.dc.row and sp.deckTag and sp.deckTag.ru == sp.dc.ru and sp.deckTag.text:IsShown() then      -- (one that is on)
+                        local q, g = sp.dc.row.points[#sp.dc.row.points], sp.deckTag
+                        local a, e = g.nameX, g.nameX + math.min(g.text:GetStringWidth(), g.ru.room)
+                        seen.after = true
+                        if -q[5] * k < M.tag and q[4] < e - 0.02 and q[4] + (M.tag - 2) * M.u > a + 1.02 * M.u then no("a picture on a name", at .. (" %g in %g..%g"):format(q[4], a, e)) end
+                    end
+                    local clicks = {}
+                    if sp.bogey and sp.bogey.on and sp.bogey:IsShown() then clicks[#clicks + 1] = sp.bogey end
+                    for _, c in ipairs(sp.cures or {}) do if c.placed then clicks[#clicks + 1] = c.box end end
+                    for _, c in ipairs(clicks) do
+                        local r = px(c, k)
+                        if not r then no("a row button is not laid by the ruler", at) else
+                            whole("a row button", r, at)
+                            seen.click = true
+                            if cross(r, h) then no("a button on the health", at) end
+                            if r[1] < b[1] - 0.02 or r[3] > b[3] + 0.02 or r[4] > b[4] + 0.02 then no("a button past its box", at) end
+                        end
+                    end
+                    if sp.bogey and sp.bogey.on and sp.bogey.beat.__h * k > M.foot + 0.02 then no("a picture taller than its row", at) end
+                    local a = RU.At(sp)
+                    if a.x * k + a.room * k > sp.ru.w * RU.CLEAR + 4.02 then no("a word past the clear part", at) end
+                end
+            end
+            for a = 1, #boxes do for b = a + 1, #boxes do if cross(boxes[a], boxes[b]) then no("two boxes over each other", say) end end end
+            -- the strip on top and the buttons under them: the same left edge, inside the same right one
+            local s = RU.strip and RU.strip:IsShown() and px(RU.strip, k)
+            if s then seen.strip = true whole("the strip", s, say) if not (same(s[1], L) and same(s[3], R)) then no("the strip does not line up", say .. (" %g..%g on %g..%g"):format(s[1], s[3], L, R)) end end
+            local set, at = RU.Buttons(), {}
+            for _, g in ipairs(set) do for _, it in ipairs(g.items) do
+                local r = px(it.b, k)
+                if not (r and it.b:IsShown()) then no("a button without a place", say) else
+                    whole("a button", r, say)
+                    if not same(r[3] - r[1], r[4] - r[2]) then no("a button is no square", say) end
+                    if at[1] and not same(r[3] - r[1], at[1][3] - at[1][1]) then no("two sizes of buttons", say) end
+                    if r[1] < L - 0.02 or r[3] > R + 0.02 or r[2] < low - 0.02 or r[4] > H + 0.02 then no("a button outside its strip", say) end
+                    for _, o in ipairs(at) do if cross(o, r) then no("two buttons over each other", say) end end
+                    at[#at + 1] = r
+                end
+            end end
+            if at[1] then seen.bars = math.max(seen.bars or 0, #at) if not same(at[1][1], L) then no("the buttons do not start at the boxes' edge", say) end end
+            for i, fs in ipairs(RU.barWords and RU.barWords.w or {}) do letters(fs, k, say .. " word " .. i) end
+        end
+        -- a shaman who knows everything: the longest row of buttons
+        local kBook, kSlots, kBars = {}, d.radar.totemSlots, d.radar.bars
+        STATE.learnTotems(true)
+        for i, n in ipairs({ "Mana Tide Totem", "Grounding Totem", "Call of the Elements", "Totemic Call", "Totemic Recall", "Water Shield", "Ancestral Spirit" }) do
+            kBook[i], BOOK[60 + i] = BOOK[60 + i] or false, { name = n, rank = "" }
+        end
+        NS.FM.BookChanged()
+        d.radar.totemSlots = { "Searing Totem", "Strength of Earth Totem", "Mana Spring Totem", "Windfury Totem" }
+        d.radar.bars = nil
+        for _, tall in ipairs({ 768, 1080, 1440, 600 }) do
+            _G.GetPhysicalScreenSize = function() return tall * 16 / 9, tall end
+            for _, g in ipairs({ { "party", party }, { "10", function() raid(10, even) end }, { "20", function() raid(20, even) end }, { "40 and pets", function() raid(40, even, 3) end } }) do
+                g[2]()
+                for _, sort in ipairs({ "tanks", "smart" }) do
+                    RD.SetDeckSort(sort)
+                    for w = RD.FloorInner(), 1200, 151 do
+                        RD.SetDeckWidth(w)
+                        RD.ConsoleLayout() NS.EN.Gauge(true)
+                        look(("%s %s %d wide on %d"):format(g[1], sort, w, tall))
+                    end
+                    RD.SetDeckWidth(nil)
+                    RD.ConsoleLayout() NS.EN.Gauge(true)
+                    look(("%s %s its own width on %d"):format(g[1], sort, tall))
+                end
+            end
+        end
+        local n = bad.n or 0
+        bad.n = nil
+        NS.FG.KickSpell, NS.FG.KickCast, NS.FA.Cures = kKS, kKC, kFC
+        for what, say in pairs(bad) do ok(false, "THE RULER'S DECK: " .. what, say) end
+        ok(n == 0, "the ruler's deck: nothing off by a pixel in " .. layouts .. " layouts", n)
+        ok(seen.pic and seen.half, "(cures and halves were looked at)")
+        ok(layouts > 250 and seen.foot and seen.click and seen.strip and (seen.bars or 0) >= 8, "the bars, the buttons and the strip were really there", tostring(seen.foot) .. tostring(seen.click) .. tostring(seen.strip) .. tostring(seen.bars))
+        _G.GetPhysicalScreenSize = kPhys
+        -- THE MINI ACTION BARS: whole groups, one line at the left, a group that does not fit starts the next line
+        do
+            local M = { k = 1, u = 1, name = 13 }
+            local at, says, high, s = RU.BarPlaces(M, 400, { 3, 2 }, { 40, 30 }, true)
+            ok(s == 22 and at[1][1].x == 0 and at[1][3].x == 48 and at[2][1].x == 80 and at[2][1].y == 0, "two groups side by side, 10 between them", at[2][1].x)
+            ok(says[2].x == 80 and says[1].y == 28 and high > says[1].y + 11, "the word stands under its own group, under the totems' line")
+            at, says = RU.BarPlaces(M, 100, { 3, 2 }, { 40, 30 }, false)
+            ok(at[2][1].x == 0 and at[2][1].y > at[1][1].y + 22 + 11, "no room beside it: the next line, under the word", at[2][1].y)
+            at = RU.BarPlaces(M, 60, { 5 }, { 0 }, false)
+            ok(at[1][3].x == 0 and at[1][3].y > 22 and at[1][5].y > at[1][3].y, "a group longer than the line breaks inside")
+            at, says, high = RU.BarPlaces(M, 400, { 3 }, { 0 }, false)
+            ok(high == 22, "no words: no room kept for them", high)
+        end
+        party()
+        RD.SetDeckWidth(nil)
+        RD.Arm()
+        local set, sig = RU.Buttons()
+        local jobs = {}
+        for _, g in ipairs(set) do jobs[#jobs + 1] = g.job.key .. #g.items end
+        ok(table.concat(jobs, " ") == "mana2 save4 totems7" and NS.TP.stands, "a shaman's buttons by job, Water Shield on top", table.concat(jobs, " ") .. " / " .. sig)
+        RD.SetSw("toprow", false)
+        ok(RU.Buttons()[1].items[1].b == RD.shield, "not on top: with the mana")
+        RD.SetSw("toprow", true)
+        RD.Arm()
+        ok(not RU.HasTool("potion") and not RD.potion:IsShown(), "a potion never carried: no empty square")
+        RD.SetSw("barwords", true)
+        local hold = RU.barWords
+        ok(hold:IsShown() and hold.w[1].__text == "MANA" and hold.w[1]:IsShown() and hold.w[3].__text == "TOTEMS", "the words under them")
+        ok(RD.timers[1].more == nil and not RD.timers[1].word:IsShown() and RD.timers[1].line.points[1][3] == "BOTTOMLEFT", "with the words the totems are squares, the line under them")
+        local place = RD.tide.points[1][5]
+        fire(RU.barEvents, "PLAYER_REGEN_DISABLED")
+        ok(not hold:IsShown() and RD.tide.points[1][5] == place, "a fight: the words go, no button moves")
+        fire(RU.barEvents, "PLAYER_REGEN_ENABLED")
+        ok(hold:IsShown(), "after it they are back")
+        -- ONE TIGHT BLOCK (28 Dec 2026, Arn: "leaving a bunch of empty space, its bigger than my healin frame now")
+        d.radar.sw.barwords = nil
+        RD.Arm()
+        ok(not RD.Sw("barwords") and not RU.Words() and not hold.w[1]:IsShown(), "nobody asked for the words: none")
+        do
+            local M = { k = 1, u = 1, name = 13 }
+            local function rowsOf(d)
+                local out = {}
+                for r1, row in ipairs(d) do out[r1] = {} for r2, n in ipairs(row) do out[r1][r2] = {} for j = 1, n do out[r1][r2][j] = { r1, r2, j } end end end
+                return out
+            end
+            local function block(w, d, lines)
+                local at, high, s0 = RU.BarBlock(M, w, rowsOf(d), lines)
+                local o = { high = high, s = s0, rows = 0, n = #at, left = {}, right = {}, at = {} }
+                for i, p in ipairs(at) do
+                    if p.x < 0 or p.x + s0 > w or p.y + s0 > high then o.bad = "out at " .. p.x .. "," .. p.y end
+                    for k = 1, i - 1 do local q = at[k] if p.y < q.y + s0 + 2 and q.y < p.y + s0 + 2 and p.x < q.x + s0 + 2 and q.x < p.x + s0 + 2 then o.bad = "too close at " .. p.x .. "," .. p.y end end
+                    o.rows = math.max(o.rows, p.line)
+                    o.left[p.line] = math.min(o.left[p.line] or 9999, p.x)
+                    o.right[p.line] = math.max(o.right[p.line] or 0, p.x + s0)
+                    o.at[p.it[1] .. p.it[2] .. p.it[3]] = p
+                end
+                return o
+            end
+            do      -- a wide one (a trinket with its word) counts at its full width: its group goes to the next line whole
+                local k = (RU.BarBlock(M, 170, { { { {}, {} }, { {}, { more = 90 } } } }, false))
+                ok(k[1].line == 1 and k[2].line == 1 and k[3].line == 2 and k[4].line == 2 and k[4].x + 90 < 170, "a group with a wide button stays together", k[3].line .. " " .. k[4].line)
+            end
+            local his = block(419, { { 4, 5, 1, 1 }, { 2, 3, 2 } }, true)       -- his own shaman: MANA SAVE YOU and one potion, then the totems
+            ok(his.rows == 2 and not his.bad and his.n == 18 and his.s == 26 and his.high <= 64, "his own buttons: two low rows", his.rows .. " rows, " .. his.high .. " high, " .. his.s)
+            ok(his.left[1] == 0 and his.left[2] == 0 and his.right[1] == 419 and his.right[2] == 419, "both begin and end where the boxes do", his.right[1] .. " " .. his.right[2])
+            local a, b, c, e = his.at["212"], his.at["221"], his.at["223"], his.at["231"]
+            ok(math.abs((b.x - a.x) - (e.x - c.x)) <= 1 and b.x - a.x > 60 and his.at["212"].x == 28, "the totems: two at the left, the three in the middle, two at the right", (b.x - a.x) .. " " .. (e.x - c.x))
+            local bad, seen = nil, 0
+            for w = 90, 900, 9 do
+                for _, d in ipairs({ { { 1 } }, { { 3, 2 } }, { { 4, 5, 1 }, { 2, 3, 2 }, { 7 } }, { { 9, 9 }, { 12 } }, { { 1, 1, 1, 1 } } }) do
+                    local o, all = block(w, d, w % 2 == 0), 0
+                    for _, row in ipairs(d) do for _, n in ipairs(row) do all = all + n end end
+                    seen = seen + 1
+                    if o.bad or o.n ~= all or o.s < 20 or o.s > 34 then bad = w .. ": " .. tostring(o.bad) .. " " .. o.n .. "/" .. all .. " size " .. o.s end
+                    if #d == 1 and #d[1] > 1 and o.rows == 1 and (o.right[1] ~= w or o.left[1] ~= 0) then bad = w .. ": not justified, " .. o.right[1] end
+                end
+            end
+            ok(not bad and seen > 400, "any width, any buttons: inside, none over another, never too small, flush", bad)
+            do      -- THE TOTEMS TAKE THE ROOM (28 Dec 2026)
+                local function flex(w)
+                    local f = function() return { flex = true } end
+                    local at, high, s0 = RU.BarBlock(M, w, { { { {}, {}, {} }, { {} } }, { { f(), f() }, { {}, {}, {} }, { f(), f() } } }, true)
+                    local x, sum, n, odd, last = {}, 0, 0, nil, nil
+                    for _, p in ipairs(at) do
+                        if p.it.flex and p.more then n = n + 1 sum = sum + p.more x[n] = p.more end
+                        if last and last.line == p.line and p.x < last.x + s0 + (last.more or 0) + 2 then odd = "over its neighbour" end
+                        if p.x + s0 + (p.more or 0) > w then odd = "out" end
+                        last = p
+                    end
+                    return x, n, odd, last.x + s0 + (last.more or 0), high, s0
+                end
+                local x, n, odd, right, high, s0 = flex(419)
+                ok(n == 4 and not odd and right == 419 and math.max(unpack(x)) - math.min(unpack(x)) <= 1 and x[1] >= 50, "four names share the row, to the last pixel", table.concat(x, " ") .. " to " .. right)
+                ok(high == s0 * 2 + 2, "no room kept for a line under them then", high)
+                x, n, odd, right, high, s0 = flex(200)
+                ok(n == 0 and not odd and high > s0 * 2 + 2, "too narrow for a time: squares, with their line", n .. " " .. high)
+                for w = 90, 900, 7 do local _, k, bad = flex(w) if bad or k % 2 == 1 then odd = w .. " " .. tostring(bad) .. " " .. k end end
+                ok(not odd, "any width: none over another, none out", odd)
+            end
+            local low = block(145, { { 4, 4 }, { 2, 3, 2 } }, false)
+            ok(low.at["121"].x == 0 and low.at["121"].y > low.at["111"].y and low.at["211"].line > low.at["124"].line, "narrow: a group stays together and goes to the next line, the totems still begin their own")
+            local eat = block(419, { { 4 }, { 11 } }, false)
+            ok(eat.right[2] == 419 and block(419, { { 2 } }, false).at["112"].x == 28, "one group alone: spread while it reads as a row, else at the left", eat.right[2])
+            ok(block(200, {}, true).high == 0, "nothing to show: no room taken")
+            -- who stands in which row, in his order
+            local names = {}
+            for _, row in ipairs(RU.BarRows((RU.Buttons()))) do
+                local t = {}
+                for _, run in ipairs(row) do for _, it in ipairs(run) do t[#t + 1] = it.kind == "totem" and ({ "fire", "earth", "water", "air" })[it.b.slot] or (tostring(it.b.kind):gsub("^tcall$", "bring")) end t[#t + 1] = "|" end
+                names[#names + 1] = table.concat(t, " ")
+            end
+            ok(#names == 2 and names[2] == "air water | call bring recall | earth fire |", "the totems in a row of their own: air water, call bring recall, earth fire", tostring(names[2]))
+            local function eats(n) local t = {} for k = 1, n do t[k] = {} end return { { job = { key = "mana" }, items = { {}, {} } }, { job = { key = "eats", eats = true, line = true }, items = t } } end
+            ok(#RU.BarRows(eats(2)) == 1 and #RU.BarRows(eats(2))[1] == 2 and #RU.BarRows(eats(3)) == 2, "two consumes stand beside the others, three get their own row")
+        end
+        RD.SetSw("barwords", true)
+        ok(RU.Words() == true and hold.w[1]:IsShown(), "switched on by hand: they are there")
+        -- dark when it would do nothing: the picture under it is always there
+        ok(RD.tide.ruBase:IsShown() and RD.tide.ruBase.__alpha == RU.REST and RD.Faded() == 0, "at rest: its picture, dark", RD.tide.ruBase.__alpha)
+        RD.SetSw("smartlit", false)
+        RD.Arm()
+        ok(RD.tide.ruBase.__alpha == 1, "\"Light up when needed\" off: always bright", RD.tide.ruBase.__alpha)
+        RD.SetSw("smartlit", true)
+        -- off and on again
+        RD.SetSw("tools", false)
+        RD.Arm()
+        ok(not RD.tide:IsShown() and not RD.chaff:IsShown() and RD.TOTEMS[1]:IsShown(), "the tools off: only the totems stand")
+        RD.SetSw("tools", true)
+        RD.Arm()
+        ok(RD.tide:IsShown() and RD.chaff:IsShown(), "on again: they are back")
+        -- armed anew with the same buttons: dressed, nothing laid out; another one: laid out once, a moment later
+        ok(RU.BarsCheck() == "same", "the same buttons: only dressed")
+        local kTimer, later = rawget(_G, "C_Timer"), {}
+        _G.C_Timer = { After = function(_, fn) later[#later + 1] = fn end }
+        BOOK[61] = nil
+        NS.FM.BookChanged()
+        RD.ArmTools()
+        ok(RU.barWait and RU.BarsCheck() == "waits", "one gone: the deck is laid out again, asked for once", #later)
+        for _, fn in ipairs(later) do fn() end
+        _G.C_Timer = kTimer
+        ok(not RU.barWait and not RU.HasTool("tide") and not RD.tide:IsShown() and RU.barSig == select(2, RU.Buttons()), "and it settles", RU.barSig)
+        STATE.inCombat = true
+        ok(RU.BarsCheck() == false and pcall(RU.HideOthers, {}), "a fight: nothing is touched")
+        STATE.inCombat = false
+        BOOK[61] = { name = "Mana Tide Totem", rank = "" }
+        NS.FM.BookChanged()
+        RD.Arm()
+        -- A TRINKET CARRIES ITS FIRST WORD, THE TIME IN ITS PLACE (28 Dec 2026, Arn: "so people know what they are clicking when they click it , that name changes to the cool down times")
+        ;(function()
+            local kWorn, kUse, kName, kCd = STATE.worn, C_Item.GetItemSpell, C_Item.GetItemNameByID, _G.GetInventoryItemCooldown
+            local NAME, cds = { [501] = "Talisman of Ephemeral Power", [502] = "Rune, Quiet", [503] = "Extraordinarily-Long-Winded Charm" }, {}
+            C_Item.GetItemNameByID = function(id) return NAME[id] or kName and kName(id) end
+            C_Item.GetItemSpell = function(id) if id == 501 or id == 503 then return "Use it", 24658 end if id == 502 then return nil end return kUse(id) end
+            _G.GetInventoryItemCooldown = function(_, slot) local c = cds[slot] if c then return c[1], c[2], 1 end return 0, 0, 1 end
+            STATE.worn = { [13] = 501, [14] = 502 }
+            RD.Arm()
+            local b, p, M = RD.trink1, RD.trink2, RU.sizes
+            local function hit(x) return x.__hit and x.__hit[2] or 0 end
+            ok(b.more and b.more > 20 and b.word.__text == "Talisman" and b.word:IsShown() and b.word:GetAlpha() == 1, "its first word beside the picture, as it is written", tostring(b.word.__text) .. " " .. tostring(b.more))
+            ok(p.more == b.more and p.word.__text == "Rune" and p.word:GetAlpha() == 1 and p.word:IsShown() and p.wordGround:IsShown(), "one with nothing to use: as wide, its word too", tostring(p.more) .. " " .. tostring(p.word.__text))
+            ok(p.word.__color[1] < b.word.__color[1] and p.food.__vertex[1] == 1, "its word softer, its picture lit all the same")
+            do
+                local kCarry = RD.CarryTrinket
+                RD.CarryTrinket = function() return true end
+                STATE.worn = { [13] = 501 }
+                RD.Arm()
+                ok(p.word.__text == "Empty" and p.more == b.more, "an empty place says so, as wide", tostring(p.word.__text) .. " " .. tostring(p.more))
+                RD.CarryTrinket = kCarry
+                STATE.worn = { [13] = 501, [14] = 502 }
+                RD.Arm()
+            end
+            ok(math.abs(hit(b) + b.more * M.u) < 0.01 and hit(p) == hit(b), "the word is the button too", hit(b))
+            local bad
+            for _, words in ipairs({ false, true }) do
+                RD.SetSw("barwords", words)
+                RD.Arm()
+                local all = {}
+                for _, g in ipairs((RU.Buttons())) do for _, it in ipairs(g.items) do
+                    local q = it.b.points[#it.b.points]
+                    all[#all + 1] = { q[4] / M.u, -q[5] / M.u, (it.b.__w / M.u) + (it.b.trinket and it.b.more or 0), it.b.__h / M.u }
+                end end
+                for i, q in ipairs(all) do for k = 1, i - 1 do local r = all[k]
+                    if q[1] < r[1] + r[3] + 1 and r[1] < q[1] + q[3] + 1 and q[2] < r[2] + r[4] and r[2] < q[2] + q[4] then bad = i .. " over " .. k .. (words and " with words" or "") end
+                end end
+            end
+            RD.SetSw("barwords", false)
+            RD.Arm()
+            ok(not bad, "nothing stands on the word", bad)
+            cds[13] = { GetTime(), 120 }
+            RD.PaintTrinkets()
+            ok(not b.word:IsShown() and b.num.__dur == 120 and b.num:GetAlpha() == 1 and b.cd.__noNumbers == true, "cooling: the time in the word's place, once")
+            RU.Dress(b, "tool", M)
+            ok(b.cd.__noNumbers == true, "laid out again while it cools: still one time")
+            cds[13] = { secretNumber(5), secretNumber(120) }
+            RD.PaintTrinkets()
+            ok(b.word:IsShown() and b.cd.__noNumbers == false, "a time the game hides: on the picture, the word stays")
+            cds[13] = nil
+            RD.PaintTrinkets()
+            ok(b.word:IsShown(), "ready: its word again")
+            if RD.Attn then RD.Attn(b) RU.AttnFit(b) local q = b.attn.points[#b.attn.points] ok(math.abs(q[4] - b.more * M.u) < 0.01, "an edge goes round both", q[4]) end
+            local sig = RU.barSig
+            STATE.worn = { [13] = 503, [14] = 502 }
+            RD.Arm()
+            ok(p.more == b.more, "and the other one grows with it", p.more)
+            ok(RU.barSig ~= sig and RU.TrinketRoom(b, M, 9999) <= M.name * 6 and b.word.__w < b.more * M.u, "another trinket: the row is measured again, a very long word is cut", b.more)
+            RU.BarsOff()
+            ok(b.more == nil and b.word:GetAlpha() == 1 and not b.wordGround:IsShown(), "the bars away: the old chip is itself again")
+            STATE.worn, C_Item.GetItemSpell, C_Item.GetItemNameByID, _G.GetInventoryItemCooldown = kWorn, kUse, kName, kCd
+            RD.Arm()
+        end)()
+        ;(function()      -- A TOTEM LOOKS LIKE A TRINKET (28 Dec 2026): name, then the time running out in its place
+            local kUp, kGet = RD.slotUp, GetTotemInfo
+            local M, up = RU.sizes, { [4] = true, [3] = false }
+            RD.slotUp = {}
+            _G.GetTotemInfo = function(s) return up[s] or false, "", 0, 0, nil end
+            local a, b, c, e = RD.timers[1], RD.timers[2], RD.timers[3], RD.timers[4]
+            ok(a.more and b.more and c.more and e.more and math.abs(a.more - e.more) <= 1, "each has a place for its name", tostring(a.more))
+            local right, left = e.points[1][4] + e.__w + e.more * M.u, a.points[1][4]
+            ok(right > left + 100, "the row is wide")
+            ok(a.__hit and math.abs(a.__hit[2] + a.more * M.u) < 0.01, "the name is part of the click")
+            local kDir = _G.Enum and _G.Enum.StatusBarTimerDirection
+            _G.Enum = _G.Enum or {} _G.Enum.StatusBarTimerDirection = kDir or { ElapsedTime = 0, RemainingTime = 1 }
+            a.line.SetTimerDuration = function() end b.line.SetTimerDuration = a.line.SetTimerDuration
+            a.totem, b.totem = "Windfury Totem", "Mana Spring Totem"
+            RU.PaintTotems()
+            ok(a.line:IsShown() and not a.word:IsShown() and a.cd:GetAlpha() == 1, "it stands: its time, not its name")
+            ok(not b.line:IsShown() and b.word:IsShown() and b.cd:GetAlpha() == 0 and b.word.__text:find("^Mana") and not b.word.__text:find("Totem"), "it does not: its name", b.word.__text)
+            ok(RU.BarsCheck() == "same" and a.line:IsShown() and a.cd:GetAlpha() == 1 and not a.word:IsShown() and b.cd:GetAlpha() == 0,
+               "the bags change while it stands (a trade, a drink): its time stays (28 Dec, a raid: bars without a time)", tostring(a.cd:GetAlpha()))
+            _G.GetTotemInfo = function() return secret() end
+            RD.slotUp = { [4] = false, [3] = true }
+            RU.PaintTotems()
+            ok(a.word:IsShown() and a.word.__text == "Windfury" and not a.line:IsShown() and b.line:IsShown(), "in a fight, hidden: what the updates said")
+            b.totem, b.more, b.wordOf = "Strength of Earth Totem", 50, nil RU.TotemWord(b)
+            ok(b.word.__text == "Strength", "a long name as far as there is room", b.word.__text)
+            b.totem, b.wordOf = nil, nil RU.TotemWord(b) ok(b.word.__text == "WATER", "nothing learned yet: its element", b.word.__text)
+            _G.GetTotemInfo, RD.slotUp, a.line.SetTimerDuration, b.line.SetTimerDuration = kGet, kUp, nil, nil
+            _G.Enum.StatusBarTimerDirection = kDir
+            -- the order is yours
+            local function row() local o = {} for _, g in ipairs((RU.Buttons())) do for _, it in ipairs(g.items) do if it.kind == "totem" then o[#o + 1] = it.b.slot end end end return table.concat(o, " ") end
+            ok(row() == "4 3 2 1", "air first", row())
+            local p = { flow = {} } local y, r = RD.SW_AFTER.timers(CreateFrame("Frame"), 0, "x")
+            ok(y < 0 and r.b[1].text.__text == "AIR" and r.b[4].text.__text == "FIRE", "a row of its own in the settings")
+            r.b[4]:GetScript("OnClick")(r.b[4]) ok(row() == "4 3 1 2" and r.b[3].text.__text == "FIRE", "a click: one place to the left", row())
+            ok(RD.timers[4].points[1][4] < RD.timers[3].points[1][4], "and the deck has it at once")
+            r.b[1]:GetScript("OnClick")(r.b[1]) ok(row() == "3 1 2 4", "the first one goes to the end", row())
+            for _, odd in ipairs({ { 4, 4, 3, 1 }, { 1, 2 }, "x", { 9, 1, 2, 3 }, { secret(), 1, 2, 3 } }) do d.radar.bars.totems = odd ok(row() == "4 3 2 1", "an odd save: ours") end
+            d.radar.bars.totems = nil
+            RD.Arm()
+        end)()
+        -- a totem that ran out while the others stand asks for a press, in a fight only
+        local t1 = RD.timers[1]
+        local kUp, kUntil, kIn = RD.slotUp, RD.totemsUntil, RD.inFight
+        RD.slotUp, RD.totemsUntil = { true, true, true, false }, GetTime() + 200
+        ok(RU.TotemAsk(t1) == nil, "out of a fight no totem asks")
+        RD.inFight = true
+        ok(t1.slot == 4 and RU.TotemAsk(t1) == "red" and RU.TotemAsk(RD.timers[2]) == nil, "the air totem ran out, the others stand: press it", tostring(RU.TotemAsk(t1)))
+        do      -- SAYS WHY (28 Dec 2026): one line in the tooltip of what is lit
+            local own, buff, lit, open, any = GameTooltip.IsOwned, RD.BuffLeft, RD.ChaffLit, RD.ReserveOpen, true
+            GameTooltip.IsOwned = function() return any end
+            local function why(b) b:GetScript("OnEnter")(b) for _, l in ipairs(TIP.lines) do if l:find("^Lit: ") then return l end end return nil end
+            ok(why(t1) == "Lit: it ran out, the others still stand." and why(RD.timers[2]) == nil, "the totem that ran out says why it is lit, one that stands says nothing", why(t1))
+            RD.SetSw("saywhy", false)
+            ok(why(t1) == nil, "\"Say why a button is lit\" off: not a word")
+            RD.SetSw("saywhy", true)
+            any = false
+            ok(why(t1) == nil, "its pop-out has the tooltip: not a word into that one")
+            any = true
+            RU.Dress(t1, "totem", RU.sizes) RU.Dress(t1, "totem", RU.sizes)
+            why(t1)
+            local n = 0 for _, l in ipairs(TIP.lines) do if l:find("^Lit: ") then n = n + 1 end end
+            ok(n == 1, "said once, however often the deck is laid out", n)
+            RD.ChaffLit = function() return true end
+            ok(RU.Why(RD.chaff) == "an enemy is casting and your interrupt is not ready", "Grounding")
+            RD.ChaffLit = function() return false end
+            ok(RU.Why(RD.chaff) == nil, "dark: nothing to explain")
+            RD.ReserveOpen = function() return true end
+            ok((RU.Why(RD.reserve) or ""):find("^Mana Tide and your potion"), "the water totem")
+            local sh = RD.shield.shieldName
+            RD.shield.shieldName = "Water Shield"
+            RD.BuffLeft = function() return 0 end
+            ok(RU.Why(RD.shield) == "you do not have Water Shield", "the shield is gone")
+            RD.BuffLeft = function() return 0.05 end
+            ok(RU.Why(RD.shield) == "Water Shield is almost over", "nearly")
+            RD.BuffLeft = function() return nil end
+            ok(RU.Why(RD.shield) == nil, "in a fight the game does not say: neither do we")
+            RD.shield.shieldName = sh
+            GameTooltip.IsOwned, RD.BuffLeft, RD.ChaffLit, RD.ReserveOpen = own, buff, lit, open
+        end
+        local cost = dofile("../_bisdev/dev/cost.lua").Count(RU.PaintTotems)
+        print(("   cost: the four totem squares, one change = %d calls (events only)"):format(cost))
+        ok(cost <= 90, "the totem squares: cheap", cost)
+        RD.slotUp, RD.totemsUntil, RD.inFight = kUp, kUntil, kIn
+        -- the window moves: the strip is the handle, and it steps aside for a fight
+        local bar, moved = RD.topGrip, false
+        local kStart = RD.frame:GetScript("OnDragStart")
+        RD.frame:SetScript("OnDragStart", function() moved = true end)
+        bar:GetScript("OnDragStart")(bar)
+        RD.frame:SetScript("OnDragStart", kStart)
+        ok(moved and bar:IsShown() and bar.points[1][2] == RD.frame and bar.points[1][4] == RU.strip.points[1][4], "the strip on top drags the window")
+        fire(RU.events, "PLAYER_REGEN_DISABLED")
+        ok(not bar:IsMouseEnabled(), "in a fight it takes no mouse")
+        fire(RU.events, "PLAYER_REGEN_ENABLED")
+        -- WHAT IS NEW ROLLS IN (28 Dec 2026; Roll.lua): a better potion, more water, another trinket, ready again
+        ;(function()
+            local RO, CLOCK = NS.RO, GetTime()
+            local keep = { bag = _G.C_Container, gis = C_Item.GetItemSpell, info = C_Item.GetItemInfo, icon = C_Item.GetItemIconByID,
+                           n = C_Item.GetItemCount, time = _G.GetTime, st = C_Spell.GetSpellTexture }
+            local BAG, HAVE = {}, {}
+            local ITEM = { [3385] = { "Restore Mana", 437, 14 }, [6149] = { "Restore Mana", 2023, 31 }, [1205] = { "Drink", 1135, 15 } }
+            _G.C_Container = { GetContainerNumSlots = function(b) return b == 0 and #BAG or 0 end, GetContainerItemID = function(b, s) return b == 0 and BAG[s] or nil end,
+                               GetItemCooldown = function() return 0, 0, 1 end }
+            C_Item.GetItemSpell = function(id) local i = ITEM[id] if i then return i[1], i[2] end end
+            C_Item.GetItemInfo = function(id) local i = ITEM[id] if i then return "item" .. id, "link", 1, 1, i[3] end end
+            C_Item.GetItemIconByID = function(id) return "pic:" .. id end
+            C_Item.GetItemCount = function(id) return HAVE[id] or 0 end
+            C_Spell.GetSpellTexture = function(s) return "pic:" .. tostring(s) end
+            _G.GetTime = function() return CLOCK end
+            local function bags(b, h) BAG, HAVE = b, h or {} RD.Arm() end
+            local function over() RO.SmallTick(10) end
+            RD.Arm() RO.looked = nil RO.seen = setmetatable({}, { __mode = "k" }) over()
+            -- a loading screen: the bags come in by pieces, nothing is news
+            fire(RO.events, "PLAYER_ENTERING_WORLD")
+            bags({ 3385 }, { [3385] = 5 })
+            ok(next(RO.live) == nil and not RO.small:IsShown(), "just in: what you carry is no news")
+            bags({ 3385 }, { [3385] = 4 })
+            bags({ 3385 }, { [3385] = 5 })
+            ok(next(RO.live) == nil, "the rest of the bags a moment later: no news either")
+            CLOCK = CLOCK + RO.QUIET + 1
+            bags({ 3385 }, { [3385] = 5 })
+            ok(next(RO.live) == nil, "the same bags again: nothing rolls")
+            -- a better potion
+            bags({ 3385, 6149 }, { [3385] = 5, [6149] = 1 })
+            local cv = RD.potion.roll
+            ok(cv and cv:IsShown() and RO.live[cv] and RO.small:IsShown(), "a better potion: its button rolls")
+            ok(cv.old.__texture == "pic:3385" and cv.new.__texture == "pic:6149", "the lesser one out, the new one in", tostring(cv.old.__texture))
+            ok(cv.say:IsShown() and cv.text.__text == "+1", "and it says +1", cv.text.__text)
+            ok(cv.__mouse ~= true and cv.clip.__clips and cv.__level > RD.potion:GetFrameLevel() + 6, "a plain cover: the button under it takes the click")
+            ok(cv.old.points[1][5] == 0 and cv.new.points[1][5] > 0, "the new one starts above", cv.new.points[1][5])
+            local calls = dofile("../_bisdev/dev/cost.lua").Count(function() RO.SmallTick(0.01) end)
+            ok(calls <= 8, "one picture of it: cheap", calls)
+            RO.SmallTick(RO.SMALL)
+            ok(cv.new.points[1][5] == 0 and cv.old.points[1][5] < 0 and cv:IsShown(), "in its place after a blink, the number still there")
+            -- one more while it still says so: it adds up and does not roll again
+            bags({ 3385, 6149 }, { [3385] = 5, [6149] = 3 })
+            ok(cv.text.__text == "+3" and cv.new.points[1][5] == 0, "two more meanwhile: +3, no second roll", cv.text.__text)
+            RO.SmallTick(RO.SAY + 0.1)
+            ok(not cv:IsShown() and not RO.small:IsShown() and next(RO.live) == nil, "two seconds later it is gone, nothing runs")
+            -- fewer is never said; a better one used up falls back without a number
+            bags({ 3385, 6149 }, { [3385] = 5, [6149] = 2 })
+            ok(not cv:IsShown(), "one drunk: nothing to say")
+            bags({ 3385 }, { [3385] = 5 })
+            ok(cv:IsShown() and not cv.say:IsShown() and cv.new.__texture == "pic:3385", "the last good one gone: the lesser one rolls in, no number")
+            over()
+            -- a mage's water: the button was not even there
+            bags({ 3385, 1205 }, { [3385] = 5, [1205] = 40 })
+            local w = RD.fuel.roll
+            ok(w and w:IsShown() and w.text.__text == "+40" and w.old.__texture == nil, "water from a mage: rolls in with +40", w and w.text.__text)
+            over()
+            bags({ 3385 }, { [3385] = 5 })
+            over()
+            bags({ 3385, 1205 }, { [3385] = 5, [1205] = 20 })
+            ok(w:IsShown() and w.text.__text == "+20", "all drunk, twenty new ones: +20", w.text.__text)
+            over()
+            -- ready again, in a fight too (its cover was made before); a number the game hides is no answer
+            RD.tide.roll = nil
+            RD.Arm()
+            STATE.inCombat = true
+            RD.toolsReadyWas = 0
+            RD.readyAt.tide, RD.readyAt.potion = CLOCK - 1, CLOCK + 60
+            RD.WatchReady()
+            ok(RD.tide.roll and RD.tide.roll:IsShown() and RD.tide.roll.old.__alpha == RU.REST and RD.tide.roll.new.__alpha ~= RU.REST
+               and not RD.potion.roll:IsShown(), "Mana Tide ready again: the dark picture drops out, the bright one in; the potion stands still")
+            RO.SmallTick(RO.SMALL + RO.REST + 0.01)
+            ok(not RD.tide.roll:IsShown(), "and it is the button again")
+            STATE.inCombat = false
+            RD.readyAt.tide, RD.readyAt.potion = nil, nil
+            -- a trinket
+            local b = RD.trink1
+            local kSeen, kTex, kItem = RO.seen[b], b.iconTex, b.item
+            RO.seen[b] = { tex = "pic:old", id = 111 }
+            b.iconTex, b.item, b.ruKind = "pic:new", 222, "tool"
+            b:Show()
+            ok(RO.Bars({ { items = { { b = b, kind = "tool" } } } }) == 1 and b.roll.new.__texture == "pic:new" and b.roll.old.__texture == "pic:old"
+               and not b.roll.say:IsShown(), "another trinket on: it rolls, no number")
+            over()
+            local kCd = _G.GetInventoryItemCooldown
+            b.absent, b.cooling = nil, true
+            _G.GetInventoryItemCooldown = function() return secretNumber(0), secretNumber(0) end
+            pcall(RD.PaintTrinkets)
+            ok(not b.roll:IsShown(), "its cooldown hidden by the game: not called ready")
+            b.cooling = true
+            _G.GetInventoryItemCooldown = function() return 0, 0 end
+            RD.PaintTrinkets()
+            ok(b.roll:IsShown(), "ready again: it rolls in")
+            over()
+            _G.GetInventoryItemCooldown = kCd
+            RO.seen[b], b.iconTex, b.item = kSeen, kTex, kItem
+            -- switched off
+            RD.SetSw("roll", false)
+            bags({ 3385, 6149 }, { [3385] = 5, [6149] = 9 })
+            ok(next(RO.live) == nil, "switched off: it just changes")
+            RD.SetSw("roll", true)
+            _G.C_Container, C_Item.GetItemSpell, C_Item.GetItemInfo, C_Item.GetItemIconByID = keep.bag, keep.gis, keep.info, keep.icon
+            C_Item.GetItemCount, _G.GetTime, C_Spell.GetSpellTexture = keep.n, keep.time, keep.st
+            RD.Arm()
+            over()
+
+            -- THE INTERRUPT ROLLS IN: the drawing moves, the button never does
+            local sp = spOf("party1")
+            local k, strip = sp.bogey, sp.castStrip
+            ok(sp.rowAt and sp.kickPx and strip:GetParent() == sp.heal and k.__clips, "the cast bar hangs on the box itself, the button cuts the word that rolls in it")
+            local kickAt, home = k.points[1][5], strip.points[1][5]
+            ok(home == -sp.rowAt[2], "(the cast bar lies on its row)")
+            STATE.inCombat = true
+            ok(RO.Row(sp), "a cast starts")
+            local low = strip.points[2][5]
+            ok(strip.points[1][5] == home and low < home and low - home >= -1.01 * NS.RU.sizes.u and k.beat.points[1][5] > 0 and k.points[1][5] == kickAt,
+               "the cast bar comes down from its top, never empty; the word from above; the button stands", low - home)
+            RO.SmallTick(RO.SMALL + 0.01)
+            ok(strip.points[2][5] == -sp.rowAt[4] and k.beat.points[1][5] == 0 and not RO.small:IsShown(), "a blink later both are home, nothing runs")
+            STATE.inCombat = false
+            RO.Row(sp)
+            RD.Arm()
+            ok(next(RO.live) == nil and sp.castStrip.points[2][5] == -sp.rowAt[4], "laid out again half way: it ends at home")
+
+            -- THE PALE TRAIL: the health tells the truth at once, a second bar glides after it
+            local kEnum = _G.Enum
+            _G.Enum = setmetatable({ StatusBarInterpolation = { Immediate = 0, ExponentialEaseOut = 1 } }, { __index = kEnum })
+            sp.en.trailFor = nil
+            RD.PaintHeal(sp)
+            local t = sp.en.trail
+            ok(t and t:IsShown() and t.__value == sp.en.bar.__value, "a pale bar with the same number")
+            ok(t.__level < sp.en.bar:GetFrameLevel(), "under the health", t.__level .. " / " .. sp.en.bar:GetFrameLevel())
+            local ease
+            local kSet, kBar = t.SetValue, sp.en.bar.SetValue
+            t.SetValue = function(self, v, how) ease = how or 0 return kSet(self, v) end
+            local direct
+            sp.en.bar.SetValue = function(self, v, how) direct = how or 0 return kBar(self, v) end
+            RD.PaintHeal(sp)
+            ok(ease == 1 and direct == 0, "a hit: only the pale one glides, the health never", tostring(ease) .. " / " .. tostring(direct))
+            sp.en.trailFor = "party3"
+            RD.PaintHeal(sp)
+            ok(ease == 0, "another person in the box: level at once")
+            t.SetValue, sp.en.bar.SetValue = kSet, kBar
+            -- YOUR MANA THE SAME WAY, ONE SMOOTH BAR (Arn, 29 Dec: "can we not do the mana bar as segments and make it smooth")
+            ;(function()
+                local g, s, EN = RD.gauge, RU.strip, NS.EN
+                RD.PaintMana()
+                local m = s.trail
+                ok(m and m:IsShown() and m.__value ~= nil and not pcall(function() return m.__value + 1 end), "a pale bar under your mana, your hidden number handed to it")
+                ok(m:GetFrameLevel() < g.mana:GetFrameLevel(), "under it")
+                local how, set, hard = nil, m.SetValue, nil
+                local kMana = g.mana.SetValue
+                m.SetValue = function(self, v, e) how = e or 0 return set(self, v) end
+                g.mana.SetValue = function(self, v, e) hard = e or 0 return kMana(self, v) end
+                RD.PaintMana()
+                ok(how == 1 and hard == 0, "mana spent: the pale one glides, your mana says the truth at once", tostring(how) .. " / " .. tostring(hard))
+                m.SetValue = function() error("refused") end
+                ok(pcall(RD.PaintMana) and not m:IsShown() and s.trailed == nil, "refused: gone, no error")
+                m.SetValue = function(self, v, e) how = e or 0 return set(self, v) end
+                RD.PaintMana()
+                ok(how == 0 and m:IsShown(), "back: level first")
+                m.SetValue, g.mana.SetValue = nil, nil
+                m.SetValue, g.mana.SetValue = set, kMana
+                local lines = 0
+                for _, t in ipairs(s.notch or {}) do if t:IsShown() then lines = lines + 1 end end
+                ok(lines == 0 and not RD.Sw("notches"), "no lines on it, nobody asked for them", lines)
+                RD.SetSw("notches", true)
+                for _, t in ipairs(s.notch or {}) do if t:IsShown() then lines = lines + 1 end end
+                ok(lines >= 3, "the switch: they are there", lines)
+                RD.SetSw("notches", false)
+                RD.SetSw("trail", false)
+                RD.PaintMana()
+                ok(not m:IsShown(), "no trail wanted: none on the mana either")
+                RD.SetSw("trail", true)
+                -- the wasted heal's word: not the mana's purple
+                local o = NS.OV.Build(sp)
+                local A, c = RD.ATTN_AMBER, o.word.__color
+                ok(c and c[1] == A[1] and c[2] == A[2] and c[3] == A[3] and o.win.ruGround and o.win.ruGround:IsShown(), "the wasted heal: amber on solid ground, also when built in the middle of a fight")
+                o.word:SetTextColor(1, 0, 1, 1)
+                RU.Notices()
+                ok(o.word.__color[2] == A[2], "and after every layout")
+                -- IN THE ROW OF THE PERSON IT IS ABOUT (Arn, 29 Dec: "los rng are all stacked on the left side, lets just use the recource bar for each person")
+                local seen, n = {}, 0
+                for _, q in ipairs(RD.spokes) do
+                    if q.unit and EN.HasFoot(q) then
+                        local at = q.los.points[1]
+                        n = n + 1
+                        ok(at[2] == q.foot and at[1] == "LEFT" and not seen[q.foot] and q.los.__w == q.foot.rowW and q.los.__h == q.foot.rowH, "LOS / RNG: the whole of their own row", tostring(q.unit))
+                        seen[q.foot] = true
+                    end
+                end
+                ok(n >= 4, "everybody with a row", n)
+                ok(sp.los.__level > sp.heal:GetFrameLevel() + RD.ROW_UP + 2, "over the interrupt and the cures: it answers your click")
+                ok(sp.over.win.points[1][2] == sp.foot and sp.over.win.__level == sp.heal:GetFrameLevel() + 4 and NS.SG.Level(sp.foot, 0) > sp.over.win.__level and sp.over.win.__level > sp.foot:GetFrameLevel() + 2, "OVH: their row too, over the mana, under what you must see", sp.over.win.__level)
+                RD.over = sp
+                local kO, kMove = RD.overRes, sp.los.SetPoint
+                RD.overRes = nil
+                ok(RD.HeardError("Out of range.") == "RANGE" and sp.los.word.__text == "RNG" and sp.los.points[1][2] == sp.foot, "a click out of range: said there")
+                RD.over, RD.overRes = nil, kO
+                sp.los:SetAlpha(0)
+                RD.SetSw("resbar", false) RD.Arm()
+                ok(sp.los.points[1][2] == sp.heal and sp.over.win.points[1][2] == sp.heal, "no such row: on the health, never on the mana")
+                RD.SetSw("resbar", true) RD.Arm()
+                ok(sp.los.points[1][2] == sp.foot, "and back")
+                RD.SetSw("alerts", false) RD.Arm()
+                ok(sp.los.points[1][2] == sp.heal and sp.los.word.__color[2] ~= RU.INK[2], "his choice: on the health")
+                RD.SetSw("alerts", true) RD.Arm()
+                RU.WordsBack(sp)
+                ok(not sp.los.ruGround:IsShown() and not sp.over.win.ruGround:IsShown() and sp.over.word.__color[1] == NS.OV.COLOUR[1] and sp.los.__w == 40, "the old deck gets its own words back")
+                RU.Notices()
+                ok(sp.los.ruGround:IsShown() and sp.los.__w == sp.foot.rowW, "and the new one again")
+            end)()
+            RD.SetSw("trail", false)
+            RD.PaintHeal(sp)
+            ok(not t:IsShown(), "switched off: gone")
+            RD.SetSw("trail", true)
+            raid(40, even)
+            RD.Arm()
+            local paint = dofile("../_bisdev/dev/cost.lua").Count(function() RD.Paint() end)
+            print(("   cost: the new deck, a 40-man repaint with the pale trail = %d calls"):format(paint))
+            local with = paint
+            RD.SetSw("trail", false)
+            paint = dofile("../_bisdev/dev/cost.lua").Count(function() RD.Paint() end)
+            ok(with - paint <= 40 * 5, "the trail: five calls a person at most", (with - paint) / 40)
+            RD.SetSw("trail", true)
+            _G.Enum = kEnum
+            party()
+            RD.Arm()
+            RO.Stop()
+        end)()
+        -- EVERY CURE SAYS ITS THREE LETTERS (29 Dec 2026, live: poison said "P", a curse "C"): each piece gets the room its word needs
+        ;(function()
+            local FG, FA, DM, RU2 = NS.FG, NS.FA, NS.DM, NS.RU
+            local kK, kC, kCu, kRow, kRuler, kYours, bad, seen, tight = FG.KickSpell, FG.KickCast, FA.Cures, DM.RowButton, _G.__RULER, NS.DB().radar.yours, {}, 0, 0
+            _G.__RULER = function(l) local _, thin = (l.__text or ""):gsub("I", "") return (#(l.__text or "") - thin * 0.5) * (l.__size or 10) * 0.57 end      -- (Arial Narrow: 19 px for PSN at eleven, 16 for DIS)
+            FG.KickSpell, FG.KickCast = function() return "Earth Shock" end, function() return "Earth Shock" end
+            local two = { "Poison", "Disease" }
+            FA.Cures = function() return { { name = "Cure " .. two[1], types = { [two[1]] = true } }, { name = "Cure " .. two[2], types = { [two[2]] = true } } } end
+            local function rebirth(s2)
+                s2.__rb = s2.__rb or CreateFrame("Button", nil, s2.heal)
+                s2.__rb.icon = s2.__rb.icon or s2.__rb:CreateTexture()
+                return s2.__rb
+            end
+            for _, people in ipairs({ 5, 20, 40 }) do
+                if people == 5 then party() else raid(people, even) end
+                for _, pct in ipairs({ 90, 100, 120 }) do
+                    NS.DB().radar.yours = { letters = pct }
+                    for t, pair in ipairs({ { "Poison", "Disease" }, { "Curse", "Poison" }, { "Magic", "Disease" } }) do
+                        two = pair
+                        DM.RowButton = t == 2 and pct == 100 and rebirth or kRow
+                        RD.Arm()
+                        local M, rez = RU2.sizes, t == 2 and pct == 100
+                        for _, s2 in ipairs(RD.spokes) do
+                            local a, b = s2.cures and s2.cures[1], s2.cures and s2.cures[2]
+                            if s2.ru and s2.heal:IsShown() and a and b and a.placed and b.placed and a.want and b.want then
+                                local tag, wide = people .. " " .. pct .. two[1] .. ": ", math.floor(s2.heal.__w / M.u + 0.5)
+                                seen = seen + 1
+                                if wide / 4 < 22 then tight = tight + 1 end
+                                for n, q2 in ipairs({ a, b }) do
+                                    local word = RU2.FaceWord(M, q2.want.w, q2.cure, RU2.FACE_SHORT[two[n]])
+                                    if #tostring(word) < 3 then bad[#bad + 1] = tag .. tostring(word) .. " in " .. q2.want.w .. " of " .. wide end
+                                    if q2.want.w % 1 ~= 0 then bad[#bad + 1] = tag .. "half a pixel" end
+                                end
+                                local left = s2.rowCut and s2.rowCut / M.u
+                                if left and left < math.max(RU2.PctEnds(M), RU2.WordNeeds(M, "Kick")) - 0.01 then bad[#bad + 1] = tag .. "over the number, " .. left end
+                                if left and not rez and math.abs(left + a.want.w + b.want.w - wide) > 0.01 then bad[#bad + 1] = tag .. "a gap in the row" end
+                            end
+                        end
+                    end
+                end
+            end
+            do   -- REBIRTH ON THE ROW (30 Dec 2026, Arn's own picture: it lay on the mana's number, and on his own dead box)
+                local EN = NS.EN
+                local keepBI, keepSw, keepDead = NS.FM.BookIds, NS.DB().radar.sw and NS.DB().radar.sw.rez, _G.UnitIsDeadOrGhost
+                NS.FM.BookIds = function(n) if n == "Rebirth" then return { 20748 } end return keepBI(n) end
+                DM.RowButton = kRow
+                RD.SetSw("rez", true)
+                DM.Learn()
+                party()
+                RD.Arm()
+                local mine, other
+                for _, s2 in ipairs(RD.spokes) do if s2.unit and s2.ru then if NS.IsPlayer(s2.unit) then mine = mine or s2 else other = other or s2 end end end
+                ok(mine and other, "(your own box and somebody else's)")
+                local rb = other.rezBtn
+                ok(rb and rb:IsShown() and rb.quiet and rb.quiet:IsShown() and rb.quiet:GetFrameLevel() > other.foot:GetFrameLevel() and rb.quiet:GetFrameLevel() < rb:GetFrameLevel(),
+                   "Rebirth's button: a quiet ground over their mana, under everything that stands on the row", rb and rb.quiet and rb.quiet:GetFrameLevel())
+                ok(rb.quiet.__parent == rb.face and rb.face:GetAlpha() == 0, "alive: unseen, with the button's face")
+                local keepPl = _G.UnitIsPlayer
+                _G.UnitIsPlayer = function() return true end
+                _G.UnitIsDeadOrGhost = function() return true end
+                EN.Paint(other)
+                EN.Paint(mine)
+                ok(rb.face:GetAlpha() == 1 and other.en.dead:IsShown(), "dead: the button and the ground, the number gone under it")
+                ok(not (mine.rezBtn and mine.rezBtn:IsShown()) and not (mine.en.dead and mine.en.dead:IsShown()) and mine.en.status:IsShown() and mine.en.status:GetText() == "DEAD",
+                   "your own box: nobody can res themselves, the word DEAD stays")
+                _G.UnitIsDeadOrGhost, _G.UnitIsPlayer = keepDead, keepPl
+                STATE.inCombat = true
+                ok(DM.Quiet(rb, nil) == false and rb.quiet:IsShown(), "nothing laid in a fight")
+                STATE.inCombat = false
+                ok(DM.Quiet(rb, nil) == false and not rb.quiet:IsShown(), "no row, no ground")
+                NS.FM.BookIds = keepBI
+                RD.SetSw("rez", keepSw and true or false)
+                DM.Learn()
+                for _, s2 in ipairs(RD.spokes) do if s2.ru and s2.en then EN.Paint(s2) end end
+            end
+            ok(seen > 200 and tight > 20 and #bad == 0, "two cures: three letters each in every box", seen .. " boxes, " .. tight .. " tight | " .. tostring(bad[1]) .. " | " .. #bad)
+            FG.KickSpell, FG.KickCast, FA.Cures, DM.RowButton, _G.__RULER, NS.DB().radar.yours = kK, kC, kCu, kRow, kRuler, kYours
+            party()
+            RD.Arm()
+        end)()
+        -- THE HINT'S PICTURE LEARNS (29 Dec 2026, Arn: "dont fix it make it learn")
+        ;(function()
+            local CU, EN, RU = NS.CU, NS.EN, NS.RU
+            local kRanks, kRips, kLast, kAt, kOver, kSent, kCues = NS.FM.Ranks, RD.rips, RD.lastClick, RD.lastClickAt, RD.over, RD.sentTarget, NS.DB().radar.cues
+            NS.DB().radar.cues = nil
+            NS.FM.Ranks = function(n) if n == "Riptide" or n == "Chain Heal" then return { { rank = "Rank 1", spell = 408521 } } end return {} end
+            local kTex = RD.cueTex
+            RD.cueTex = { ["Chain Heal"] = 136042, Riptide = 252995 }
+            CU.SetOn("rip", true) RD.SetSw("timeline", true) RD.Arm()
+            local a, b = spOf("party1"), spOf("party2")
+            RD.over, RD.sentTarget = nil, nil
+            local function mark(sec) RD.rips = { [RD.RipKey("party1")] = GetTime() + sec } RD.RipMarks() end
+            mark(12)
+            local q = a.cue
+            local heal, buff = RD.SpellTex("Chain Heal"), RD.SpellTex("Riptide")
+            ok(heal and buff and heal ~= buff, "the mock knows both pictures", tostring(heal) .. " " .. tostring(buff))
+            ok(q.icon:IsShown() and q.wore == heal and not q.edge:IsShown(), "a new player: the heal's picture, what the words said")
+            ok(tostring(q.word:GetText()) == "12" and q.word:IsShown() and q.back:IsShown(), "the seconds beside it, nothing else", tostring(q.word:GetText()))
+            local r, u = RU.At(a), RU.sizes.u
+            ok(q.icon.__w == r.pic and r.pic <= a.ru.under * u, "the picture stays under the name, inside the health", q.icon.__w)
+            local t = 0
+            local function cast(name, sp) t = t + 2 RD.lastClick, RD.lastClickAt = sp, GetTime() + t return CU.HintCast(name, GetTime() + t) end
+            RD.rips = { [RD.RipKey("party1")] = GetTime() + 500 }
+            local k, what = cast("Chain Heal", b)
+            ok(k == "rip" and what == "Riptide", "your Chain Heal on somebody else: the mark is only a clock to you", tostring(what))
+            k, what = cast("Riptide", a) ok(what == "Riptide", "renewed on them: the same")
+            ok(cast("Riptide", b) == nil and cast("Healing Wave", a) == nil and cast("Chain Heal", nil) == nil, "a first Riptide on another, another heal, or nobody we know: says nothing")
+            for _ = 1, 3 do cast("Chain Heal", b) end
+            ok(CU.PicName("rip") == "Chain Heal", "five times: too early to say")
+            STATE.inCombat = true
+            cast("Chain Heal", b)
+            ok(CU.PicName("rip") == "Chain Heal", "six, but never in a fight: the picture stays")
+            STATE.inCombat = false
+            ok(CU.PicName("rip") == "Riptide", "after it: Riptide's")
+            mark(12) ok(q.wore == buff, "on the box too")
+            RD.rips = { [RD.RipKey("party1")] = GetTime() + 500 }
+            for _ = 1, 8 do cast("Chain Heal", a) end
+            ok(CU.PicName("rip") == "Riptide", "8 against 6: not sure enough to turn")
+            cast("Chain Heal", a) ok(CU.PicName("rip") == "Chain Heal", "nine: it follows you back")
+            local n = CU.DB().habit.rip
+            for _ = 1, 60 do cast("Chain Heal", b) end
+            ok(n["Chain Heal"] < 5 and n["Riptide"] + n["Chain Heal"] <= CU.HINT_KEEP, "old habits fade", n["Chain Heal"])
+            RD.lastClick, RD.lastClickAt = a, GetTime() + t + 5
+            ok(CU.HintCast("Chain Heal", GetTime() + t + 5) == "rip" and CU.HintCast("Chain Heal", GetTime() + t + 5.4) == nil, "one cast is counted once")
+            CU.SetLook("rip", "heal") ok(CU.PicName("rip") == "Chain Heal", "your own pick always wins")
+            CU.SetLook("rip", "word") mark(12)
+            ok(not q.icon:IsShown() and q.word:IsShown() and tostring(q.word:GetText()):find("^Chain") and tostring(q.word:GetText()):find("12$"), "the words are still there to pick", tostring(q.word:GetText()))
+            CU.SetLook("rip", "learn") mark(12) ok(q.icon:IsShown() and tostring(q.word:GetText()) == "12", "and back")
+            CU.SetLook("rip", "word") mark(12) ok(tostring(q.word:GetText()):find("^Chain"), "and the words once more", tostring(q.word:GetText()))
+            CU.SetLook("rip", "learn")
+            CU.SetLook("rip", "icon") ok(CU.Look("rip") == "buff", "an old pick of the icon stays Riptide's")
+            ok(CU.SetLook("hell", "learn") == nil and CU.SetLook("hell", "word") == "now", "only a hint learns")
+            RD.rips = {} RD.RipMarks() ok(not q.icon:IsShown() and not q.word:IsShown() and not q.back:IsShown(), "the mark gone: nothing left on the box")
+            NS.FM.Ranks, RD.rips, RD.lastClick, RD.lastClickAt, RD.over, RD.sentTarget = kRanks, kRips, kLast, kAt, kOver, kSent
+            NS.DB().radar.cues = kCues
+            CU.sentName, CU.sentAt, RD.cueTex = nil, nil, kTex
+            RD.Arm() RD.RipMarks()
+        end)()
+        -- BUTTONS LIKE KEYS, AND WHAT IS NOT READY ON A WIDE PIECE (29 Dec 2026)
+        ;(function()
+            local RU, kC, kDur = NS.RU, _G.C_Timer, _G.C_Spell.GetSpellCooldownDuration
+            local M, b, later = RU.sizes, nil, {}
+            _G.C_Timer = { After = function(_, fn) later[#later + 1] = fn end }
+            local set, seen = RU.Buttons(), 0
+            for _, g in ipairs(set) do for _, it in ipairs(g.items) do
+                seen = seen + 1
+                b = b or (it.kind ~= "totem" and it.b)
+                if not (it.b.ruKey and it.b.ruKey:IsShown()) or it.b.ruKey.__mouse then ok(false, "every button of the bars is a key that takes no click away", it.kind) end
+            end end
+            ok(seen > 0 and b, "there are buttons", seen)
+            local k = b.ruKey
+            local function top() return k.top.__color and k.top.__color[1] or 0 end
+            local up = top()
+            STATE.inCombat = true
+            ok(b.__scripts.OnMouseDown and b.__scripts.OnMouseUp and b.__scripts.PostClick, "it hears the press")
+            b.__scripts.OnMouseDown(b, "LeftButton")
+            ok(k.down and top() < up, "pressed, in a fight: the light edge goes dark")
+            ok(k.low.__color[1] == RU.INK[1] and (not b.ruBase or not b.ruBase.__coords or b.ruBase.__coords[4] < 0.92), "and the front edge gives way, the picture sunk")
+            b.__scripts.PostClick(b, "LeftButton", true)
+            ok(#later == 0, "the mouse holds it: nothing lets go by itself")
+            b.__scripts.OnMouseUp(b, "LeftButton")
+            ok(not k.down and top() == up, "let go: it stands out again")
+            do   -- THE FRONT EDGE (30 Dec 2026, "bottom of the mini action bar button cut off")
+                local lum = function(c) return c[1] + c[2] + c[3] end
+                ok(lum(k.low.__color) > lum(RU.GROUND) * 2 and k.low.__color[4] == 1, "a key's front edge is seen, not the deck's own dark")
+                local z, H, pics = select(2, RU.KeyDepth()) * M.u, b:GetHeight(), 0
+                for _, g in ipairs(RU.Buttons()) do for _, it in ipairs(g.items) do for _, n in ipairs({ "ruBase", "pic", "base", "icon" }) do
+                    local t = it.b[n]
+                    local c = type(t) == "table" and t.SetTexCoord and t.__coords
+                    if c and it.b:GetHeight() == H then
+                        pics = pics + 1
+                        local foot = c[3] + (c[4] - c[3]) * (H - z) / H
+                        if math.abs(foot - 0.92) > 0.002 or c[4] > 1 then ok(false, "the picture ends above the edge", it.kind .. " " .. n .. " " .. foot) end
+                    end
+                end end end
+                ok(pics > 0, "every picture whole above its edge", pics)
+                local box = spOf("party1") and spOf("party1").heal.ruKey
+                ok(not box or lum(box.low.__color) <= lum(RU.GROUND) + 0.01, "a person's box keeps the dark line: light there would look like health")
+            end
+            b.__scripts.PostClick(b, "LeftButton", true)
+            ok(k.down and #later == 1, "a bound key: it goes down too")
+            later[1]()
+            ok(not k.down, "and comes up by itself")
+            b.__scripts.OnMouseDown(b, "LeftButton")
+            b.__scripts.OnHide(b)
+            ok(not k.down and not k.held, "hidden while pressed: not stuck")
+            STATE.inCombat = false
+            RD.SetSw("press", false) RD.Arm() RU.BarsCheck()
+            for _, g in ipairs(RU.Buttons()) do for _, it in ipairs(g.items) do RU.Dress(it.b, it.kind, M) if it.b.ruKey:IsShown() then ok(false, "switched off: no key look") end end end
+            ok(not (b.ruBase and b.ruBase.__coords) or math.abs(b.ruBase.__coords[4] - 0.92) < 0.001, "off: the whole picture again")
+            b.__scripts.OnMouseDown(b, "LeftButton") ok(not k.down, "off: nothing sinks") b.__scripts.OnMouseUp(b, "LeftButton")
+            RD.SetSw("press", true) RD.Arm()
+            for _, g in ipairs(RU.Buttons()) do for _, it in ipairs(g.items) do RU.Dress(it.b, it.kind, M) end end
+            -- the line and the blind
+            local host = CreateFrame("Frame")
+            host:SetSize(80, 17)
+            local got = {}
+            local function slide(kind)
+                local s = RU.Slide(host, kind, M)
+                s.bar.SetTimerDuration = function(_, d, _, dir) got[kind] = { d = d, dir = dir } end
+                return s
+            end
+            local line, blind = slide("line"), slide("blind")
+            local kEnum, obj = _G.Enum.StatusBarTimerDirection, { EvaluateRemainingDuration = function() return 0 end }
+            _G.Enum.StatusBarTimerDirection = { ElapsedTime = 0, RemainingTime = 1 }
+            ok(line.__h == 2 * M.u and line.bar.__alpha == 0 and blind.bar.__alpha == 0, "nothing running: neither is seen", line.__h)
+            local kLeft = RU.leftCurve
+            RU.leftCurve = { }
+            line:SetCooldownFromDurationObject(obj)
+            ok(got.line.d == obj and got.line.dir == 1 and line.bar.__alpha == 0, "the game's own timer handed on; no time left in it: hidden")
+            obj.EvaluateRemainingDuration = function() return 1 end
+            blind:SetCooldownFromDurationObject(obj)
+            ok(got.blind.d == obj and blind.bar.__alpha == 1, "time left: the blind is down")
+            blind:SetCooldownFromDurationObject(nil) ok(blind.bar.__alpha == 0, "nothing to say: up")
+            RU.leftCurve = kLeft
+            -- the kick: the global cooldown for the line, its own for the blind
+            local sp, kKick = spOf("party1"), NS.FG.KickSpell
+            NS.FG.KickSpell = function() return "Earth Shock" end
+            RU.KickDress(sp.bogey, M, 60)
+            local w, bl, with, own = nil, nil, { "with" }, { "own" }
+            sp.bogey.wait.SetCooldownFromDurationObject = function(_, d) w = d end
+            sp.bogey.blind.SetCooldownFromDurationObject = function(_, d) bl = d end
+            _G.C_Spell.GetSpellCooldownDuration = function(_, bare) return bare and own or with end
+            RD.KickCooldown()
+            ok(w == with and bl == own and sp.bogey.blind:IsShown(), "the line has the global cooldown in it, the blind only the interrupt's own")
+            RD.KickFace(sp.bogey, 20, 0) ok(not sp.bogey.blind:IsShown() and not sp.bogey.wait:IsShown(), "a square face: the round one as before")
+            RU.KickDress(sp.bogey, M, 60)
+            sp.bogey.wait, sp.bogey.blind, sp.bogey.deckWord = nil, nil, nil
+            NS.FG.KickSpell, _G.C_Spell.GetSpellCooldownDuration, _G.C_Timer, _G.Enum.StatusBarTimerDirection = kKick, kDur, kC, kEnum
+            RD.Arm()
+        end)()
+        -- A DECK YOU CAN PRESS: raised = press it, sunk in = it only tells you something (29 Dec 2026)
+        ;(function()
+            local PS, RU, YO, kC, kSp, kSound = NS.PS, NS.RU, NS.YO, _G.C_Timer, _G.C_Spell.GetSpellName, _G.PlaySound
+            local KEYS = { "press", "pressbox", "pressrow", "groove", "bump" }
+            RD.Arm()
+            local M, a, b2 = RU.sizes, spOf("party1"), spOf("party2")
+            local h = a.heal
+            local k = h.ruKey
+            ok(k and k:IsShown() and not k.__mouse and k.__w == nil, "a person's box is a key that takes no click away")
+            ok(not k.wash.__color or (k.wash.__color[4] or 0) == 0, "nothing lies over their health")
+            ok(a.foot.psGroove:IsShown() and not a.foot.psGroove.__mouse, "the row under it is a groove")
+            local lvl = a.foot.psGroove:GetFrameLevel()
+            ok(lvl > a.foot:GetFrameLevel() and lvl < h:GetFrameLevel() + RD.ROW_UP + 1, "over what the row says, under the interrupt and the cures", lvl)
+            ok(RU.strip.psGroove:IsShown(), "your mana too")
+            ok(RD.viewBtn.ruKey and RD.viewBtn.ruKey:IsShown(), "the way into the settings is a key")
+            -- pressed, in a fight
+            STATE.inCombat = true
+            local light = k.top.__color[1]
+            h.__scripts.OnMouseDown(h, "LeftButton")
+            ok(k.down and k.top.__color[1] < light and k.top.__h == k.z and k.low.__h == k.a, "pressed in a fight: the lines swap, the deep one on top")
+            ok(not k.wash.__color or (k.wash.__color[4] or 0) == 0, "and their health is no darker")
+            h.__scripts.OnMouseUp(h, "LeftButton")
+            ok(not k.down and k.top.__color[1] == light and k.top.__h == k.a and k.low.__h == k.z, "let go: out again")
+            STATE.inCombat = false
+            -- a wheel turn or a bound key
+            local later = {}
+            _G.C_Timer = { After = function(_, fn) later[#later + 1] = fn end }
+            h.__scripts.PostClick(h, "MOUSEWHEELUP", true)
+            ok(k.down and #later == 1, "a wheel turn presses it too") later[1]() ok(not k.down, "and lets go")
+            -- how deep
+            YO.Set("depth", "deep") RD.Arm()
+            ok(k.a == 2 * RU.sizes.u and k.z == 3 * RU.sizes.u, "deep: thicker lines", k.z)
+            YO.Set("depth", "low") RD.Arm() ok(k.a == RU.sizes.u and k.z == RU.sizes.u, "light: thin ones")
+            YO.Set("depth", "nonsense") RD.Arm() ok(YO.Get("depth") == nil and k.z == 2 * RU.sizes.u, "anything else: medium")
+            -- the interrupt and a cure
+            local kKick = NS.FG.KickSpell
+            NS.FG.KickSpell = function() return "Earth Shock" end
+            RU.KickDress(a.bogey, M, 60)
+            local lit = a.bogey.face.lit
+            local r = PS.Rim(lit, M)
+            ok(r.top.__shown and r.top.__color[1] > 0.5, "the interrupt stands out")
+            ok(PS.RimPress(lit, true) and r.top.__color[1] < 0.5 and not PS.RimPress(lit, true) and PS.RimPress(lit, false) and r.top.__color[1] > 0.5, "and goes in when you press it")
+            RD.SetSw("pressrow", false) RD.Arm() ok(not r.top.__shown and not PS.RimPress(lit, true), "off: flat")
+            RD.SetSw("pressrow", true) RD.Arm() ok(r.top.__shown, "on: back, a face dressed long ago too")
+            local host = CreateFrame("Frame") RU.FaceDress(host, M, 60, "Cure Poison", "Poison")
+            ok(host.psRim and host.psRim.low.__shown, "a cure's face too")
+            -- the game's own button, handed over once: nothing of ours comes back to it (29 Dec 2026, live: "Attempt to access forbidden object")
+            do
+                local touched = 0
+                for _, side in ipairs(PS.SIDES) do for _, m in ipairs({ "SetColorTexture", "SetHeight", "SetWidth", "SetPoint", "ClearAllPoints", "SetShown", "Show", "Hide" }) do
+                    host.psRim[side][m] = function() touched = touched + 1 error("Attempt to access forbidden object") end end end
+                local kFight, kCount = STATE.inCombat, 0
+                local box = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate")
+                local q = { box = box, cure = "Cure Poison", want = { m = M, w = 60, off = 7 } }
+                STATE.inCombat = true ok(PS.Dip(q, M) == nil and q.psDip == nil, "nothing is built in a fight") STATE.inCombat = false
+                local dip = PS.Dip(q, M)
+                ok(dip and not dip:IsShown() and dip.points[1][2] == box and dip.points[1][4] == 7 and dip.__w == 60 * M.u and dip.__h == M.foot * M.u, "a frame of ours over it, unseen", dip and dip.__w)
+                local kClick = PS.Click PS.Click = function() kCount = kCount + 1 end
+                STATE.inCombat = true box.__scripts.OnMouseDown(box, "LeftButton") box.__scripts.OnMouseDown(box, "LeftButton")
+                ok(dip:IsShown() and dip.rim.top.__color[1] < 0.5 and dip.rim.low.__color[1] > 0.5 and kCount == 1, "held, in a fight: the lines of a key that is in, one click", kCount)
+                box.__scripts.OnMouseUp(box, "LeftButton") ok(not dip:IsShown(), "let go: gone")
+                box.__scripts.OnMouseDown(box, "LeftButton") box.__scripts.OnHide(box) ok(not dip:IsShown(), "its box goes: gone") STATE.inCombat = kFight
+                local sig = PS.Sig()
+                RD.SetSw("pressrow", false) RD.Arm() ok(PS.Sig() ~= sig, "off: the marker's key is another one, so the game hands over a flat one")
+                box.__scripts.OnMouseDown(box, "LeftButton") ok(not dip:IsShown(), "and nothing goes in") box.__scripts.OnMouseUp(box, "LeftButton")
+                RD.SetSw("pressrow", true) YO.Set("depth", "deep") RD.Arm() local deep = PS.Sig() YO.Set("depth", nil) RD.Arm()
+                ok(deep ~= sig and PS.Sig() == sig, "another depth: another one; back: the one of before")
+                PS.Click = kClick
+                ok(touched == 0, "and the marker was never touched again", touched)
+                local lone = CreateFrame("Frame") RD.SetSw("pressrow", false) RU.FaceDress(lone, M, 60, "Cure Poison", "Poison") ok(not lone.psRim.low.__shown, "one made while it is off: flat") RD.SetSw("pressrow", true) RD.Arm()
+            end
+            RD.SetSw("pressbox", false) RD.Arm() ok(not k:IsShown() and RD.viewBtn.ruKey:IsShown(), "people flat, the buttons still keys")
+            RD.SetSw("pressbox", true) RD.SetSw("press", false) RD.Arm() ok(k:IsShown() and not RD.viewBtn.ruKey:IsShown(), "and the other way round")
+            RD.SetSw("press", true) RD.Arm()
+            a.bogey.deckWord, a.bogey.wait, a.bogey.blind = nil, nil, nil
+            NS.FG.KickSpell = kKick
+            -- the bump: whom it is for is settled when it is sent
+            local names = { [71] = "Healing Wave", [72] = "Chain Heal", [73] = "Lightning Bolt", [74] = "Prayer of Healing" }
+            _G.C_Spell.GetSpellName = function(id) return names[id] or kSp(id) end
+            local got = {}
+            local function pops(sp) sp.psBump.pop = { Stop = function() end, Play = function() got[#got + 1] = sp.unit end } end
+            for _, sp in ipairs({ a, b2 }) do ok(sp.psBump and sp.psBump.__alpha == 0, "a rim nobody sees yet") pops(sp) end
+            local over = RD.over
+            RD.over = nil
+            local function press(sp) sp.heal.__scripts.PreClick(sp.heal, "LeftButton") end
+            local function sent(id, guid, who) fire(PS.events, "UNIT_SPELLCAST_SENT", "player", who, guid, id) end
+            local function land(guid) fire(PS.events, "UNIT_SPELLCAST_SUCCEEDED", "player", guid, 71) end
+            press(a) sent(71, "c1", secretString()) ok(#got == 0, "sent: nothing yet")
+            press(b2) sent(71, "c2", secretString())
+            land("c1") ok(got[1] == "party1" and #got == 1, "landed: the box it was sent to, though you pressed another since", got[1])
+            land("c2") ok(got[2] == "party2", "then that one")
+            land("c2") land("never") land(secretString()) ok(#got == 2, "each cast once; a hidden or unknown one never")
+            press(a) sent(73, "c3", secretString()) land("c3") press(a) sent(74, "c4", secretString()) land("c4") ok(#got == 2, "no heal for one person: no bump")
+            local kT = _G.GetTime
+            _G.GetTime = function() return kT() + 5 end
+            sent(71, "c5", secretString()) land("c5") ok(#got == 2, "an old press is no aim")
+            _G.GetTime = kT
+            PS.press = nil
+            RD.over = b2 sent(71, "c6", secretString()) land("c6") ok(got[3] == "party2", "the box under your mouse is")
+            local kGet = _G.GetUnitName
+            _G.GetUnitName = function(u) return u == "party1" and "Mirela Ashdown" or "Other " .. u end
+            sent(71, "c7", "Mirela Ashdown") land("c7") ok(got[4] == "party1", "a name the game tells goes over the mouse", got[4])
+            sent(71, "c8", "Nobody Here") land("c8") ok(#got == 4, "somebody without a box: none")
+            _G.GetUnitName = kGet
+            RD.over = nil
+            press(a) sent(71, "c9", secretString()) local ku = a.unit a.unit = "party4" land("c9") a.unit = ku ok(#got == 4, "somebody else in that place since: none")
+            -- Chain Heal: the boxes its path found, one after the other
+            later = {}
+            press(a) sent(72, "c10", secretString())
+            ok(PS.Landed("c10") == (RD.BounceOn() and "path" or true), "Chain Heal waits for its path")
+            local n = #got
+            PS.Path({ b2, a }) ok(#got == n + 1 and got[#got] == "party2" and #later == 1, "the first at once") later[1]() ok(got[#got] == "party1", "the next a moment later")
+            PS.chain = a PS.Path({}) ok(got[#got] == "party1" and PS.chain == nil, "no path found: whom it was sent to")
+            n = #got
+            RD.SetSw("bump", false) RD.Arm() pops(a) press(a) sent(71, "c11", secretString()) land("c11") PS.Path({ a }) ok(#got == n and next(PS.aims) == nil, "off: nothing is even kept")
+            RD.SetSw("bump", true)
+            RD.over = over
+            -- the sound: off until you want it
+            local sounds = 0
+            _G.PlaySound = function() sounds = sounds + 1 end
+            RU.KeyPress(h, true) RU.KeyPress(h, false) ok(sounds == 0, "no sound as it comes")
+            RD.SetSw("clicksound", true) RU.KeyPress(h, true) RU.KeyPress(h, false) ok(sounds == 1, "on: one for a press", sounds)
+            RD.SetSw("clicksound", false)
+            -- each its own switch
+            for _, w in ipairs(KEYS) do RD.SetSw(w, false) end
+            RD.Arm()
+            ok(not k:IsShown() and not a.foot.psGroove:IsShown() and not RU.strip.psGroove:IsShown() and not RD.viewBtn.ruKey:IsShown(), "all off: flat as before")
+            h.__scripts.OnMouseDown(h, "LeftButton") ok(not k.down, "and nothing sinks") h.__scripts.OnMouseUp(h, "LeftButton")
+            for _, w in ipairs(KEYS) do RD.SetSw(w, true) end
+            RD.Arm()
+            ok(k:IsShown() and a.foot.psGroove:IsShown(), "and back")
+            _G.C_Timer, _G.C_Spell.GetSpellName, _G.PlaySound = kC, kSp, kSound
+            for _, sp in ipairs({ a, b2 }) do sp.psBump = nil end
+            RD.Arm()
+        end)()
+        -- BACK FROM THE DEAD (29 Dec 2026, raid pictures): the revive picture hid the word DEAD, its black patch and the dead's grey stayed for good
+        ;(function()
+            local DM, RU, EN = NS.DM, NS.RU, NS.EN
+            local kOn, kSpell, kDead, kPl = DM.On, DM.Spell, STATE.dead, _G.UnitIsPlayer
+            local sp = spOf("party1")
+            local e = sp.en
+            local function same(t, c) return t.__color and math.abs(t.__color[1] - c[1]) < 0.001 and math.abs(t.__color[3] - c[3]) < 0.001 end
+            DM.Spell = function() return "Ancestral Spirit" end
+            _G.UnitIsPlayer = function() return true end
+            for _, pic in ipairs({ true, false }) do
+                DM.On = function() return pic end
+                local how = pic and "the revive picture: " or "no picture: "
+                STATE.dead = { party1 = true }
+                EN.PaintStatus(sp)
+                ok(same(e.bg, RU.DEAD), how .. "the dead one's box is grey")
+                ok((e.dead and e.dead:IsShown() or false) == pic and e.status:IsShown() == not pic and e.status.ruBack:IsShown() == not pic, how .. "the word and its dark ground come and go together")
+                EN.PaintStatus(sp)
+                ok(e.status.ruBack:IsShown() == not pic, how .. "and at every paint after it")
+                STATE.dead = {}
+                EN.PaintStatus(sp)
+                ok(not e.status.ruBack:IsShown() and not e.status:IsShown() and not (e.dead and e.dead:IsShown()), how .. "revived: nothing is left on the box")
+                ok(same(e.bg, RU.LOST), how .. "and what is missing is red again, not the grey of the dead")
+            end
+            DM.On, DM.Spell, STATE.dead, _G.UnitIsPlayer = kOn, kSpell, kDead, kPl
+            EN.PaintStatus(sp)
+        end)()
+        -- THE FIRST BATTLEGROUND (29 Dec 2026): a fight hides who the target is, the label that held the name stays hidden, the deck stopped half way
+        ;(function()
+            raid(40, even)
+            RD.Arm()
+            local RU, kN, kE = NS.RU, _G.GetUnitName, _G.geterrorhandler
+            local tb, on = spOf("target"), spOf("targettarget")
+            STATE.units.target, STATE.units.targettarget = true, true
+            _G.GetUnitName = function(u, ...) if tostring(u):find("target$") then return STATE.units[u] and secretString() or nil end return kN(u, ...) end
+            RD.PaintDeckBox()
+            ok(tb.deckTag.text.__stuck and on.deckTag.text.__stuck and tb.deckTag.ru.shown == nil, "both labels have held a hidden name")
+            STATE.units.target, STATE.units.targettarget = nil, nil
+            ok(pcall(RD.PaintDeckBox) and tb.deckTag.ru.shown == "TARGET" and on.deckTag.text.__text == on.deckTag.ru.shown and ("ITS TARGET"):find(on.deckTag.ru.shown, 1, true) == 1,
+               "nobody there again: our own words, no error", tostring(on.deckTag.ru.shown))
+            local g = on.deckTag.ru
+            ok(RU.Cut(on.deckTag.text, "Longnamesonevenlonger", g.room) ~= "Longnamesonevenlonger" and #on.deckTag.text.__text > 2, "a name after a hidden one is still cut to whole letters", on.deckTag.text.__text)
+            RU.Name(on)
+            -- and if a box does go wrong, the ones after it, the buttons and the window stand all the same
+            local function stands() local l, t, r, b = rect(on.deckPlate) return table.concat({ l, t, r, b }, " ") end
+            RD.Arm()
+            local place, high = stands(), RD.frame.__h
+            local tag, told = RU.Tag, {}
+            RU.Tag = function(sp, ...) if sp.unit == "target" then error("the tag broke") end return tag(sp, ...) end
+            on.deckPlate:ClearAllPoints() on.deckPlate:SetPoint("CENTER", RD.frame, "CENTER", 0, 0)
+            _G.geterrorhandler = function() return function(e) told[#told + 1] = e end end
+            RD.Arm()
+            ok(#told == 1 and tostring(told[1]):find("the tag broke"), "the broken box is told to the game, once a layout", #told)
+            ok(stands() == place and RD.frame.__h == high, "the box after it and the whole window stand where they belong", stands() .. " / " .. place .. ", " .. RD.frame.__h .. " / " .. high)
+            _G.geterrorhandler = nil
+            ok(not pcall(RD.Apart, function() error("x") end) and RD.Apart(function(a) return a end, 7) == 7, "without the game's window it is as loud as ever")
+            RU.Tag, _G.geterrorhandler, _G.GetUnitName = tag, kE, kN
+            RD.Arm()
+            local five = spOf("raid5")
+            five.deckTag.text:SetText(secretString())
+            RU.Name(five)
+            local okL, seen = pcall(NS.RO.Look, five)
+            ok(okL and seen and seen.name ~= "" and seen.name == five.deckTag.ru.shown, "the roll knows the name without asking the label", tostring(seen))
+            for _, sp in ipairs({ tb, on, five }) do sp.deckTag.text.__stuck = nil end      -- (the checks after this one ask the labels themselves)
+            party()
+            RD.Arm()
+        end)()
+        -- GIVE IT TO EVERYBODY NEARBY (28 Dec 2026; Gifts.lua): press and press, each press the next player without it
+        ;(function()
+            local GF, CR, FU = NS.GF, NS.CR, NS.FU
+            local keep = {}
+            for _, k in ipairs({ "UnitIsPlayer", "UnitInParty", "UnitInRaid", "UnitCanAssist", "UnitIsUnit", "UnitIsPVP", "C_NamePlate", "C_UnitAuras", "GetTime", "UnitIsConnected", "UnitAffectingCombat", "UnitLevel" }) do keep[k] = rawget(_G, k) end
+            local kr, kc, ku = C_Spell.IsSpellInRange, C_Spell.GetSpellCooldown, C_Spell.IsSpellUsable
+            local MARK, FIGHT, LEVEL = {}, {}, 60
+            local HAS, FAR, FOE, FLAG, GROUP, NOW, cool, usable = {}, {}, {}, {}, { player = true, party1 = true, party2 = true, party3 = true, party4 = true }, 5000, 0, true
+            _G.UnitIsPlayer = function(u) return STATE.units[u] and u ~= "npc" and true or false end
+            _G.UnitInParty = function(u) return GROUP[u] == true end
+            _G.UnitInRaid = function() return nil end
+            _G.UnitCanAssist = function(_, u) return not FOE[u] end
+            _G.UnitIsUnit = function(a, b) return a == b end
+            _G.UnitIsPVP = function(u) return FLAG[u] == true end
+            _G.UnitIsConnected = function() return true end
+            _G.UnitAffectingCombat = function(u) return FIGHT[u] == true end
+            _G.UnitLevel = function(u) return u == "target" and LEVEL or 60 end
+            _G.GetTime = function() return NOW end
+            _G.C_UnitAuras = setmetatable({ GetUnitAuraBySpellID = function(u, id) if id == 546 and HAS[u] then return { expirationTime = HAS[u], duration = 600 } end if id == 9885 and MARK[u] then return { expirationTime = MARK[u], duration = 1800 } end end }, { __index = keep.C_UnitAuras })
+            C_Spell.IsSpellInRange = function(_, u) return not FAR[u] end
+            C_Spell.GetSpellCooldown = function() return { startTime = cool, duration = cool > 0 and 1.5 or 0 } end
+            C_Spell.IsSpellUsable = function() return usable end
+            local function all(t) for u in pairs(GROUP) do HAS[u] = t end FU.Forget() end
+            local walk = GF.LIST[1]
+            ok(#GF.Known() == 0 and #GF.Buttons() == 0, "you do not know it: no button")
+            BOOK[90] = { name = "Water Walking", rank = "" }
+            NS.FM.BookChanged()
+            ok(#GF.Known() == 1 and #GF.Buttons() == 0, "you know it, but it is off until you want it")
+            SlashCmdList.BISHEALING("give on")
+            RD.Arm()
+            local b = CR.btn.walk
+            ok(RD.Sw("handout") and b and b:IsShown() and b.ruKind == "give", "/bish give on: its button stands on the mini action bars")
+            local function press() CR.AimButton(b) return b:GetAttribute("*macrotext1") end
+            FU.Forget()
+            ok(press() == "/cast [@player,nocombat] Water Walking", "you first", press())
+            HAS.player = NOW + 600 FU.Forget()
+            ok(press() == "/cast [@party1,nocombat] Water Walking", "then your group, one a press", press())
+            cool = NOW - 0.5
+            ok(press() == "", "the last cast still in the way: this press does nothing, nobody is walked past", press())
+            cool = 0
+            HAS.party1 = NOW + 600 HAS.party2 = NOW + 30 FAR.party3 = true FU.Forget()
+            ok(press() == "/cast [@party2,nocombat] Water Walking", "under a minute left counts as not having it", press())
+            all(NOW + 600)
+            ok(press() == "/targetnearestfriendplayer [nocombat]", "everybody has it: the press looks for the next player near you", press())
+            -- a stranger
+            STATE.units.target = true
+            local function retarget() FU.watcher:GetScript("OnEvent")(FU.watcher, "PLAYER_TARGET_CHANGED") end
+            retarget()
+            ok(b:GetAttribute("*macrotext1") == "/cast [@target,nocombat] Water Walking\n/targetnearestfriendplayer [nocombat]",
+               "a stranger without it: cast on them, and the same press moves on", b:GetAttribute("*macrotext1"))
+            HAS.target = NOW + 500
+            retarget()
+            cool = NOW - 0.5
+            ok(press() == "/targetnearestfriendplayer [nocombat]", "one who has it is skipped at once, without waiting for the last cast", press())
+            cool = 0
+            HAS.target = nil
+            for word, t in pairs({ ["the other side"] = FOE, ["out of reach"] = FAR, ["flagged for PvP while you are not"] = FLAG, ["a stranger in a fight"] = FIGHT }) do
+                t.target = true FU.Forget("target")
+                ok(press() == "/targetnearestfriendplayer [nocombat]", word .. ": skipped", press())
+                t.target = nil
+            end
+            FLAG.target, FLAG.player = true, true FU.Forget("target")
+            ok(press():find("@target", 1, true), "both flagged: they get it")
+            FLAG = {}
+            HAS.target = secretNumber(5) FU.Forget("target")
+            ok(press() == "/targetnearestfriendplayer [nocombat]", "the game hides their buffs: never guessed, skipped")
+            HAS.target = nil
+            usable = false FU.Forget("target")
+            ok(press() == "", "no mana or no reagent: nothing happens, nobody is walked past", press())
+            do      -- OUT OF FISH OIL (29 Dec, his picture: "20" on the button, none in the bags)
+                local kC, have = C_Item.GetItemCount, 0
+                C_Item.GetItemCount = function(id) if id == 17058 then return have end return 0 end
+                GF.Aim(b)
+                ok(b.manyText.__text == 0 and b.manyText.__color[2] < 0.3 and b.manyBack:IsShown(), "none left: a red 0, not how many could use it (Arn: \"says i have 20 on both i have 0\")", tostring(b.manyText.__text))
+                GF.Tip(b)
+                ok(table.concat(TIP.lines, " "):find("You have no Fish Oil", 1, true), "and its words say what is missing", TIP.lines[2])
+                have = 5
+                GF.Tip(b)
+                ok(not table.concat(TIP.lines, " "):find("Fish Oil", 1, true) and TIP.lines[2]:find("cannot cast", 1, true), "you have some: another reason", TIP.lines[2])
+                usable = true
+                local kT, later = rawget(_G, "C_Timer"), nil
+                _G.C_Timer = { After = function(_, f) later = f end }
+                GF.armed = nil
+                fire(GF.events, "BAG_UPDATE_DELAYED")
+                ok(later, "bought some: looked at again a moment later")
+                if later then later() end
+                _G.C_Timer = kT
+                ok(b.manyText.__text == 5 and b.manyText.__color[2] == NS.RU.INK[2], "what you carry, in white", tostring(b.manyText.__text))
+                have = secretNumber(3)
+                GF.Aim(b)
+                ok(GF.Stock(walk) == nil and GF.Stock(GF.LIST[2]) == nil and b.manyText.__text == "" and not b.manyBack:IsShown(), "the game hides the count: no number, never a wrong one", tostring(b.manyText.__text))
+                C_Item.GetItemCount = kC
+            end
+            usable = true
+            -- how many near you still need it
+            local P = {}
+            for i = 1, 30 do P[i] = { namePlateUnitToken = "nameplate" .. i } STATE.units["nameplate" .. i] = true end
+            HAS.nameplate1 = NOW + 600
+            _G.C_NamePlate = { GetNamePlates = function() return P end }
+            local calls = dofile("../_bisdev/dev/cost.lua").Count(function() GF.Aim(b) end)
+            print(("   cost: one look at 12 name plates and the group = %d calls (every two seconds at most, out of a fight)"):format(calls))
+            ok(b.many == GF.PLATES - 1, "how many could use it, by their name plates", b.many)
+            local free = setmetatable({ def = { fam = GF.LIST[2] } }, { __index = b })
+            GF.Aim(free)
+            ok(free.many > 0 and b.manyText.__text == free.many, "a spell that uses nothing up: that is its number", tostring(b.manyText.__text))
+            GF.Tip(b)
+            ok(table.concat(TIP.lines, " "):find((GF.PLATES - 1) .. " near you", 1, true), "the others say it under the mouse", TIP.lines[#TIP.lines])
+            ok(calls <= 420, "a full town square: in its budget", calls)
+            HAS.nameplate1 = nil
+            GF.Aim(b)
+            ok(b.many == GF.PLATES, "a name plate that went to somebody else is asked anew", b.many)
+            HAS.nameplate1 = NOW + 600
+            GROUP.nameplate2 = true
+            GF.Aim(b)
+            ok(b.many == GF.PLATES - 2, "your own group is not counted twice", b.many)
+            _G.C_NamePlate = nil
+            GF.Aim(b)
+            ok(b.many == 1, "no name plates on: at least your target", b.many)
+            -- the class's own buff walks the same way (his druid, Mark of the Wild)
+            STATE.instance = "party"
+            HAS.target = NOW + 500 FU.Forget("target")
+            ok(press() == "", "in a dungeon a press never picks another target", press())
+            STATE.instance, HAS.target = nil, nil
+            for r, id in ipairs({ 1126, 5232, 6756, 5234, 8907, 9884, 9885 }) do BOOK[90 + r] = { name = "Mark of the Wild", rank = "Rank " .. r, id = id } end
+            NS.FM.BookChanged()
+            RD.SetSw("cbtns", false)
+            SlashCmdList.BISHEALING("give on")
+            RD.Arm()
+            local mk = CR.btn.mark
+            ok(RD.Sw("cbtns") and mk and mk:IsShown(), "/bish give on: the class buttons come with it")
+            local function mpress() CR.AimButton(mk) return mk:GetAttribute("*macrotext1") end
+            for u in pairs(GROUP) do MARK[u] = NOW + 1700 end
+            MARK.party2 = nil
+            STATE.units.target = nil FU.Forget()
+            ok(mpress() == "/cast [@party2] Mark of the Wild(Rank 7)", "your own group first", mpress())
+            MARK.party2 = NOW + 1700 FU.Forget()
+            ok(mpress() == GF.LOOK, "the group has it: the press goes to the next player near you", mpress())
+            STATE.units.target = true FU.Forget("target")
+            ok(mpress() == "/cast [@target,nocombat] Mark of the Wild(Rank 7)\n" .. GF.LOOK, "a stranger without it: Mark, and on to the next", mpress())
+            LEVEL = 12
+            local low = mpress():match("Rank (%d)")
+            ok(low and tonumber(low) < 7, "a level 12 gets the highest rank a level 12 can hold", mpress())
+            LEVEL = 60
+            FIGHT.target = true
+            ok(mpress() == GF.LOOK, "a stranger in a fight is left alone (it would pull you in)", mpress())
+            FIGHT.target = nil
+            cool = NOW - 0.5
+            ok(mpress() == nil, "the last cast still in the way: nobody is walked past", mpress())
+            cool = 0
+            MARK.target = NOW + 1700 FU.Forget("target")
+            ok(mpress() == GF.LOOK, "one who has it is skipped", mpress())
+            MARK.target = nil FU.Forget("target")
+            STATE.instance = "raid"
+            ok(mpress() == "/cast [@target] Mark of the Wild(Rank 7)", "in a raid the button is as it was", mpress())
+            STATE.instance = nil
+            SlashCmdList.BISHEALING("give off")
+            FU.Forget("target")
+            ok(mpress() == "/cast [@target] Mark of the Wild(Rank 7)", "switched off: as it was", mpress())
+            SlashCmdList.BISHEALING("give on")
+            RD.SetSw("cbtns", false)
+            for r = 1, 7 do BOOK[90 + r] = nil end
+            NS.FM.BookChanged()
+            FU.Forget()
+            RD.Arm()
+            press()
+            -- a fight
+            local was = b:GetAttribute("*macrotext1")
+            STATE.inCombat = true
+            fire(GF.events, "PLAYER_REGEN_DISABLED")
+            ok(b.face.__alpha == RD.Faded() and press() == was and GF.Next(walk) == nil and GF.Soon() == false, "a fight: dark, never aimed, nothing asked")
+            local bad = 0
+            for line in (was .. "\n" .. GF.LOOK):gmatch("[^\n]+") do if not line:find("nocombat", 1, true) then bad = bad + 1 end end
+            ok(bad == 0, "and every line it may still hold does nothing in one: your target stays yours", was)
+            STATE.inCombat = false
+            SlashCmdList.BISHEALING("give off")
+            RD.Arm()
+            ok(not b:IsShown(), "/bish give off: gone")
+            for i = 1, 30 do STATE.units["nameplate" .. i] = nil end
+            STATE.units.target = nil
+            for k in pairs({ UnitIsPlayer = 1, UnitInParty = 1, UnitInRaid = 1, UnitCanAssist = 1, UnitIsUnit = 1, UnitIsPVP = 1, C_NamePlate = 1, C_UnitAuras = 1, GetTime = 1, UnitIsConnected = 1, UnitAffectingCombat = 1, UnitLevel = 1 }) do _G[k] = keep[k] end
+            C_Spell.IsSpellInRange, C_Spell.GetSpellCooldown, C_Spell.IsSpellUsable = kr, kc, ku
+            BOOK[90] = nil
+            NS.FM.BookChanged()
+            FU.Forget()
+            party()
+            RD.Arm()
+        end)()
+        -- WHAT YOUR SPEC LIKES, THE CONSUMES ROW, THE BARS ASK YOU (28 Dec 2026; Weights.lua, Eats.lua, Ask.lua)
+        ;(function()
+            local WT, EA, AS, RO = NS.WT, NS.EA, NS.AS, NS.RO
+            -- the words are the game's own, off Forever's files
+            local function gives(words, k, n) local g = WT.Read(words) ok(g[k] == n, "reads " .. k .. " " .. tostring(n) .. ": " .. words:sub(1, 40), g[k]) return g end
+            gives("Drink to regenerate 20 mana every 5 sec. Lasts for 1 hour.", "mp5", 20)
+            gives("Drink to increase healing done by spells and effects by up to 40. Lasts 1 hour.", "heal", 40)
+            gives("Restores 1,200 mana at the cost of 800 life.", "mana", 1200)
+            gives("Increases the player's maximum health by 1200 for 2 hours. You can only have the effect of one flask at a time.", "health", 1200)
+            gives("Increases damage done by magical spells and effects by up to 150 for 2 hours.", "spell", 150)
+            gives("Increases spell fire damage by up to 10 for 30 min.", "fire", 10)
+            gives("Increase the damage of a blunt weapon by 8 for 30 minutes.", "weapon", 8)
+            gives("Instantly restores 100 energy.", "energy", 100)
+            local soup = gives("Restores 448 health over 21 sec. Must remain seated while eating. If you spend at least 10 sec eating, you will become well fed and gain 22 Spell Damage for 15 min.", "spell", 22)
+            ok(soup.life == nil and soup.health == nil, "a meal is its Well Fed, not the health while you eat")
+            local grog = gives("Increases Spirit by 25, but decreases Intelligence by 5 for 10 min. Smoooooth.", "spi", 25)
+            ok(grog.int == nil, "what it takes away is not a gift")
+            local mong = gives("Increases Agility by 25 and chance to get a critical hit by 2%. Lasts for 1 hour.", "agi", 25)
+            ok(mong.crit == 2, "both halves of it", mong.crit)
+            ok(next(WT.Read("Increases Spell Damage by 105 against Elementals. Lasts 2 min.")) == nil, "good against one kind of foe: not for the row")
+            ok(next(WT.Read(nil)) == nil and next(WT.Read("Opens a door.")) == nil, "nothing it knows: nothing")
+            do
+                local keepL, w = _G.GetLocale, rawget(_G, "ITEM_MOD_AGILITY_SHORT")
+                _G.GetLocale, _G.ITEM_MOD_AGILITY_SHORT = function() return "deDE" end, "Beweglichkeit"
+                ok(WT.Read("Erhöht Beweglichkeit 1 Std. lang um 25.").agi ~= nil, "not in English: by the game's own names of the stats")
+                _G.GetLocale, _G.ITEM_MOD_AGILITY_SHORT = keepL, w
+            end
+            for class, s in pairs(WT.SPECS) do ok(#s == 3 or #s == 1, class .. " has its specs") end
+            ok(WT.Likes("SHAMAN", 3) == WT.LIKES.heal and WT.Likes("SHAMAN", 1) ~= WT.LIKES.heal and WT.Likes("MONK", 1) == nil and WT.Likes("PRIEST"), "each spec its own likes; the spec not known: the first")
+
+            local ITEM = {      -- id = name, class, sub, the words, the level it needs, its spell
+                [13444] = { "Major Mana Potion", 0, 1, "Restores 1800 mana.", 49, 17531 },
+                [13443] = { "Superior Mana Potion", 0, 1, "Restores 1200 mana.", 41, 17530 },
+                [20520] = { "Dark Rune", 7, 11, "Restores 1200 mana at the cost of 800 life.", 55, 27869 },
+                [250341] = { "Greater Mageblood Elixir", 0, 2, "Drink to regenerate 20 mana every 5 sec. Lasts for 1 hour.", 50, 1250948 },
+                [250333] = { "Greater Cleric's Elixir", 0, 2, "Drink to increase healing done by spells and effects by up to 40. Lasts 1 hour.", 50, 1250926 },
+                [8423] = { "Cerebral Cortex", 0, 8, "Increases Intellect by 25 when consumed. Effect lasts for 60 minutes.", 45, 10692 },
+                [13452] = { "Elixir of the Mongoose", 0, 2, "Increases Agility by 25 and chance to get a critical hit by 2%. Lasts for 1 hour.", 46, 17538 },
+                [13511] = { "Flask of Distilled Wisdom", 0, 3, "Increases the player's maximum Mana by 2000 for 2 hours.", 50, 17627 },
+                [20747] = { "Lesser Mana Oil", 0, 8, "While applied to target weapon it restores 10 mana to the caster every 5 seconds and increases healing by up to 20. Lasts for 30 minutes.", 40, 25120 },
+                [249870] = { "Sage's Tea", 0, 5, "Restores 611 mana over 21 sec. Must remain seated while drinking. If you spend at least 10 sec eating, you will become well fed and gain 44 Healing Power for 15 min.", 45, 1249001 },
+                [13442] = { "Mighty Rage Potion", 0, 1, "Increases Rage by 45 to 75 and increases Strength by 60 for 20 sec.", 46, 17528 },
+                [6948] = { "Hearthstone", 15, 0, "Returns you home.", 1, 8690 },
+            }
+            local HAVE, AURA, LVL, NOW, OIL, FED = {}, {}, 60, 9000, false, false
+            local bag = {}
+            local function carry(t) HAVE, bag = t, {} for id in pairs(t) do bag[#bag + 1] = id end table.sort(bag) end
+            local keep = { C = rawget(_G, "C_Container"), T = rawget(_G, "C_Timer"), wi = rawget(_G, "GetWeaponEnchantInfo"), aur = _G.C_UnitAuras, lvl = _G.UnitLevel, gt = _G.GetTime,
+                           ii = rawget(_G, "GetInstanceInfo"), api = rawget(_G, "BiSToolsAPI"), mine = NS.SPEC.Mine, fed = RD.WellFed, left = RD.BuffLeft, desc = C_Spell.GetSpellDescription, cls = _G.UnitClass, active = RD.Active }
+            local ci = {}
+            for _, k in ipairs({ "GetItemSpell", "GetItemInfo", "GetItemInfoInstant", "GetItemCount", "GetItemIconByID" }) do ci[k] = C_Item[k] end
+            local COOL = { 0, 0 }
+            _G.C_Container = { GetContainerNumSlots = function(b) return b == 0 and #bag or 0 end, GetContainerItemID = function(_, s) return bag[s] end, GetItemCooldown = function() return COOL[1], COOL[2] end }
+            C_Item.GetItemSpell = function(id) local i = ITEM[id] if i then return i[1], i[6] end end
+            C_Item.GetItemInfo = function(id) local i = ITEM[id] if i then return i[1], nil, 1, 1, i[5] end end
+            C_Item.GetItemInfoInstant = function(id) local i = ITEM[id] if i then return id, "", "", "", 1, i[2], i[3] end end
+            C_Item.GetItemCount = function(id) return HAVE[id] or 0 end
+            C_Item.GetItemIconByID = function(id) return ITEM[id] and 100000 + id or nil end
+            C_Spell.GetSpellDescription = function(sid) for _, i in pairs(ITEM) do if i[6] == sid then return i[4] end end return "" end
+            _G.C_UnitAuras = setmetatable({ GetPlayerAuraBySpellID = function(id) return AURA[id] end }, { __index = keep.aur })
+            _G.GetWeaponEnchantInfo = function() return OIL and true or false, OIL and OIL * 1000 or nil end
+            _G.UnitLevel = function() return LVL end
+            _G.GetTime = function() return NOW end
+            _G.GetInstanceInfo = function() return "Molten Core" end
+            local WHO = { player = "SHAMAN" }
+            _G.UnitClass = function(u) return "x", WHO[u] or "WARRIOR" end
+            _G.BiSToolsAPI = nil
+            NS.SPEC.Mine = function() return "SHAMAN", 3 end
+            RD.WellFed = function() return FED end
+            RD.BuffLeft = function() return FED and 1 or 0 end
+            local function ids(list) local o = {} for _, e in ipairs(list) do o[#o + 1] = e.id end return table.concat(o, " ") end
+            carry({ [13444] = 12, [13443] = 3, [20520] = 6, [250341] = 7, [250333] = 8, [13452] = 2, [13511] = 1, [20747] = 3, [249870] = 20, [13442] = 4, [6948] = 1 })
+
+            -- NOBODY TO ASK: the weights, off your own bags
+            local pick = WT.Pick(EA.Bag(), WT.Likes("SHAMAN", 3))
+            ok(ids(pick) == "13444 20520 20747 249870 250341 250333 13452 13511", "a healer's row, in the order you use it: potion, rune, oil, food, elixirs, flask", ids(pick))
+            ok(ids(WT.Pick(EA.Bag(), WT.Likes("WARRIOR", 2))) == "13442 13452", "the same bags for a warrior", ids(WT.Pick(EA.Bag(), WT.Likes("WARRIOR", 2))))
+            ok(ids(WT.Pick(EA.Bag(), WT.Likes("ROGUE", 2))) == "13452", "a rage potion is no rogue's, whatever strength it gives", ids(WT.Pick(EA.Bag(), WT.Likes("ROGUE", 2))))
+            LVL = 45
+            ok(ids(WT.Pick(EA.Bag(), WT.Likes("SHAMAN", 3))) == "13443 20747 249870", "level 45: only what you can use, the smaller potion", ids(WT.Pick(EA.Bag(), WT.Likes("SHAMAN", 3))))
+            LVL = 60
+            carry({ [8423] = 5 })
+            ok(ids(WT.Pick(EA.Bag(), WT.Likes("SHAMAN", 3), EA.Given())) == "8423", "intellect with no mage in the group: yes")
+            WHO.party1 = "MAGE"
+            ok(#WT.Pick(EA.Bag(), WT.Likes("SHAMAN", 3), EA.Given()) == 0, "a mage gives it already: left out")
+            WHO.party1 = nil
+            ok(#WT.Pick(EA.Bag(), nil) == 0, "a class it does not know: no row, no error")
+            do
+                local w = EA.words
+                EA.words = {}
+                local d, asked = C_Spell.GetSpellDescription, 0
+                C_Spell.GetSpellDescription, C_Spell.RequestLoadSpellData = function() return "" end, function() asked = asked + 1 end
+                ok(#EA.Bag() == 0 and asked == 1 and next(EA.words) == nil, "the words are not here yet: asked for, and looked at again")
+                C_Spell.GetSpellDescription, C_Spell.RequestLoadSpellData = d, nil
+                ok(#EA.Bag() == 1, "then they are")
+                EA.words = w
+            end
+
+            -- THE QUESTION
+            carry({ [13444] = 12, [20520] = 6, [250341] = 7, [250333] = 8, [13511] = 1, [20747] = 3 })
+            local sw = RD.Sw
+            NS.DB().radar.sw = NS.DB().radar.sw or {}
+            local kSw = {} for k, v in pairs(NS.DB().radar.sw) do kSw[k] = v end
+            local S = NS.DB().radar
+            S.sw.eats, S.sw.cbtns, S.sw.ctimers, S.asks = nil, false, false, nil
+            RD.Active = function() return true end
+            STATE.instance = nil
+            RD.Arm()
+            ok(AS.Look() == false and not (AS.win and AS.win:IsShown()), "out in the world: the consumes are not asked about")
+            STATE.instance = "raid"
+            ok(AS.Look() == true and AS.win:IsShown() and AS.q.key == "eats" and AS.win.f.text.__text == "Molten Core. Your consumes under the bars?", "in a raid: asked once", AS.win and AS.win.f.text.__text)
+            ok(AS.win.f.pics[5]:IsShown() and #EA.Buttons() == 0, "with the pictures of what would come; no row yet")
+            local u = AS.u
+            for _, b in ipairs({ AS.win.f.yes, AS.win.f.no }) do ok(b:GetHeight() / u >= 18 and b:GetWidth() / u >= 34, "big enough to press") end
+            local from = AS.win.f.points[1][5]
+            AS.win:GetScript("OnUpdate")(AS.win, 1)
+            ok((from or 0) > 0 and AS.win.f.points[1][5] == 0 and AS.t == nil, "it drops in from the top, and then nothing runs", from)
+            AS.events:GetScript("OnEvent")(AS.events, "READY_CHECK")
+            ok(not AS.win:IsShown(), "a ready check: out of the way of the boss lines")
+            AS.Look()
+            AS.events:GetScript("OnEvent")(AS.events, "PLAYER_REGEN_DISABLED")
+            STATE.inCombat = true
+            ok(not AS.win:IsShown() and AS.Look() == false and AS.Answer(true) == false, "a pull: gone, and nothing is asked in a fight")
+            STATE.inCombat = false
+            AS.Look()
+            AS.win.f.no:GetScript("OnClick")(AS.win.f.no)
+            ok(not AS.win:IsShown() and RD.Sw("eats") == false and AS.Look() == false, "no: never asked again")
+            NS.SPEC.Mine = function() return "SHAMAN", 1 end
+            ok(AS.Look() == true, "another spec: asked for that one")
+            NS.SPEC.Mine = function() return "SHAMAN", 3 end
+            ok(AS.Look() == false, "back: the answer stands")
+            do      -- any question: never in a fight, never about what you switched yourself; what a yes brings is new
+                local list, fresh, setSw = AS.LIST, nil, RD.SetSw
+                AS.LIST = { { key = "cbtns", words = function() return "Buffs?" end, icons = function() return { 1 } end } }
+                ok(AS.Look() == false, "you switched it off yourself: never asked about")
+                S.sw.cbtns = nil
+                STATE.inCombat = true
+                ok(AS.Next() == nil and AS.Look() == false, "in a fight nothing is asked")
+                STATE.inCombat = false
+                ok(AS.Look() == true, "out of it: asked")
+                RD.SetSw = function(k, on) if k == "cbtns" then fresh = RO.fresh and on end end
+                STATE.inCombat = true
+                ok(AS.Answer(true) == false and fresh == nil, "a yes that comes just as the pull does: nothing is switched")
+                STATE.inCombat = false
+                AS.Answer(true)
+                ok(fresh == true and RO.fresh == nil, "a yes: what comes now rolls in")
+                RD.SetSw, AS.LIST, S.sw.cbtns = setSw, list, false
+                S.asks["SHAMAN3"].cbtns = nil
+            end
+            SlashCmdList.BISHEALING("ask")
+            ok(AS.win:IsShown(), "/bish ask: once more")
+            RO.quiet, RO.looked = 0, true
+            RD.SetSw("roll", true)
+            AS.win.f.yes:GetScript("OnClick")(AS.win.f.yes)
+            ok(RD.Sw("eats") and not AS.win:IsShown() and EA.btn.w20520:IsShown() and EA.live, "yes: the row stands at once")
+            ok(EA.btn.w20520.roll and EA.btn.w20520.roll:IsShown() and not EA.btn.w20520.roll.say:IsShown(), "and rolls in, with no +6: nobody gave you anything")
+            for _ = 1, 4 do RO.SmallTick(1) end
+
+            -- THE ROW
+            local function shown() local o = {} for _, e in ipairs(EA.list) do local b = EA.btn[e.key] if b and b:IsShown() then o[#o + 1] = e.id end end for _, b in pairs(EA.btn) do if b:IsShown() and #EA.list == 0 then o[#o + 1] = "left" end end return table.concat(o, " ") end
+            local held = RD.Sw("tools") and RD.potion.item
+            ok(shown() == (held and "" or "13444 ") .. "20520 20747 250341 250333 13511", "what you carry; the mana potion only when the bars have none", shown())
+            do
+                local tools, was = RD.Sw, RD.potion.item
+                RD.Sw = function(k) if k == "tools" then return true end return tools(k) end
+                RD.potion.item = 13444
+                local n = ids(EA.Rows())
+                RD.potion.item = nil
+                ok(not n:find("13444") and ids(EA.Rows()):find("13444"), "the potion the bars already hold is not there twice", n)
+                RD.potion.item, RD.Sw = was, tools
+                STATE.instance = "pvp" ok(not EA.On(), "a battleground is no place for it") STATE.instance = "raid"
+            end
+            local by = {}
+            local function look() by = {} for _, b in pairs(EA.btn) do if b:IsShown() then by[b.eat.id] = b end end end
+            look()
+            local low = 0
+            for _, t in ipairs({ RD.TOOL_KEYS or {} }) do for _, k in ipairs(t) do local b = RD[k] if b and b:IsShown() and b.points[1] then low = math.min(low, b.points[1][5] or 0) end end end
+            local y = by[20520].points[1][5]
+            for _, b in pairs(by) do ok(b.points[1][5] == y, "all on one line") end
+            ok(y < low, "a line of its own, under the other mini action bars", y)
+            do
+                local kWords = RD.Sw("barwords")
+                RD.SetSw("barwords", false) RD.Arm()
+                look()
+                local top, n = -math.huge, 0
+                for _, b in pairs(by) do top = math.max(top, b.points[1][5]) n = n + 1 end
+                for _, k in ipairs(RD.TOOL_KEYS or {}) do local b = RD[k] if b and b:IsShown() and b.points[1] and n > 2 and b.points[1][5] <= top then low = nil end end
+                ok(low and n > 2, "justified to the boxes: the consumes still stand under the others", n)
+                RD.SetSw("barwords", kWords) RD.Arm()
+                look()
+            end
+            do local M = NS.RU.sizes local at, says = NS.RU.BarPlaces(M, 434, { 3, 4 }, { 30, 60 }, true, { nil, true }) local s0 = math.floor(NS.RU.BTN * M.k + 0.5)
+                ok(at[2][1].x == 0 and at[2][1].y - (says[1].y + M.name) > says[1].y - (at[1][1].y + s0), "a word stands nearer to its own buttons than to the line under it", at[2][1].y) end
+            ok(by[20747]:GetAttribute("*macrotext1") == "/use item:20747\n/use 16" and by[250341]:GetAttribute("*macrotext1") == "/use item:250341", "the oil goes on the weapon, the rest is drunk")
+            ok(by[20520].text.__text == 6 and by[13511].text.__text == 1 and by[20520].text.__size == NS.RU.LEAST * NS.RU.sizes.u, "how many, in letters you can read", by[20520].text.__text)
+            local function red(b) return b.text.__color and b.text.__color[2] < 0.5 end
+            ok(red(by[20747]) and not red(by[20520]) and not red(by[250341]), "three oils left: red; six runes: not")
+            by[13511].eat.need = 1 EA.Paint(by[13511])
+            ok(not red(by[13511]), "one flask is all a night takes: not red")
+            ok(by[250341].face.__alpha == 1, "not on you: bright")
+            AURA[1250948] = { expirationTime = NOW + 3000 } EA.PaintAll()
+            ok(by[250341].face.__alpha < 0.5, "on you: dark", by[250341].face.__alpha)
+            AURA[1250948] = { expirationTime = NOW + 200 } EA.PaintAll()
+            ok(by[250341].face.__alpha == 1, "three minutes left: bright again")
+            OIL = 1500 EA.PaintAll() ok(by[20747].face.__alpha < 0.5, "the weapon has its oil: dark")
+            OIL = 100 EA.PaintAll() ok(by[20747].face.__alpha == 1, "nearly gone: bright")
+            do      -- THE OIL (29 Dec, Arn: "it doesn't show any indicator that I am applying it" / "I had three ... but they have five charges")
+                local oil, gic, uci, ucd = by[20747], C_Item.GetItemCount, _G.UnitCastingInfo, _G.UnitCastingDuration
+                local on = EA.events:GetScript("OnEvent")
+                C_Item.GetItemCount = function(id, bank, uses) local n = gic(id) return id == 20747 and uses and n * 5 or n end
+                EA.Paint(oil) EA.Paint(by[13511])
+                ok(oil.text.__text == 15 and not red(oil) and by[13511].text.__text == 1, "three oils of five charges: 15, not a red 3", oil.text.__text)
+                ok(select(3, RO.Shows(oil, "eat")) == 15, "and another bottle would say +5")
+                EA.Tip(oil)
+                ok(table.concat(TIP.lines, " "):find("You carry 3.*Good for 15 uses"), "the tip says both", table.concat(TIP.lines, " "))
+                C_Item.GetItemCount = function(id, bank, uses) if uses then return secretNumber(3) end return gic(id) end
+                ok(EA.Uses(20747) == 3, "no answer for the uses: how many you carry")
+                C_Item.GetItemCount = function(id, bank, uses) local n = gic(id) return id == 20747 and uses and n * 5 or n end
+                ok(oil.eat.spell and not oil.go:IsShown(), "nothing goes on: no fill")
+                OIL = nil EA.Paint(oil)
+                _G.UnitCastingDuration = nil
+                _G.UnitCastingInfo = function() return "Oil", "Oil", 1, (NOW - 1) * 1000, (NOW + 2) * 1000 end
+                on(EA.events, "UNIT_SPELLCAST_START", "player", "g1", 331)
+                ok(not oil.go:IsShown(), "a heal of yours: the oil's button stays as it is")
+                on(EA.events, "UNIT_SPELLCAST_START", "player", "g1", oil.eat.spell)
+                ok(oil.go:IsShown() and math.abs(oil.go.__value - 1 / 3) < 0.01 and oil.go:GetScript("OnUpdate"), "the oil goes on: its button fills up, a third done", oil.go.__value)
+                NOW = NOW + 1 oil.go:GetScript("OnUpdate")(oil.go)
+                ok(math.abs(oil.go.__value - 2 / 3) < 0.01, "and fuller", oil.go.__value)
+                EA.Tip(oil)
+                ok(table.concat(TIP.lines, " "):find("going on now"), "the tip says so too")
+                on(EA.events, "UNIT_SPELLCAST_STOP", "player", "g1", oil.eat.spell)
+                on(EA.events, "UNIT_SPELLCAST_SUCCEEDED", "player", "g1", oil.eat.spell)
+                ok(not oil.go:IsShown() and not oil.go:GetScript("OnUpdate") and oil.face.__alpha < 0.5, "on: the fill goes, the button dark")
+                EA.PaintAll()
+                ok(oil.face.__alpha < 0.5, "the game a moment late with the news: still dark")
+                NOW = NOW + EA.SURE + 0.1 EA.PaintAll()
+                ok(oil.face.__alpha == 1, "it did not take after all: bright again")
+                on(EA.events, "UNIT_SPELLCAST_START", "player", "g2", oil.eat.spell)
+                on(EA.events, "UNIT_SPELLCAST_STOP", "player", "g2", oil.eat.spell)
+                ok(not oil.go:IsShown() and oil.face.__alpha == 1, "you walked: the fill goes, still bright")
+                -- the game's own clock, and a hidden spell
+                NOW = NOW + 5
+                local got
+                _G.UnitCastingDuration = function() return { duration = 3 } end
+                local kE = _G.Enum.StatusBarTimerDirection
+                _G.Enum.StatusBarTimerDirection = { ElapsedTime = 7, RemainingTime = 8 }
+                oil.go.SetTimerDuration = function(_, o, _, d) got = o.duration .. " " .. d end
+                on(EA.events, "UNIT_SPELLCAST_START", "player", "g3", secret())
+                ok(not oil.go:IsShown(), "a hidden cast nobody pressed here: nothing")
+                EA.pressed, EA.pressedAt = by[20520], NOW
+                on(EA.events, "UNIT_SPELLCAST_START", "player", "g3", secret())
+                ok(not by[20520].go:IsShown(), "a rune pressed, then a hidden heal: the rune does not fill")
+                EA.pressed, EA.pressedAt = oil, NOW - 2
+                ok(not EA.OnStart(nil), "pressed two seconds ago: that cast is another one")
+                for _, f in ipairs({ oil:GetScript("PostClick") }) do f(oil) end
+                ok(EA.pressed == oil and EA.OnStart(nil) and got == "3 7" and not oil.go:GetScript("OnUpdate"), "the oil pressed, the cast hidden: the game's clock runs it", got)
+                on(EA.events, "UNIT_SPELLCAST_STOP", "player", "g3", secret())
+                on(EA.events, "UNIT_SPELLCAST_SUCCEEDED", "player", "g3", secret())
+                ok(not oil.go:IsShown() and oil.face.__alpha < 0.5, "and dark when it is on")
+                EA.OnStart(oil.eat.spell) EA.Listen()
+                ok(oil.go:IsShown(), "it fills")
+                local kF = EA.Forget EA.Forget = function() end        -- (the checks after this one want the row as it was)
+                STATE.instance = nil EA.Listen()
+                ok(not oil.go:IsShown(), "out of the raid in the middle: no fill left behind")
+                STATE.instance = "raid" EA.Listen() EA.Forget, OIL = kF, 100
+                oil.go.SetTimerDuration = nil
+                _G.Enum.StatusBarTimerDirection = kE
+                C_Item.GetItemCount, _G.UnitCastingInfo, _G.UnitCastingDuration = gic, uci, ucd
+                oil.eat.sure, EA.pressed, EA.went = nil, nil, nil
+                EA.PaintAll()
+            end
+            -- a fight: the game hides your buffs
+            STATE.inCombat = true
+            _G.C_UnitAuras.GetPlayerAuraBySpellID = function() return secret() end
+            EA.PaintAll()
+            ok(by[250341].face.__alpha == 1 and by[250333].face.__alpha == 1, "in a fight it keeps the last answer")
+            EA.events:GetScript("OnEvent")(EA.events, "UNIT_SPELLCAST_SUCCEEDED", "player", "x", 1250926)
+            ok(by[250333].face.__alpha < 0.5 and by[250341].face.__alpha == 1, "your own press darkens it, in a fight too")
+            HAVE[20520] = 5 COOL = { secretNumber(1), secretNumber(2) }
+            ok(EA.OnCast(27869) and by[20520].text.__text == 5 and by[20520].face.__alpha == 1, "a rune: one fewer; its wait is the game's own sweep")
+            ok(EA.OnCast(secret()) == false and EA.OnCast(nil) == false, "a cast it may not read: nothing")
+            STATE.inCombat = false
+            COOL = { 0, 0 }
+            _G.C_UnitAuras.GetPlayerAuraBySpellID = function(id) return AURA[id] end
+            local calls = dofile("../_bisdev/dev/cost.lua").Count(function() EA.PaintAll() end)
+            print(("   cost: the consumes row looked at once = %d calls"):format(calls))
+            ok(calls <= 220, "one look: in its budget", calls)
+            -- used up, and more of it
+            HAVE[20520] = nil carry(HAVE)
+            RU.BarsCheck()
+            look()
+            ok(by[20520] and by[20520].text.__text == 0 and red(by[20520]) and by[20520].face.__alpha < 0.5, "used up: it keeps its place, dark, a red 0")
+            HAVE[250341] = 27 carry(HAVE) RO.quiet = 0
+            RU.BarsCheck()
+            look()
+            ok(by[250341].roll:IsShown() and by[250341].roll.text.__text == "+20", "twenty more: they roll in and say so", by[250341].roll.text.__text)
+            for _ = 1, 4 do RO.SmallTick(1) end
+            local rune = by[20520]
+            HAVE[13443], HAVE[13444] = 5, nil carry(HAVE)
+            local early = {}
+            _G.C_Timer = { After = function(_, f) early[#early + 1] = f end }
+            RU.BarsCheck() for _, f in ipairs(early) do f() end
+            look()
+            ok(by[20520] == rune and not by[250333].roll:IsShown() and not by[13511].roll:IsShown(), "something new in the row: the others stay what they are, and say nothing")
+            -- out of the raid, and in again
+            local timers = {}
+            _G.C_Timer = { After = function(s, f) timers[#timers + 1] = f end }
+            local function run() for _ = 1, 5 do local t = timers timers = {} for _, f in ipairs(t) do f() end end end
+            STATE.instance = nil
+            EA.events:GetScript("OnEvent")(EA.events, "PLAYER_ENTERING_WORLD") run()
+            ok(shown() == "" and EA.heard == false and #EA.list == 0, "you walk out: the row leaves, and nothing is listened to", shown())
+            STATE.instance = "party"
+            EA.events:GetScript("OnEvent")(EA.events, "PLAYER_ENTERING_WORLD") run()
+            ok(shown() ~= "" and EA.heard and AS.Look() == false, "the next dungeon: it comes by itself, no question", shown())
+            look()
+            ok(by[250341].roll:IsShown() and not by[250341].roll.say:IsShown(), "it rolls in, and says no +27: you had them already")
+            ok(not shown():find("20520"), "what you ran out of last time is forgotten")
+
+            -- THE PHONE KNOWS BETTER
+            local guess, mine = false, NS.SPEC.Mine
+            _G.BiSToolsAPI = { Consumes = function() return { spec = "Resto", guess = guess, { group = "ammo", kind = "bag", ids = { 20747 }, need = 1 }, { group = "flask", kind = "buff", name = "Flask", ids = { 13511 }, need = 1 }, { group = "elixir", kind = "buff", ids = { 250341, 250333 }, need = 10 },
+                { group = "potion", kind = "bag", ids = { 13444, 13443 }, need = 10 } } end }
+            EA.Forget()
+            local rows, who = EA.Rows()
+            ok(who == "phone" and ids(rows):sub(1, 12) == "13511 250341" and not ids(rows):find("20747"), "BiS>OS's list, its order, no arrows", ids(rows))
+            guess = true EA.Forget()
+            ok(select(2, EA.Rows()) == "weights", "the phone only guesses your spec: the weights know better")
+            _G.BiSToolsAPI.Consumes = function() error("broke") end EA.Forget()
+            ok(select(2, EA.Rows()) == "weights", "the phone breaks: the row does not")
+
+            -- back to the old deck's bars: no button of ours is left
+            RU.BarsOff()
+            ok(shown() == "", "the bars go: the row too")
+            for k in pairs(S.sw) do S.sw[k] = nil end
+            for k, v in pairs(kSw) do S.sw[k] = v end
+            S.asks = nil
+            STATE.instance = nil
+            EA.Listen()
+            _G.C_Container, _G.C_Timer, _G.GetWeaponEnchantInfo, _G.C_UnitAuras, _G.UnitLevel, _G.GetTime = keep.C, keep.T, keep.wi, keep.aur, keep.lvl, keep.gt
+            _G.GetInstanceInfo, _G.BiSToolsAPI, _G.UnitClass = keep.ii, keep.api, keep.cls
+            NS.SPEC.Mine, RD.WellFed, RD.BuffLeft, RD.Active, C_Spell.GetSpellDescription = keep.mine, keep.fed, keep.left, keep.active, keep.desc
+            for k, v in pairs(ci) do C_Item[k] = v end
+            for _, k in ipairs({ "GetItemSpell", "GetItemInfo", "GetItemInfoInstant", "GetItemCount", "GetItemIconByID" }) do if ci[k] == nil then C_Item[k] = nil end end
+            AS.Hide()
+            RD.Arm()
+        end)()
+        -- NO EDGE ON THE DEAD, a word on solid ground, inside the clear part
+        local p1 = spOf("party1")
+        STATE.dead = { party1 = true }
+        RD.PaintHeal(p1)
+        ok(p1.en.word == nil or not p1.en.word.__flags or p1.en.word.__flags == "", "DEAD without black round its letters")
+        local lit = 0
+        for _, e in ipairs(p1.deckPlate.edges) do if (e.__vertex or {})[4] ~= 0 then lit = lit + 1 end end
+        ok(lit == 0, "no edge round the dead", lit)
+        STATE.dead = {}
+        RD.PaintHeal(p1)
+        -- THE FRAMES YOUR OWN (28 Dec 2026; Yours.lua): the number, the colours, the gold name, the mouse light
+        ;(function()
+            local YO, EN, FG2, say = NS.YO, NS.EN, NS.FG, SlashCmdList.BISHEALING
+            local RU = NS.RU
+            local d, classicWas = NS.DB(), {}
+            for _, k in ipairs({ "text", "color", "ring", "hover" }) do classicWas[k] = d[k] end
+            local keep = { is = _G.UnitIsUnit, ex = _G.UnitExists, pct = _G.UnitHealthPercent, miss = _G.UnitHealthMissing, trunc = C_StringUtil and C_StringUtil.TruncateWhenZero, by = FG2.PaintByHealth, act = RD.Active }
+            d.radar.yours = nil
+            party()
+            RD.Arm()
+            local function box(u) for _, sp in ipairs(RD.spokes) do if sp.unit == u and sp.ru and not sp.pair then return sp end end end
+            local sp, meBox = box("party1"), box("player")
+            local INK, CC = RU.INK, FG2.CLASS_COLOR
+            local function col(o) local c = o.__color or {} return ("%.2f %.2f %.2f"):format(tonumber(c[1]) or -1, tonumber(c[2]) or -1, tonumber(c[3]) or -1) end
+            local function is(o, c) return col(o) == ("%.2f %.2f %.2f"):format(c[1], c[2], c[3]) end
+            ok(sp and YO.Here() and sp.deckTag.num == nil and is(sp.deckTag.text, INK), "nothing picked: no number, white names", sp and col(sp.deckTag.text))
+            local plain = sp.deckTag.back.points[2][2]
+            ok(plain == sp.deckTag.text, "and the dark ground ends with the name")
+
+            -- THE NUMBER
+            say("number")
+            ok(YO.Get("num") == "lost" and sp.deckTag.num:IsShown(), "/bish number: beside the name")
+            ok(d.text == classicWas.text, "classic's own number is left alone", d.text)
+            local n = sp.deckTag.num
+            ok(n.points[1][2] == sp.deckTag.text and n.points[1][3] == "RIGHT" and sp.deckTag.back.points[2][2] == n, "on the tag, right behind the name, the dark ground under it")
+            ok(n.__size == sp.deckTag.text.__size and n.__size >= RU.LEAST * RU.sizes.u, "as big as the name")
+            say("number") ok(YO.Get("num") == "pct", "again: %")
+            local asked, given = nil, secret()
+            _G.UnitHealthPercent = function(u, _, c) asked = u return given end
+            if not _G.CurveConstants then _G.CurveConstants = { ScaleTo100 = "to100" } end
+            local put
+            n.SetText = function(_, v) put = v end
+            EN.Paint(sp)
+            ok(asked == "party1" and put ~= nil and put ~= "", "a hidden health is handed over untouched", tostring(put))
+            STATE.dead.party1 = true EN.Paint(sp)
+            ok(put == "", "a dead one has no number", tostring(put))
+            STATE.dead.party1 = nil
+            n.SetText = nil
+            _G.UnitHealthPercent = keep.pct
+            RD.Arm()
+            ok(sp.deckTag.back.points[2][2] == n and #sp.deckTag.back.points == 2, "laid out again: still there, once")
+            say("number off")
+            ok(YO.Get("num") == nil and not n:IsShown() and sp.deckTag.back.points[2][2] == sp.deckTag.text, "off: the tag is as it was")
+            do      -- the name gives way to it, whole letters only
+                local cut, was = nil, RU.Cut
+                RU.Cut = function(fs, name, room) cut = room return was(fs, name, room) end
+                RU.Name(sp) local wide = cut
+                say("number lost") RU.Name(sp)
+                ok(math.abs(wide - cut - YO.Room(RU.sizes) * RU.sizes.u) < 0.01 and YO.Room(RU.sizes) >= 2.05 * RU.sizes.name + 0.5 and YO.Room(RU.sizes) <= 2.2 * RU.sizes.name + 1, "the name gives the number its room, and no more (8.8K + the gap = 23 of 11: Kestra stood as Kes)", wide - cut)
+                RU.Cut = was
+                do      -- our own words on an empty box: whole ("ITS TARGE", live 28 Dec), into the buff's place too; never half a word
+                    local g, bn = sp.deckTag.ru, RD.BoxName
+                    local room, full = g.room, g.full
+                    ok(full and full >= room, "the whole tag is at least the name's room", full, room)
+                    local function says(word, a, b) RD.BoxName = function() return word end g.room, g.full = a, b RU.Name(sp) return sp.deckTag.text:GetText() end
+                    ok(says("ITS TARGET", 40, 52) == "ITS TARGET", "it takes the empty place", sp.deckTag.text:GetText())
+                    ok(says("ITS TARGET", 40, 45) == "ITS" and says(RD.TANK_WORD, 40, 45) == "TANK'S", "too narrow: its first word, whole", sp.deckTag.text:GetText())
+                    ok(says("Longnameson", 40 + YO.Room(g.m) * g.m.u, 200) == "Longname", "a person keeps the place for the buff", sp.deckTag.text:GetText())
+                    RD.BoxName, g.room, g.full = bn, room, full RU.Name(sp)
+                end
+                put = nil n.SetText = function(_, v) put = v end
+                local pm = FG2.PaintMissing
+                FG2.PaintMissing = function(fs) fs:SetText("1.2k") return true end
+                EN.Paint(sp) ok(put == "1.2k", "the health they still need")
+                STATE.dead.party1 = true EN.Paint(sp) ok(put == "", "dead: none") STATE.dead.party1 = nil
+                FG2.PaintMissing, n.SetText = pm, nil
+                say("number off")
+            end
+            RD.SetSw("names", false) say("number %")
+            ok(sp.deckTag:IsShown() and n.points[1][2] == sp.deckTag.hold and sp.deckTag.back:IsShown(), "no names: the number alone, on its dark ground")
+            RD.SetSw("names", true) say("number off")
+            for _, raidN in ipairs({ 10, 40 }) do
+                raid(raidN) say("number lost")
+                local worst = 0
+                for _, s2 in ipairs(RD.spokes) do if s2.unit and s2.ru and s2.deckTag and s2.deckTag:IsShown() then
+                    worst = math.max(worst, (s2.deckTag.hold.__w or 0) / (s2.ru.w * RU.sizes.u)) end end
+                ok(worst <= RU.NAME_SHARE + 0.001, raidN .. " people: the tag never reaches the health's right end", worst)
+                say("number off")
+            end
+            party() RD.Arm()
+            sp, meBox = box("party1"), box("player")
+
+            -- THE COLOUR
+            local byHealth
+            FG2.PaintByHealth = function(f) byHealth = f.unit f.bar:SetStatusBarColor(0.1, 0.9, 0.1) return true end
+            say("colour")
+            ok(YO.Get("colour") == "health" and byHealth ~= nil and is(sp.en.bar, { 0.1, 0.9, 0.1 }), "/bish colour: by health, painted by the client", col(sp.en.bar))
+            local cls = CC[STATE.classes.party1 or ""]
+            if cls then ok(is(sp.deckTag.text, YO.Ink(cls)), "the names take the class", col(sp.deckTag.text)) end
+            for c, rgb in pairs(CC) do local i = YO.Ink(rgb) ok(0.2126 * i[1] + 0.7152 * i[2] + 0.0722 * i[3] >= YO.READS - 0.001, c .. ": its letters can be read on the dark tag") end
+            ok(YO.Ink(CC.ROGUE) == CC.ROGUE and YO.Ink(nil) == nil, "a light one is left as it is")
+            byHealth = nil YO.Colour({ unit = "partypet1" }, sp.en, true)
+            ok(byHealth == nil, "a pet keeps its own colour")
+            byHealth = nil STATE.dead.party1 = true EN.Paint(sp)
+            ok(byHealth == nil and is(sp.en.bar, FG2.DEAD_COLOR), "a dead one stays dead red", col(sp.en.bar))
+            STATE.dead.party1 = nil
+            FG2.PaintByHealth = function() return false end EN.Paint(sp)
+            ok(not is(sp.en.bar, FG2.DEAD_COLOR) and (not cls or is(sp.en.bar, cls)), "the game will not say: the class's colour", col(sp.en.bar))
+            FG2.PaintByHealth = keep.by
+            ok(YO.Set("colour", "own") == nil, "your own colour with none picked: the class")
+            ok(YO.Set("colour", "own", { 0.2, 0.4, 0.6 }) == "own" and is(sp.en.bar, { 0.2, 0.4, 0.6 }), "your own colour, every bar", col(sp.en.bar))
+            YO.Set("colour", "own", { "x", 0 / 0, 9 })
+            ok(YO.Own() == nil and is(sp.en.bar, cls or CC.PRIEST), "a broken one: the class", col(sp.en.bar))
+            YO.Set("colour", nil)
+            ok(is(sp.deckTag.text, INK), "back: white names")
+
+            -- THE GOLD NAME
+            local TARGET = "party1"
+            _G.UnitIsUnit = function(a, b) if b == "target" then a, b = a, TARGET end return a == b end
+            say("ring target")
+            ok(YO.Get("ring") == "target" and is(sp.deckTag.text, YO.GOLD) and is(meBox.deckTag.text, INK), "your target's name in gold, nobody else's", col(sp.deckTag.text))
+            do
+                local p = { unit = "party1", pair = "target", deckTag = { text = sp.deckTag.text } }
+                ok(YO.Mark(p) == INK, "the target's own box needs no gold: it is always your target") YO.Mark(sp)
+                STATE.units.target = STATE.units.target or "Darkmaster"
+                local tb for _, x in ipairs(RD.spokes) do if x.slot and x.slot.box and x.unit and x.ru and x.deckTag then tb = tb or x end end
+                local boxName = RD.BoxName RD.BoxName = function(_, asIs) return asIs and "Mirelda" or "MIRELDA" end
+                RU.Name(tb) RD.PaintDeckBox() RD.BoxName = boxName
+                ok(tb.slot.box and tb.deckTag.text.__text == "Mirelda", "a new target's name is written like every other, not in capitals", tostring(tb.slot.box) .. " " .. tostring(tb.deckTag.text.__text))
+            end
+            TARGET = "player" YO.events:GetScript("OnEvent")(YO.events, "PLAYER_TARGET_CHANGED")
+            ok(is(sp.deckTag.text, INK) and is(meBox.deckTag.text, YO.GOLD), "another target: the gold goes with it")
+            local got, pickWas = {}, C_CurveUtil and C_CurveUtil.EvaluateColorValueFromBoolean
+            _G.C_CurveUtil = _G.C_CurveUtil or {}
+            C_CurveUtil.EvaluateColorValueFromBoolean = function(b, yes, no) got[#got + 1] = yes .. "/" .. no return yes end
+            _G.UnitIsUnit = function() return secret() end
+            ok(YO.Mark(sp) == "secret" and #got == 3 and is(sp.deckTag.text, YO.GOLD), "a hidden answer: the client picks between gold and white", #got)
+            C_CurveUtil.EvaluateColorValueFromBoolean = pickWas
+            _G.UnitIsUnit = function(a, b) return a == b end
+            say("ring me")
+            ok(is(meBox.deckTag.text, YO.GOLD) and is(sp.deckTag.text, INK) and YO.Marks() == 0, "me: your own name, and a new target asks nothing")
+            say("ring off")
+            ok(is(meBox.deckTag.text, INK), "off: white")
+            ok(d.ring == classicWas.ring and d.color == classicWas.color, "classic's own settings were never touched")
+
+            -- THE MOUSE
+            local OVER = "party1"
+            _G.UnitExists = function(u) if u == "mouseover" then return OVER ~= nil end return keep.ex(u) end
+            _G.UnitIsUnit = function(a, b) if b == "mouseover" then b = OVER end return a == b end
+            FG2.HoverAll()
+            ok(sp.deckPlate.light == nil, "off: no light is ever made")
+            say("hover")
+            ok(sp.deckPlate.light and sp.deckPlate.light:IsShown() and not (meBox.deckPlate.light and meBox.deckPlate.light:IsShown()), "the box of whoever the mouse is on is lit")
+            ok(sp.deckPlate.light.__mouse == false, "and it takes no click")
+            OVER = nil FG2.HoverAll()
+            ok(not sp.deckPlate.light:IsShown(), "the mouse leaves: dark")
+            local calls = dofile("../_bisdev/dev/cost.lua").Count(function() FG2.HoverAll() end)
+            OVER = "party1" _G.UnitIsUnit = function(_, b) if b == "mouseover" then return secret() end return false end
+            sp.deckPlate.light.SetAlphaFromBoolean = function(s2, _, yes, no) s2.__handed = yes .. "/" .. no end
+            FG2.HoverAll() ok(YO.Hover(sp, true) == "secret" and sp.deckPlate.light.__handed == "1/0", "a hidden answer: the client lights it")
+            sp.deckPlate.light.SetAlphaFromBoolean = nil
+            say("hover off")
+            ok(YO.Get("hover") == nil and not sp.deckPlate.light:IsShown(), "off: gone")
+            ok(d.hover == classicWas.hover, "classic's crosshair kept its own setting")
+
+            -- CLASSIC'S CHOICES, for the day they move over; and the way back
+            YO.Reset()
+            local moved = YO.FromClassic({ text = "percent", color = "health", ring = "target", hover = false })
+            ok(moved.num == "pct" and moved.colour == "health" and moved.ring == "target" and moved.hover == nil, "a classic player's choices come along")
+            YO.FromClassic({ text = "missing", color = "class", ring = "me", hover = true })
+            ok(YO.Get("num") == "pct" and YO.Get("ring") == "target", "never over one made here")
+            local v = YO.View(d)
+            ok(v ~= d and v.text == "percent" and v.color == "health" and v.ring == "target", "the options' rows show the deck's")
+            YO.Reset()
+            ok(d.radar.yours == nil and YO.Get("num") == nil and is(sp.deckTag.text, INK), "all back to the deck's own way")
+            d.radar.yours = { num = "huge", colour = 5, ring = {}, hover = "yes" }
+            ok(YO.Get("num") == nil and YO.Get("colour") == nil and YO.Get("ring") == nil and YO.Get("hover") == nil, "a broken save: the deck's own way")
+            d.radar.yours = nil
+            local look = FG2.Look
+            FG2.Look = function() return "classic" end
+            ok(YO.View(d) == d and not YO.Here(), "on classic: classic's")
+            say("number %")
+            ok(d.text == "percent" and d.radar.yours == nil, "and the command changes classic's cells", d.text)
+            FG2.Look = look
+            for k, x in pairs(classicWas) do d[k] = x end
+            if classicWas.text == nil then d.text = nil end
+            _G.UnitIsUnit, _G.UnitExists, _G.UnitHealthPercent, _G.UnitHealthMissing = keep.is, keep.ex, keep.pct, keep.miss
+            YO.Again()
+        end)()
+        -- THE DECK INTRODUCES ITSELF (28 Dec 2026; First.lua): names and health, then one question at a time
+        ;(function()
+            local FI, AS, ST, FG2, EN, say = NS.FI, NS.AS, NS.Studio, NS.FG, NS.EN, SlashCmdList.BISHEALING
+            local r = NS.DB().radar
+            local keep = { sw = r.sw, asks = r.asks, sort = r.deckSort, act = RD.Active, ig = _G.IsInGroup, kick = FG2.KickSpell, cast = FG2.KickCast, look = NS.DB().look, tm = _G.C_Timer, inst = STATE.instance, yours = r.yours, on = NS.CU.DB().on, voice = NS.CU.DB().voice }
+            do local a, b = {}, {} for k, v in pairs(keep.on) do a[k] = v end for k, v in pairs(keep.voice) do b[k] = v end NS.CU.DB().on, NS.CU.DB().voice = a, b end
+            local GROUP, KICK = false, "Earth Shock"
+            _G.IsInGroup = function() return GROUP end
+            FG2.KickSpell = function() return KICK end
+            FG2.KickCast = FG2.KickSpell
+            RD.Active = function() return true end
+            STATE.instance, STATE.inCombat, RD.inFight, r.yours = nil, false, nil, nil
+            r.asks, r.setup, r.later, r.deckSort = nil, nil, nil, "group"
+            party()
+            local MINE = { names = true, kicks = true, timeline = false, bb = false, pets = true, fuel = true, target = true, cbtns = false, ctimers = false, eats = false, learn = false, barwords = false }
+            r.sw = {} for a, b in pairs(MINE) do r.sw[a] = b end
+            RD.Arm()
+            local realSw, realSort, realRoster, realPaint = RD.Sw, RD.DeckSort, RD.Roster, EN.Paint
+            local function mine() for a, b in pairs(MINE) do if r.sw[a] ~= b then return false, a end end for a in pairs(r.sw) do if MINE[a] == nil then return false, a end end return r.deckSort == "group" end
+            local function real() return RD.Sw == realSw and RD.DeckSort == realSort and RD.Roster == realRoster and EN.Paint == realPaint and ST.by == nil and ST.people == nil end
+            local function btn(word) for _, b in ipairs(AS.win and AS.win.f.btn or {}) do if b:IsShown() and b.word == word then return b end end end
+            local function press(word) local b = btn(word) if not b then ok(false, "a button that says " .. word, AS.win and AS.win.f.text.__text) return end b:GetScript("OnClick")(b) end
+            local function box(u) for _, sp in ipairs(RD.spokes) do if sp.unit == u and not sp.pair and sp.deckPlate and sp.deckPlate:IsShown() then return sp end end end
+            local function reads() return AS.win and AS.win:IsShown() and AS.win.f.text.__text or nil end
+
+            ok(AS.Look() == false and not FI.on, "somebody who has a deck is never asked by itself")
+            say("setup")
+            ok(FI.on and reads() == "Names and health. Click somebody to heal them." and AS.win.f.tip.__text == "These people are pretend.", "/bish setup: the first screen", reads())
+            ok(btn("Keep it simple") and btn("Show me more") and btn("Leave it as it was"), "stop here, go on, or never mind")
+            ok(box("party1") and box("party1").deckTag.text.__text == "Gorrim" and box("party4") and #RD.units == 5, "five pretend people, by name", box("party1") and box("party1").deckTag.text.__text)
+            ok(box("party1").en.bar.__value == 62 and box("party1").deckPlate.edgeHold.__alpha == 0, "with made-up health and no edge")
+            local n = 0 for _, sp in ipairs(RD.spokes) do if sp.pair and sp.deckPlate and sp.deckPlate:IsShown() then n = n + 1 end end
+            ok(n == 0 and not (RU.strip.rail and RU.strip.rail:IsShown()) and #RU.Buttons() == 0 and not RD.SwIcons(), "names and health: no target, no mana, no bars, no row", n)
+            ok(mine(), "and not one switch of yours is touched", (select(2, mine())))
+
+            -- NEVER MIND
+            press("Leave it as it was")
+            ok(not FI.on and real() and mine() and reads() == nil, "never mind: everything as it was, the real people back")
+            for _, sp in ipairs(RD.spokes) do if sp.unit == "party1" then ok(sp.deckTag.text.__text ~= "Gorrim", "no pretend name stays") end end
+
+            -- HIS FIRST LOOK AT IT (28 Dec 2026, four screenshots): what stood there and had no business there
+            do
+                local want, target, big = r.sw.shieldalarm, NS.FS.Target, r.sw.rollin
+                r.sw.rollin = false
+                NS.FS.Target = function() return "Water Shield", { 24398 } end
+                r.sw.shieldalarm, r.sw.toprow = true, false
+                RD.Arm()
+                ok(RD.ShieldBandH() > 0, "(your shield alarm is on)")
+                say("setup")
+                ok(RD.ShieldBandH() == 0 and not (NS.SA.band and NS.SA.band:IsShown()), "names and health: no red WATER SHIELD over it")
+                local rip = EN.heads and EN.heads.rip
+                ok(rip and not EN.BarUp() and not (rip.rip and rip.rip.bar and rip.rip.bar:IsShown()) and not rip.edges[1]:IsShown(), "no old time bar lying over the question")
+                local tip = 0
+                local owner = GameTooltip.SetOwner
+                GameTooltip.SetOwner = function(...) tip = tip + 1 return owner(...) end
+                RD.topGrip:GetScript("OnEnter")(RD.topGrip)
+                ok(tip == 0, "the mouse on the strip: no tooltip over the question")
+                FI.Stop()
+                RD.topGrip:GetScript("OnEnter")(RD.topGrip)
+                ok(tip == 1, "without a question it says what it is")
+                GameTooltip.SetOwner = owner
+                ok(RD.ShieldBandH() > 0 and r.sw.shieldalarm == true, "never mind: your alarm is back")
+                r.sw.shieldalarm, NS.FS.Target, r.sw.rollin, r.sw.toprow = want, target, big, nil
+                RD.Arm()
+                -- the number
+                local sp = box("party1")
+                local x = sp.foot.pct.points[1][4]
+                ok(x == 5 * RU.sizes.u, "the number at the row's left end: at rest it is a resource bar", x)
+                r.sw.kicks = false RD.Arm()
+                ok(box("party1").foot.pct.points[1][4] < RU.sizes.foot * RU.sizes.u, "no kick button: at the left end again")
+                r.sw.kicks = MINE.kicks RD.Arm()
+                do      -- 28 Dec 2026, Arn, a picture: "names different size? why" (the third box said CHAINHEAL), and one number stood further in than the others
+                    local kept, bad, pairs2, at = {}, nil, 0, nil
+                    local gn = _G.GetUnitName
+                    _G.GetUnitName = function() return "Chainheal" end
+                    RD.PaintDeckNames()
+                    for _, s in ipairs(RD.spokes) do if s.ru and s.unit and s.foot and s.foot.pct.points then
+                        kept[s] = s.deckTag.text:GetText()
+                        if s.pair then pairs2 = pairs2 + 1 end
+                        at = at or s.foot.pct.points[1][4]
+                        if s.foot.pct.points[1][4] ~= at then bad = s.unit .. " number at " .. s.foot.pct.points[1][4] .. ", not " .. at end
+                    end end
+                    ok(not bad and pairs2 == 2, "the number stands at the same place in every box", bad or pairs2)
+                    RD.PairTick()
+                    for s, was in pairs(kept) do if s.deckTag.text:GetText() ~= was or was == "CHAINHEAL" then bad = s.unit .. ": " .. tostring(s.deckTag.text:GetText()) end end
+                    ok(not bad, "the half second tick writes a name as the layout did, never in capitals", bad)
+                    _G.GetUnitName = gn
+                    RD.PaintDeckNames()
+                end
+                -- alone: no empty cells on your mana
+                local lie, units = r.sw.jmp, RD.Roster
+                r.sw.jmp, r.sw.mana = true, true
+                RD.Arm()
+                ok(EN.manaHost and EN.manaHost:IsShown(), "(in a party: the healers' mana)")
+                if EN.jmpHost then local e = 0 for _, t in ipairs(EN.jmpHost.edges) do if t:IsShown() then e = e + 1 end end ok(e == 0, "no green frame round the jumps", e) end
+                RD.Roster = function() return { "player" }, false, nil end
+                RD.Arm()
+                ok(not EN.manaHost:IsShown() and not (EN.jmpHost and EN.jmpHost:IsShown()), "alone: neither the jumps nor the others' mana")
+                RD.Roster = units
+                r.sw.jmp, r.sw.mana = lie, nil
+                RD.Arm()
+            end
+
+            -- ONE AT A TIME
+            say("setup") press("Show me more")
+            ok(reads() == "Their mana, rage or energy under the health?" and FI.step == 1, "the first question", reads())
+            press("Try it")
+            ok(RD.Sw("resbar") and box("party1").foot:IsShown() and reads() == "Like this. Keep it?" and mine(), "try it: it stands there, saved nowhere")
+            press("Take it off")
+            ok(not RD.Sw("resbar") and FI.step == 2 and FI.asked.pow, "take it off: gone, and on to the next")
+            ok(reads():find("ick") ~= nil, "the kick and the cures", reads())
+            press("Yes")
+            local lit = box("party1")
+            ok(RD.Sw("kicks") and RD.Sw("cures") and ST.kicking and ST.litKicks and ST.litKicks[lit], "yes: a pretend cast lights your interrupt")
+            local lights = 0 for _ in pairs(ST.litKicks or {}) do lights = lights + 1 end
+            ok(lights == 1, "one of them", lights)
+            do
+                local cu = NS.FA.Cures
+                NS.FA.Cures = function() return { { name = "Cure Poison", types = { Poison = true } } } end
+                RD.Arm()
+                FI.Demo("kick")
+                ok(FI.pic and FI.pic:IsShown() and math.abs(FI.pic.__h - RU.sizes.foot * RU.sizes.u) < 0.01 and FI.pic.__w == box("party2").cures[1].want.w * RU.sizes.u and FI.pic.ruFace, "the cure fills its piece of the row", FI.pic and FI.pic.__w)
+                NS.FA.Cures = cu
+            end
+            local after = {}
+            _G.C_Timer = { After = function(s2, f) after[#after + 1] = { s2, f } end }
+            -- A PULL IN THE MIDDLE
+            local at = FI.step
+            fire(RD.events, "PLAYER_REGEN_DISABLED")
+            ok(not FI.on and real() and mine() and RD.inFight and not ST.kicking and reads() == nil, "a pull: the real people, your own switches, no pretend light")
+            local tokens = true for _, sp in ipairs(RD.spokes) do if sp.unit and sp.deckTag and sp.deckTag.text.__text == "Gorrim" then tokens = false end end
+            ok(tokens, "nobody pretend is left to heal in a fight")
+            STATE.inCombat = true
+            ok(AS.Look() == false and not FI.on and FI.Again() == false, "nothing comes back in the fight")
+            STATE.inCombat = false
+            fire(RD.events, "PLAYER_REGEN_ENABLED") RD.inFight = nil
+            AS.Look()
+            ok(FI.on and FI.step == at and RD.Sw("kicks") and box("party1").deckTag.text.__text == "Gorrim", "after it: on with the same question, the answers kept", FI.step)
+            FI.events:GetScript("OnEvent")(FI.events, "READY_CHECK")
+            ok(not FI.on and real() and mine(), "a ready check: out of the way too")
+            AS.Look()
+            -- THE REST
+            while FI.STEPS[FI.step] and FI.STEPS[FI.step].key ~= "arr" do press("No") end
+            ok(FI.step ~= at and RD.raid and #RD.units == 20 and reads() == "How should a raid stand?", "how people stand: shown on a pretend raid", #RD.units)
+            press("Smart")
+            ok(RD.DeckSort() == "smart" and btn("Smart") and reads() == "How should a raid stand?" and r.deckSort == "group", "press and watch: smart, not saved")
+            press("Columns")
+            ok(RD.Sw("cols") and RD.DeckSort() == "tanks", "columns")
+            press("Smart") press("Keep")
+            local bars = FI.STEPS[FI.step]
+            if bars then
+                ok(bars.key == "mini" and #RU.Buttons() == 0, "the mini action bars last", bars.key)
+                press("Yes")
+            end
+            ok(reads() == "That is your deck." and mine() and #RD.units == 5, "the end: still nothing saved", reads())
+            press("Done")
+            ok(not FI.on and real() and r.setup == "done", "done: the pretend party leaves")
+            ok(r.sw.kicks and r.sw.cures and r.sw.cast and r.sw.resbar == false and r.sw.fuel == false and r.sw.target == false and r.deckSort == "smart" and r.sw.cols == false, "your answers are your switches now")
+            ok(r.sw.pets == true and r.sw.bb == false and r.sw.learn == false, "what nobody asked about stays as you had it")
+            if bars then ok(r.sw.tools and r.sw.cbtns and AS.Kept().cbtns == "yes", "the bars: on, and not asked about twice") end
+            ok(not FI.Wants(), "and it never comes by itself")
+            -- THE RED FRAME ROUND HIS FULL BOX (28 Dec): the health edge, from the client's own curve, after the pretend party left
+            do
+                local kC, kH, kE, kCC = _G.C_CurveUtil, _G.UnitHealthPercent, r.sw.edges, _G.CreateColor
+                _G.CreateColor = function(a1, a2, a3, a4) return { GetRGBA = function() return a1, a2, a3, a4 end } end
+                local hp = 1
+                _G.C_CurveUtil = { CreateColorCurve = function() local p = {} return { SetType = function() end, AddPoint = function(_, x, c) p[#p + 1] = { x, c } end,
+                    at = function(_, v) local last = p[1][2] for _, q in ipairs(p) do if q[1] <= v then last = q[2] end end return last end } end }
+                _G.UnitHealthPercent = function(_, _, c) return type(c) == "table" and c.at and c:at(hp) or hp * 100 end
+                local kept = RD.outlineCurves
+                RD.outlineCurves, r.sw.edges = {}, true
+                local sp = box("player")
+                local function alpha() RD.PaintOutline(sp) return sp.deckPlate.edges[1].__vertex[4], sp.deckPlate.edges[1].__vertex end
+                ok(alpha() == 0, "full health: no edge", alpha())
+                hp = 0.3
+                local a2, v = alpha()
+                ok(a2 == 1 and v[1] == RD.COL.red[1] and v[2] == RD.COL.red[2], "nearly dead: red", a2)
+                hp = 1
+                ok(alpha() == 0, "healed: gone again", alpha())
+                _G.C_CurveUtil, _G.UnitHealthPercent, RD.outlineCurves, r.sw.edges, _G.CreateColor = kC, kH, kept, kE, kCC
+            end
+
+            -- A FRESH INSTALL
+            local d2 = {}
+            ok(FI.Fresh(d2) and d2.look == "radar" and d2.radar.setup == "open" and d2.radar.sw.names and d2.radar.sw.fuel == false and d2.radar.sw.sort == nil, "a new install: the deck with names and health")
+            RU.old = true
+            ok(FI.Fresh({}) == false, "with the old deck: classic, as before")
+            RU.old = false
+            r.setup, r.sw, r.asks, r.deckSort, KICK = "open", d2.radar.sw, nil, nil, nil
+            local cu = NS.FA.Cures
+            NS.FA.Cures = function() return {} end
+            ok(AS.Look() and FI.on and btn("Leave it as it was") == nil, "it introduces itself; there is nothing to go back to")
+            press("Show me more") press("Yes")
+            ok(FI.STEPS[FI.step].key ~= "kick", "no interrupt and no cure yet: not asked")
+            for _ = 1, 12 do if not FI.STEPS[FI.step] then break end press(FI.STEPS[FI.step].key == "arr" and "Keep" or "No") end
+            press("Done")
+            ok(r.later and r.later.kick and r.sw.kicks == false and r.sw.resbar, "it will ask when there is one")
+            AS.Look()
+            ok(reads() == nil or not reads():find("ick"), "not before")
+            KICK = "Earth Shock"
+            ok(AS.Look() and reads() == "A kick button under the health?", "you learned it: now it asks", reads())
+            press("Yes")
+            ok(r.sw.kicks and not (r.later and r.later.kick) and not (reads() or ""):find("kick button"), "yes: on, once")
+            NS.FA.Cures = cu
+
+            -- KEEP IT SIMPLE
+            r.setup, r.asks = "open", nil
+            AS.Look() press("Keep it simple")
+            ok(r.setup == "done" and r.sw.names and r.sw.kicks == false and r.sw.fuel == false and r.sw.eats == false and r.later == nil, "simple: names and health")
+            STATE.instance = "raid"
+            ok(AS.Look() == false, "and nobody asks anything again, not in a raid either")
+            STATE.instance = nil
+
+            -- IN A GROUP: the real people
+            GROUP = true
+            say("setup")
+            ok(FI.on and ST.by == nil and AS.win.f.tip.__text == "This is your group." and RD.Roster == realRoster, "in a group it shows your own people")
+            press("Show me more") press("Yes")
+            ok(RD.Sw("resbar") and r.sw.resbar == false and ST.by == nil, "the same questions")
+            GROUP = false
+            FI.events:GetScript("OnEvent")(FI.events, "GROUP_ROSTER_UPDATE")
+            ok(not FI.on and FI.waits, "you left the group: it starts over from there")
+            AS.Look()
+            ok(FI.on and ST.by ~= nil and RD.Sw("resbar"), "with the pretend party")
+            local stale = {} for i, x in ipairs(FI.Question().buttons) do stale[i] = x[2] end
+            FI.Stop()
+            ok(not FI.trial and pcall(FI.Next) and pcall(stale[1]) and not FI.on, "a press on a question whose set-up is over: nothing, no error (dev/soak.lua, 29 Dec)")
+            FI.waits = nil
+            ok(real(), "all real again")
+
+            _G.IsInGroup, FG2.KickSpell, FG2.KickCast, RD.Active, _G.C_Timer = keep.ig, keep.kick, keep.cast, keep.act, keep.tm
+            r.sw, r.asks, r.deckSort, r.setup, r.later, r.yours = keep.sw, keep.asks, keep.sort, nil, nil, keep.yours
+            NS.CU.DB().on, NS.CU.DB().voice, r.simple, r.mix = keep.on, keep.voice, nil, nil
+            NS.DB().look, STATE.instance = keep.look, keep.inst
+            AS.Hide()
+            RD.Arm()
+        end)()
+        -- THE BOXES ROLL (28 Dec 2026; Roll.lua): the order changed, the places that change roll over like a digit
+        do
+            local RO, kGUID, kSort = NS.RO, _G.UnitGUID, d.radar.deckSort
+            local swap = {}
+            _G.UnitGUID = function(u) return "Player-1-" .. tostring(swap[u] or u) end
+            raid(10, even)
+            RD.SetDeckSort("group")
+            RD.Arm()
+            RO.Stop() RO.told = {}
+            RD.Arm()
+            ok(RO.n == 0 and not RO.driver:IsShown(), "laid out again, nobody moved: nothing rolls, nothing runs", RO.n)
+            local a, b = spOf("raid3"), spOf("raid4")
+            local before = RO.Before()
+            swap.raid3, swap.raid4 = "raid4", "raid3"
+            ok(RO.Roll(before) == 2, "two swapped places: two boxes roll, the rest stand still", RO.n)
+            local cv, M = RO.pool[1], RU.sizes
+            local c = a.ru
+            local function spot(f, ...)                     -- left, top (down), width, height; the offsets of its parents added
+                local p = f.points[1]
+                local x, yy = p[4], -p[5]
+                for _, o in ipairs({ ... }) do x, yy = x + o.points[1][4], yy - o.points[1][5] end
+                return x, yy, f.__w, f.__h
+            end
+            local function off(a1, a2, a3, a4, b1, b2, b3, b4) return math.abs(a1 - b1) + math.abs(a2 - b2) + math.abs(a3 - b3) + math.abs(a4 - b4) end
+            local q1, q2, q3, q4 = spot(cv)
+            ok(off(q1, q2, q3, q4, spot(a.deckPlate)) < 0.01 and q3 > 20 and q4 > 20, "the cover lies exactly over the box")
+            ok(cv.__clips and cv.__mouse ~= true and cv.__level > a.heal:GetFrameLevel() + 42, "it cuts what hangs out, takes no click, lies over the signs and the cures")
+            local function y(card) return card.points[1][5] end
+            ok(y(cv.old) == 0 and math.abs(y(cv.new) - (c.b - c.t) * M.u) < 1e-6, "at the start the old one fills it, the new one waits above")
+            ok(cv.new.hp.__value == a.en.bar.__value and cv.new.hp.__color[1] == a.en.bar.__color[1], "the card carries the box's own health and colour")
+            ok(cv.new.text.__text == a.deckTag.text.__text, "and its name")
+            RO.Draw(1)
+            q1, q2, q3, q4 = spot(cv.new.hp, cv.new, cv)
+            ok(off(q1, q2, q3, q4, spot(a.heal)) < 0.01, "at the end the drawn health lies on the real one, to the pixel", q1 .. " " .. q2 .. " " .. q3 .. " " .. q4)
+            ok(RO.Ease(0) == 0 and RO.Ease(RO.SECS) == 1 and RO.Ease(RO.SECS / 2) > 0.8, "quick off, soft landing")
+            local COST = dofile("../_bisdev/dev/cost.lua")
+            local calls = COST.Count(function() RO.Tick(0.01) end)
+            ok(calls <= 2 * 4 + 2 * 2 + 4, "one picture of the roll: four calls a box, two a number", calls)
+            -- HOW FAR (Arn: "with the number of how many up or down")
+            local up, dn = RO.chips[1], RO.chips[2]
+            if up.by < 0 then up, dn = dn, up end
+            ok(RO.nc == 2 and up.by == 1 and dn.by == -1 and up.text.__text == "1" and dn.text.__text == "1", "the two say how far: one up, one down", RO.nc)
+            local first, second = a, b                       -- (who stood second stands first now: that box says up)
+            local rk = RO.Ranks()
+            for i2, q in ipairs(RD.spokes) do if q == a then rk.a = rk[i2] elseif q == b then rk.b = rk[i2] end end
+            if rk.a > rk.b then first, second = b, a end
+            ok(up.points[1][4] == first.heal.points[1][4] and dn.points[1][4] == second.heal.points[1][4] and first.heal.points[1][4] ~= second.heal.points[1][4], "up on the one who came forward")
+            ok(up.arrow[1].__w < up.arrow[3].__w and up.arrow[1].points[1][5] > up.arrow[3].points[1][5] and dn.arrow[1].points[1][5] < dn.arrow[3].points[1][5], "an arrow up, an arrow down")
+            ok(up.__clips and up.__mouse == false and up.__level > cv.__level, "over the roll, no click on it")
+            RO.Tick(RO.SECS)
+            ok(RO.n == 0 and not cv:IsShown() and RO.driver:IsShown() and up:IsShown(), "a quarter of a second later the boxes stand, the numbers stay a moment")
+            ok(up.card.points[1][5] == 0, "(the number has rolled in)")
+            RO.Draw()
+            ok(COST.Count(function() RO.Tick(0.01) end) == 0, "a number standing there asks nothing")
+            RO.Tick(RO.SAY)
+            ok(RO.nc == 0 and not up:IsShown() and not RO.driver:IsShown(), "then they go, nothing runs")
+            before = RO.Before()
+            swap = {}
+            RO.Roll(before)
+            ok(RO.n == 2, "(rolling again)")
+            fire(RO.events, "PLAYER_REGEN_DISABLED")
+            ok(RO.n == 0 and not cv:IsShown(), "a pull: the covers are gone on the spot")
+            -- through the real road: a new sort
+            STATE.roles = { raid9 = "TANK" }
+            RD.SetDeckSort("smart")
+            RD.Arm()
+            ok(b ~= nil and RD.deckSorted == "smart", "(another order)")
+            RO.Stop()
+            STATE.roles = { raid10 = "TANK" }
+            RD.Arm()
+            ok(RO.n >= 1 and RO.driver:IsShown(), "another main tank: the layout itself starts the roll", RO.n)
+            -- LIVE 28 Dec: after a fight the deck is laid out several times in a row, and the second one ended the roll unseen
+            local n, nc = RO.n, RO.nc
+            RO.Tick(0.05)
+            RD.Arm()
+            RD.Arm()
+            ok(RO.n == n and RO.nc == nc and math.abs(RO.pool[1].t - 0.05) < 1e-9 and RO.pool[1]:IsShown(), "laid out twice more under way: on it rolls from where it was", RO.n .. " of " .. n)
+            local by = 0
+            for i2 = 1, RO.nc do by = by + RO.chips[i2].by end
+            ok(by == 0, "all the ways up and down together are none", by)
+            RO.Tick(RO.SECS)
+            RD.Arm()
+            ok(RO.n == 0 and RO.nc == nc and RO.chips[1].t > RO.SECS, "after it: no second roll, the numbers go on")
+            RO.Stop() RO.told = {}
+            RD.Arm()
+            ok(RO.n == 0 and RO.nc == 0 and not RO.driver:IsShown(), "nobody moved: quiet")
+            -- the boxes have other sizes in the new order (two tanks): who had the place in the order rolls out
+            STATE.roles = { raid10 = "TANK", raid2 = "TANK", raid5 = "TANK" }
+            RD.Arm()
+            ok(RO.n >= 2 and RO.nc >= 2, "another shape of the deck: it still rolls", RO.n)
+            RO.Stop() RO.told = {}
+            -- the raid's numbers are dealt out anew before we are asked: nobody changed place
+            RD.SetDeckSort("group")
+            RD.Arm()
+            RO.Stop() RO.told = {}
+            swap = { raid3 = "raid4", raid4 = "raid3" }
+            RD.Arm()
+            ok(RO.n == 2, "the game's numbers changed hands: seen by who stood there before", RO.n)
+            RO.Stop() RO.told = {} swap = {}
+            RD.Arm() RO.Stop() RO.told = {}
+            swap.raid7 = "new one"
+            RD.Arm()
+            ok(RO.n == 1 and RO.nc == 0, "somebody new: that box rolls, no numbers", RO.n .. " " .. RO.nc)
+            swap = {}
+            RD.Arm() RO.Stop() RO.told = {}
+            RD.SetSw("roll", false)
+            ok(RO.Before() == nil and RO.n == 0, "switched off: never")
+            ok(not RD.Sw("rollbars") and not RD.Sw("rollkick"), "off when it was the one switch for all: the other two stay off")
+            RD.SetSw("rollbars", true)
+            ok(not RO.On() and RO.On("rollbars") and not RO.On("rollkick"), "each its own: the buttons alone")
+            RD.SetSw("roll", true) RD.SetSw("rollbars", false) RD.SetSw("rollkick", false)
+            ok(RO.On() and not RO.On("rollbars") and not RO.On("rollkick") and RO.Ready(RD.tide, "pic:x") == false and RO.Row({ ru = {}, rowAt = {}, castRow = true }) == false, "the boxes alone")
+            NS.DB().radar.sw.rollbars, NS.DB().radar.sw.rollkick = nil, nil
+            ok(RO.On("rollbars") and RO.On("rollkick"), "never touched: as the boxes")
+            RU.old = true
+            ok(RO.Before() == nil, "the old deck: never")
+            RU.old = false
+            STATE.roles, _G.UnitGUID, d.radar.deckSort = {}, kGUID, kSort
+            party()
+            RD.Arm()
+            RO.Stop()
+        end
+        -- the switches say the new box's words
+        local head
+        for _, s in ipairs(RD.SW) do if s.key == "head" then head = s end end
+        ok(RD.SwInList(head) == false, "no Name header switch: there is no header")
+        RU.old = true
+        ok(RD.SwInList(head) ~= false, "the old deck keeps it")
+        RU.old = false
+        -- the way back to the deck before
+        NS.DO.deck("old")
+        ok(d.radar.oldDeck == true, "/bish deck old: kept for the next /reload")
+        NS.DO.deck("new")
+        ok(d.radar.oldDeck == nil, "/bish deck new: forgotten")
+        for i, was in ipairs(kBook) do BOOK[60 + i] = was or nil end
+        STATE.learnTotems(false)
+        d.radar.totemSlots, d.radar.bars = kSlots, kBars
+        d.radar.sw, RU.old = kSw, true
+        RD.SetDeckSort("smart")
+        party()
+    end)()
+    do
+        raid(20, even)
+        local kMax, kName, kHits, kMT, kGrp = _G.UnitHealthMax, _G.GetUnitName, NS.BE.hits, _G.GetPartyAssignment, _G.IsInGroup
+        _G.GetPartyAssignment = nil
+        _G.IsInGroup = function() return true end
+        _G.GetUnitName = function(u) return "Name " .. tostring(u) end
+        local cls = { "WARRIOR", "MAGE", "ROGUE", "HUNTER", "PRIEST" }
+        STATE.roles = { raid7 = "TANK", raid12 = "TANK", raid5 = "HEALER", raid10 = "HEALER", raid15 = "HEALER", raid20 = "HEALER" }
+        for i = 1, 20 do STATE.classes["raid" .. i] = cls[(i - 1) % 5 + 1] end
+        STATE.classes.raid7, STATE.classes.raid12 = "WARRIOR", "WARRIOR"
+        _G.UnitHealthMax = function(u) local i = tonumber(tostring(u):match("^raid(%d+)$")) return i == 7 and 9000 or i == 12 and 8000 or i == 13 and 6000 or 3000 + (i or 0) end
+        RD.Arm()
+        local function box(u) local sp = spOf(u) return sp and sp.deckPlate end
+        local function names(a, b) local o = {} for k = a, b do o[#o + 1] = tostring(RD.units[RD.conOrder[k]]):gsub("raid", "") end return table.concat(o, " ") end
+        ok(names(1, 2) == "7 12", "smart: the tank with the most health first, the other tank next", names(1, 2))
+        ok(names(3, 9) == "13 18 16 11 8 6 3", "then the ones who stand with them, the most health first", names(3, 9))
+        ok(names(17, 20) == "20 15 10 5", "the healers at the very bottom", names(17, 20))
+        local main, off, one, low = box("raid7"), box("raid12"), box("raid13"), box("raid5")
+        ok(main.__h >= 1.35 * off.__h and main.__w >= RD.deckInnerW / 2 - 3, "the main tank: the tallest box, half the window", main.__w .. " x " .. main.__h)
+        ok(off.__w > 1.8 * low.__w and off.__h == low.__h, "the other tank as wide as two people", off.__w .. " / " .. low.__w)
+        local rows = NS.FG.SmartRows({ 2, 2, 2 }, 3)
+        ok(#rows == 3, "three wide boxes, room for three people a row: a row each, never squeezed", #rows)
+        ok(one.__w >= low.__w, "nobody lower down has a wider box")
+        ok(RD.spokes[7].raidGroup == 2 and RD.spokes[13].raidGroup == 3, "everybody still knows their own group")
+        -- YOUR target beside the main tank (Arn, 28 Dec: "its my target and then target of target"); theirs only by the switch
+        ok(spOf("target") and spOf("targettarget") and not spOf("raid7target") and not RD.pairMain, "beside the main tank: your own target and who it is on")
+        ok(RD.Sw("tanktgt") == false and RD.SW_OFF.tanktgt == true, "the tank's target is off until asked for")
+        RD.SetSw("tanktgt", true)
+        RD.Arm()
+        local tb, on = spOf("raid7target"), spOf("raid7targettarget")
+        ok(tb and on and not spOf("target") and not spOf("targettarget"), "beside the main tank: their target and who it is on")
+        ok(tb.deckPlate.points[#tb.deckPlate.points] and select(2, rect(tb.deckPlate)) == select(2, rect(main)), "on the main tank's own row")
+        ok(tb.heal:GetAttribute("unit") == "raid7target" and on.heal:GetAttribute("unit") == "raid7targettarget", "a click there is for them",
+           tostring(tb.heal:GetAttribute("unit")))
+        ok(RD.BoxName("raid7target"):find("^NAME") and tb.pair == "target" and on.pair == "tot" and spOf("raid7").pair == false, "each box knows its kind")
+        do
+            local EN, FA = NS.EN, NS.FA
+            local kG = _G.GetUnitName
+            _G.GetUnitName = function() return nil end
+            ok(RD.DeckName(tb) == "TANK'S TARGET" and RD.DeckName(on) == "ITS TARGET", "nobody there: the boxes say what they are for", RD.DeckName(tb))
+            _G.GetUnitName = kG
+            ok(FA.Drive("raid7targettarget") == "[@raid7targettarget,help] show; hide" and FA.Drive("raid7") == nil and FA.Drive("raid7pet") == nil,
+               "the cure shows only while that one is a friend; a person has no such rule")
+            -- the game says nothing about their health: the deck's own tick asks
+            local kH, hp, asked = _G.UnitHealth, 900, {}
+            _G.UnitHealth = function(u) asked[u] = (asked[u] or 0) + 1 return hp end
+            STATE.units.raid7target, STATE.units.raid7targettarget = true, true
+            RD.PairTick()
+            local before = on.en.bar.__value
+            hp = 250
+            ok(RD.PairTick() == 2 and before == 900 and on.en.bar.__value == 250 and tb.en.bar.__value == 250, "their health is fresh every tick",
+               tostring(before) .. " -> " .. tostring(on.en.bar.__value))
+            -- NOBODY THERE ANY MORE / SOMEBODY ELSE (his picture, 27 Dec: the poison sign "does not clear")
+            do
+                local function rows(sp) local t = {} for _, k in ipairs(FA.ROWS) do local h = sp[k] local r = h and (h.row or h.container) if r then t[#t + 1] = r end end return t end
+                local function are(sp, v) local n = 0 for _, r in ipairs(rows(sp)) do if r.enabled == v then n = n + 1 end end return n end
+                local function looks(sp) local n = 0 for _, r in ipairs(rows(sp)) do n = n + (r.looks or 0) end return n end
+                local all, person = #rows(on), spOf("raid7")
+                ok(all >= 2 and are(on, true) >= 2, "somebody there: the box's rows listen", all .. " / " .. are(on, true))
+                local was, wasP = looks(on), looks(person)
+                RD.PairTick()
+                ok(looks(on) == was + all and looks(person) == wasP, "their target: asked again on the tick; a person's box is not", looks(on) - was)
+                STATE.units.raid7targettarget = nil
+                RD.PairTick()
+                ok(are(on, true) == 0 and are(tb, true) >= 2, "nobody there: every row off, so nothing stands on the empty box", are(on, true))
+                STATE.units.raid7targettarget = true
+                RD.PairTick()
+                ok(are(on, true) >= 2, "somebody again: on again")
+                was = looks(tb)
+                fire(RD.events, "UNIT_TARGET", "raid7")
+                ok(looks(tb) > was, "the main tank's new target: asked at once")
+                local kS, hidden = NS.Secret, {}
+                local kU = _G.UnitExists
+                _G.UnitExists = function() return hidden end
+                NS.Secret = function(v) return v == hidden or kS(v) end
+                ok(FA.Nobody("raid7target") == false, "a hidden answer is not \"nobody\"")
+                NS.Secret, _G.UnitExists = kS, kU
+                ok(FA.Again(person) == 0 and FA.Again(on) == all, "a person's own box needs no asking: the client tells it")
+                local kt, kT, seen = NS.FG.target, NS.FG.tot, 0
+                local cell = { auras = { UpdateAllAuras = function() seen = seen + 1 end } }
+                NS.FG.target, NS.FG.tot = cell, cell
+                fire(NS.FG.unitEvents, "PLAYER_TARGET_CHANGED")
+                NS.FG.target, NS.FG.tot = kt, kT
+                ok(seen == 2, "classic: both target cells asked again with a new target", seen)
+                for u in pairs(asked) do asked[u] = nil end
+            end
+            local others = 0
+            for u in pairs(asked) do if not u:find("target") then others = others + 1 end end
+            ok(others == 0, "and nobody else is asked for it", others)
+            local n = Cost.Count(function() RD.PairTick() end)
+            print(("   cost: the target pair's tick = %d calls"):format(n))
+            ok(n <= 80, "the pair's tick stays small", n)
+            hp = 700
+            fire(RD.events, "UNIT_TARGET", "raid12")
+            ok(on.en.bar.__value == 250, "somebody else's new target: not this box")
+            fire(RD.events, "UNIT_TARGET", "raid7")
+            ok(tb.en.bar.__value == 700, "the main tank picks another: at once")
+            fire(RD.events, "UNIT_TARGET", secret())
+            _G.UnitHealth = kH
+            STATE.units.raid7target, STATE.units.raid7targettarget = nil, nil
+            -- an enemy is never "heal me": no warning edge, always bright
+            STATE.units.raid7target, STATE.units.raid7targettarget = true, true
+            local kR, kS, kA, kP = _G.C_Spell.IsSpellInRange, NS.FM.RangeSpell, _G.UnitCanAttack, _G.UnitHealthPercent
+            NS.FM.RangeSpell = function() return "Chain Heal", 1064 end
+            _G.C_Spell.IsSpellInRange = function() return false end
+            EN.PaintRange(spOf("raid7"))
+            ok(EN.PaintRange(tb) == 1 and tb.en.box:GetAlpha() == 1 and spOf("raid7").en.box:GetAlpha() < 1, "the tank's target: always bright")
+            _G.UnitHealthPercent = function() return { GetRGBA = function() return 1, 0, 0, 1 end } end
+            local kOC = RD.OutlineCurve
+            RD.OutlineCurve = function() return {} end
+            _G.UnitCanAttack = function() return false end
+            ok(RD.PaintOutline(tb) == false and RD.PaintOutline(on) == true, "no warning edge on the tank's target; a friend it is on may have one")
+            RD.OutlineCurve = kOC
+            _G.UnitCanAttack = function() return true end
+            NS.CU.SetOn("mc", true)
+            NS.SG.PaintMC(tb) NS.SG.PaintMC(on) NS.SG.PaintMC(spOf("raid7"))
+            local function mc(sp) return sp.sgMC and sp.sgMC:GetAlpha() or 0 end
+            ok(mc(tb) == 0 and mc(on) == 0 and mc(spOf("raid7")) == 1, "MIND CONTROL is for people, never for a target box")
+            NS.CU.SetOn("mc", false)
+            NS.SG.PaintMC(spOf("raid7"))
+            _G.C_Spell.IsSpellInRange, NS.FM.RangeSpell, _G.UnitCanAttack, _G.UnitHealthPercent = kR, kS, kA, kP
+            STATE.units.raid7target, STATE.units.raid7targettarget = nil, nil
+            -- and the deck's clock really runs it
+            local kT, kTimer, kTick, beat, ran = RD.ticker, _G.C_Timer, RD.PairTick, nil, 0
+            _G.C_Timer = setmetatable({ NewTicker = function(_, fn) beat = fn return { Cancel = function() end } end }, { __index = kTimer })
+            RD.ticker = nil
+            RD.Apply()
+            RD.PairTick = function() ran = ran + 1 return kTick() end
+            if beat then beat() end
+            RD.PairTick, _G.C_Timer, RD.ticker = kTick, kTimer, kT
+            ok(ran == 1, "the half second clock paints them", ran)
+        end
+        -- somebody else takes the hits: on top before the next pull, not in the fight
+        STATE.inCombat = true
+        fire(RD.events, "PLAYER_REGEN_DISABLED")
+        NS.BE.hits = { ["Name raid12"] = 90, ["Name raid7"] = 20 }
+        fire(RD.events, "UNIT_HEALTH", "raid12")
+        ok(names(1, 2) == "7 12", "in the fight nobody moves")
+        ok(spOf("raid7target") and not spOf("raid12target"), "nor does the target box")
+        STATE.inCombat = false
+        fire(RD.events, "PLAYER_REGEN_ENABLED")
+        ok(names(1, 2) == "12 7" and box("raid12").__h > box("raid7").__h, "the fight over: the one who took the hits has the big box", names(1, 2))
+        ok(spOf("raid12target") and not spOf("raid7target"), "and their target beside them")
+        local arms, kArm = 0, RD.Arm
+        RD.Arm = function(...) arms = arms + 1 return kArm(...) end
+        fire(RD.events, "PLAYER_REGEN_ENABLED")
+        ok(arms == 0, "the next fight says the same: nothing is laid out again", arms)
+        RD.SetDeckSort("maxhp")
+        local was = _G.UnitHealthMax
+        _G.UnitHealthMax = function(u) return u == "raid4" and 99000 or was(u) end
+        arms = 0
+        fire(RD.events, "PLAYER_REGEN_ENABLED")
+        ok(arms == 0 and not RD.NewMain(), "a sort that lifts nobody: a fight's end moves nobody")
+        fire(RD.events, "UNIT_MAXHEALTH", "raid4") ok(arms == 0, "nor does somebody's health")
+        _G.UnitHealthMax = was
+        RD.Arm = kArm
+        RD.SetDeckSort("smart")
+        -- somebody missing: the rows close up
+        STATE.units.raid13 = nil
+        RD.Arm()
+        local top, bottom = math.huge, 0
+        local area, W = 0, RD.deckInnerW
+        for _, sp in ipairs(RD.spokes) do
+            local pl = sp.unit and sp.deckPlate
+            if pl and pl:IsShown() then local _, t, _, b = rect(pl) top, bottom, area = math.min(top, t), math.max(bottom, b), area + (pl.__w + 3) * (pl.__h + 3) end
+        end
+        do -- STILL LOADING when the group was laid out (30 Dec 2026): nobody on top; the moment their health can be read, somebody is
+            local band, guess, max, busy = RD.LogicBand, RD.GuessTank, _G.UnitHealthMax, STATE.inCombat
+            local arm, n = RD.Arm, 0
+            RD.LogicBand, RD.GuessTank = function() return "melee" end, function() return nil end
+            _G.UnitHealthMax = function() return 0 end
+            RD.Arm() RD.Arm = function(...) n = n + 1 return arm(...) end
+            ok(RD.deckTanks == 0 and not RD.NewMain(), "nobody's health to read: nobody on top")
+            fire(RD.events, "UNIT_MAXHEALTH", "raid4") ok(n == 0, "still nothing to read: left alone")
+            _G.UnitHealthMax = function(u) return u == "raid4" and 9000 or 100 end
+            fire(RD.events, "PLAYER_REGEN_DISABLED") STATE.inCombat = true fire(RD.events, "UNIT_MAXHEALTH", "raid4") ok(n == 0, "never in a fight")
+            STATE.inCombat = false fire(RD.events, "PLAYER_REGEN_ENABLED") ok(n == 1 and RD.deckTanks == 1 and RD.units[RD.conOrder[1]] == "raid4", "the fight over: the most health goes up", n)
+            fire(RD.events, "UNIT_MAXHEALTH", "raid5") ok(n == 1, "and that is that")
+            _G.UnitHealthMax = function() return 0 end arm() _G.UnitHealthMax = function(u) return u == "raid4" and 9000 or 100 end
+            fire(RD.events, "UNIT_MAXHEALTH", "raid4") ok(n == 2 and RD.deckTanks == 1, "loaded between pulls: up at once", n)
+            RD.LogicBand, RD.GuessTank, _G.UnitHealthMax, STATE.inCombat, RD.Arm = band, guess, max, busy, arm
+            RD.Arm()
+        end
+        ok(math.abs(area - (W + 3) * (bottom - top + 3)) < 2, "one left the raid: no hole anywhere", area .. " / " .. (W + 3) * (bottom - top + 3))
+        _G.UnitHealthMax, _G.GetUnitName, NS.BE.hits, _G.GetPartyAssignment, _G.IsInGroup = kMax, kName, kHits, kMT, kGrp
+    end
     RD.SetDeckSort("tanks")
+    ok(spOf("target") and spOf("targettarget") and not RD.pairMain, "every other sort: your own target, whatever the switch says")
+    RD.SetSw("tanktgt", nil)
+    do
+        STATE.units.target, STATE.units.targettarget = true, true
+        local kH, hp = _G.UnitHealth, 900
+        _G.UnitHealth = function() return hp end
+        fire(RD.events, "PLAYER_TARGET_CHANGED")
+        hp = 250
+        ok(RD.PairTick() == 1 and spOf("targettarget").en.bar.__value == 250, "ITS TARGET is fresh every tick too (it stood still between target changes)")
+        _G.UnitHealth = kH
+        STATE.units.target, STATE.units.targettarget = nil, nil
+        local a, b = RD.PairUnits("player")
+        ok(a == "target" and b == "targettarget", "you are the main tank: your own target")
+    end
+
+    --[[ EVERY WORD FITS ITS BOX (27 Dec 2026, Arn's first raid picture: long names hung on the health, "FFLIN" cut at both
+      ends - "all that gotta be caught"). The suite's own ruler gives every letter 5 px whatever its size, so nothing was ever
+      too wide. Here every label standing on a deck box is measured by its letters and its size, at raid widths and heights,
+      while everyone is offline, dead or away, with a cue and a tag up:
+        1 a label with a width of its own and longer words is kept on one line (the client wraps it, and it sits lower)
+        2 any other label is no wider than its box
+      (out of range the health and the resource bar dim together: the resource bar's own tests) ]]
+    do
+        local function real(fs)
+            local t, w = type(fs.__text) == "string" and fs.__text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "") or "", 0
+            local wide = tostring(fs.__fontFile):find("ARIALN", 1, true) and 0.82 or 1
+            for ch in t:gmatch(".") do w = w + (ch:find("[%u%d%%]") and 0.68 or ch:find("[ .,:il]") and 0.32 or 0.55) end
+            return w * wide * (fs.__size or 10)
+        end
+        local function onBox(fs, sp)
+            local p = fs.__parent
+            for _ = 1, 8 do
+                if not p or not p:IsShown() or p:GetAlpha() == 0 then return false end
+                if p == sp.deckPlate or p == sp.heal or (sp.en and p == sp.en.box) then return true end
+                p = p.GetParent and p:GetParent()
+            end
+        end
+        local keepC, keepA = _G.UnitIsConnected, _G.UnitIsAFK
+        local seen, bad, wrap = 0, {}, {}
+        local keepAtt = _G.UnitCanAttack
+        raid(20, even)
+        _G.__RULER = real
+        _G.UnitCanAttack = function() return true end        -- (everybody mind controlled)
+        NS.CU.SetOn("mc", true)
+        RD.SetSw("gtag", true)
+        local keepScale = RD.Scale()
+        for _, w in ipairs({ RD.FloorInner(), 300, 382, 460, 700, -382, -460 }) do
+            RD.SetScale(w < 0 and 0.5 or 1)                  -- (a small deck: its letters grow back, their room must too)
+            w = math.abs(w)
+            for _, state in ipairs({ "OFFLINE", "DEAD", "AFK" }) do
+                _G.UnitIsConnected = function() return state ~= "OFFLINE" end
+                _G.UnitIsAFK = function() return state == "AFK" end
+                for i = 1, 20 do STATE.dead["raid" .. i] = state == "DEAD" or nil end
+                RD.SetDeckWidth(w)
+                RD.ConsoleLayout()
+                do
+                    for _, sp in ipairs(RD.spokes) do
+                        if sp.unit and sp.deckPlate and sp.deckPlate:IsShown() then
+                            RD.PaintHeal(sp)
+                            NS.EN.PaintStatus(sp)
+                            RD.TideTag(sp, 12)
+                            NS.SG.PaintMC(sp)
+                            local q = RD.CueMark(sp)
+                            q.word:SetText("Chain Heal")
+                            q.text, q.tex = "Chain Heal", 136037
+                            RD.CueShow(sp, true)
+                        end
+                    end
+                end
+                for _, sp in ipairs(RD.spokes) do
+                    if sp.unit and sp.deckPlate and sp.deckPlate:IsShown() then
+                        local L, _, R = rect(sp.deckPlate)
+                        for _, fs in ipairs(LABELS) do
+                            if fs:IsShown() and type(fs.__text) == "string" and fs.__text ~= "" and fs:GetAlpha() > 0 and onBox(fs, sp) then
+                                seen = seen + 1
+                                local tw = real(fs)
+                                local tag = sp.deckTag
+                                if tag and fs == tag.group and tag.text.points
+                                    and tw + RD.DECK_TAG.x > tag.text.points[#tag.text.points][4] then bad[fs.__text .. " runs into the name"] = math.floor(R - L) end
+                                if fs.__w and tw > fs.__w and not (tag and fs == tag.text) then bad[fs.__text .. " cut to dots"] = math.floor(R - L) end
+                                if fs.__w then
+                                    if tw > fs.__w and fs.__wrap ~= false then wrap[fs.__text] = math.floor(R - L) end
+                                elseif tw > R - L then bad[fs.__text .. " at " .. (fs.__size or 0)] = math.floor(R - L) end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        local function list(t) local o = {} for k, v in pairs(t) do o[#o + 1] = k .. " in " .. v end table.sort(o) return table.concat(o, "; "):sub(1, 400) end
+        do  -- the MANA TIDE / GROUNDING tag on the narrowest box that may show it
+            local sp = RD.spokes[1]
+            local keepRoom, plate = sp.room, sp.deckPlate
+            local kw = plate.GetWidth
+            sp.room = RD.BoxRoom(RD.TIER_FULL, 40)
+            plate.GetWidth = function() return RD.TIER_FULL end
+            for _, word in ipairs({ "MANA TIDE", "GROUNDING" }) do
+                local t = RD.TideTag(sp, 45, word)
+                ok(t and t:IsShown() and real(t.text) <= t:GetWidth(), word .. " with its seconds fits the narrowest box that shows it",
+                   t and math.floor(real(t.text)), t and t:GetWidth())
+                if t then t:Hide() end
+            end
+            plate.GetWidth, sp.room = kw, keepRoom
+        end
+        do  -- THE DEBUFF SIGNS, one by one, from the smallest box to a tank's (Signs.lua, his pick "picture first")
+            local SG, sp = NS.SG, RD.spokes[1]
+            local keepW, bar, bad2, words, kRow = sp.deckW, SG.Health(sp), {}, {}, SG.Row
+            local kh = bar.GetHeight
+            NS.CU.SetOn("cure", true)                         -- (a sign may stand there: the cue goes beside it)
+            local kHead, kRoom = NS.EN.HeadOn, sp.room
+            -- (with the name strip over the health; then without it, the name standing on the health itself)
+            for _, box in ipairs({ { 22, 20, 1 }, { 40, 20, 1 }, { 57, 28, 1 }, { 74, 28, 1 }, { 98, 33, 1 }, { 150, 40, 1 }, { 57, 20 }, { 74, 28 }, { 150, 30 } }) do
+                sp.deckW, sp.sgGeo = box[1], nil
+                NS.SG.Row = function() return nil end             -- (a box without the notification row)
+                NS.EN.HeadOn = function() return box[3] ~= nil end
+                sp.room = { name = "full" }
+                bar.GetHeight = function() return box[2] end
+                local g = SG.Geo(sp)
+                if not box[3] and g.x == SG.X and box[2] / 2 - g.y - g.px / 2 < 12 then bad2[#bad2 + 1] = "the picture on the name at " .. box[1] end
+                for _, key in ipairs({ "cure", "noheal", "nocure", "reduce50", "past90%", "boss", "mc" }) do
+                    local b = SG.Sample(sp, key)
+                    local at = key .. " on " .. box[1] .. (box[3] and "" or " bare")
+                    if g.px > box[2] - 2 or g.px < SG.PX_MIN then bad2[#bad2 + 1] = at .. ": the picture's size" end
+                    if g.x + g.px > box[1] * SG.CLEAR + 1 then bad2[#bad2 + 1] = at .. ": the picture on the right side" end
+                    local w = b.word
+                    if w then
+                        local x, tw = w.x, real(w.text)
+                        words[at] = w.text:GetText()
+                        if tw > w.w then bad2[#bad2 + 1] = at .. ": the word wider than its plate" end
+                        if x + tw > box[1] * SG.CLEAR + 1 then bad2[#bad2 + 1] = at .. ": the word on the right side" end
+                        if key ~= "mc" and x < g.x + g.px then bad2[#bad2 + 1] = at .. ": the word over the picture" end
+                        if w.h > box[2] then bad2[#bad2 + 1] = at .. ": taller than the health" end
+                    end
+                end
+                -- the heal cue beside the picture's place, never on the right side either
+                local q = RD.CueMark(sp)
+                q.text, q.tex, q.size = "Chain Heal", 136037, nil
+                RD.CueShow(sp, true)
+                words["secs on " .. box[1] .. (box[3] and "" or " bare")] = not q.noSecs and q.word:IsShown()
+                words["cue on " .. box[1] .. (box[3] and "" or " bare")] = q.word:IsShown() and q.word:GetText() or "icon"
+                if q.word:IsShown() and (q.word.points[1][4] < g.tx or q.word.points[1][4] + real(q.word) > box[1] * SG.CLEAR + 1) then
+                    bad2[#bad2 + 1] = "Chain Heal on " .. box[1]
+                end
+            end
+            ok(#bad2 == 0, "every debuff sign fits its box, left of the clear side", table.concat(bad2, "; "):sub(1, 300))
+            ok(words["nocure on 150"] == "DON'T CURE" and words["nocure on 74"] == "NO" and words["nocure on 40"] == nil,
+               "a tank's box says DON'T CURE, a raid box NO, a tiny one the picture alone", tostring(words["nocure on 150"]) .. "/" .. tostring(words["nocure on 74"]))
+            ok(words["mc on 150"] == "MIND CONTROL" and words["mc on 40"] == "MC", "mind control always has its word", tostring(words["mc on 40"]))
+            ok(words["cue on 150"] == "Chain Heal" and words["cue on 74"] == "Chain" and words["cue on 40"] == "icon",
+               "the heal cue: Chain Heal, Chain, then its icon", tostring(words["cue on 150"]) .. "/" .. tostring(words["cue on 74"]) .. "/" .. tostring(words["cue on 40"]))
+            ok(words["secs on 150"] and not words["secs on 74"], "a tank's box has room for the seconds behind it, a raid box has not (the line under the health says it)")
+            ok(words["cure on 150"] == nil and words["boss on 150"] == nil, "cure it and a boss's debuff: no word, the picture and its edge")
+            NS.EN.HeadOn, sp.room, SG.Row = kHead, kRoom, kRow
+            NS.CU.SetOn("cure", false)
+            SG.Sample(sp, nil)
+            RD.CueShow(sp, false)
+            ok(sp.sgSample == nil, "the pretend sign is taken away again")
+            bar.GetHeight, sp.deckW, sp.sgGeo = kh, keepW, nil
+        end
+        ;(function()  -- THE NOTIFICATION ROW (27 Dec 2026, Arn: "save the health bar for other stuff")
+            local SG, EN, BN, BT, CU, FA = NS.SG, NS.EN, NS.BN, NS.BT, NS.CU, NS.FA
+            for i = 1, 20 do STATE.dead["raid" .. i] = nil end
+            _G.UnitCanAttack = function() return false end
+            _G.UnitIsConnected, _G.UnitIsAFK = function() return true end, function() return false end
+            RD.SetScale(1) RD.SetDeckWidth(460) RD.ConsoleLayout()
+            local sp = spOf("raid3")
+            local row = SG.Row(sp)
+            ok(row and SG.Bar(sp) == row and SG.Health(sp) == sp.en.bar and row.rowH == 17 and row.rowW == sp.deckPlate.__w - 2,
+               "every person's box has the row", row and row.rowH)
+            local lv = function(f) return f:GetFrameLevel() end
+            RD.CastStrip(sp, true)
+            local top = math.min(lv(sp.castStrip), lv(sp.bogey), lv(sp.cures[1].box))
+            ok(lv(sp.castStrip) < lv(sp.bogey) and lv(sp.castStrip) < lv(sp.cures[1].box) and SG.Level(row, SG.TOP) + 2 < top and SG.Level(row, 0) > lv(row),
+               "over the mana, under the enemy's cast, the kick and the cures", SG.Level(row, SG.TOP) .. " " .. top)
+            -- every sign on every width of row
+            local bad2, words = {}, {}
+            local kw = row.rowW
+            for _, w in ipairs({ 26, 35, 44, 56, 72, 90, 125, 170, 230 }) do
+                row.rowW, sp.sgGeo = w, nil
+                local g = SG.Geo(sp)
+                for _, key in ipairs({ "cure", "noheal", "nocure", "reduce50", "past90%", "boss", "mc", "hell" }) do
+                    local b = SG.Sample(sp, key)
+                    local at, t = key .. " on " .. w, b.word
+                    if g.px > row.rowH or g.px < 8 or g.x + g.px > g.clear then bad2[#bad2 + 1] = at .. ": the picture" end
+                    if b.points[1][2] ~= row then bad2[#bad2 + 1] = at .. ": not on the row" end
+                    if t then
+                        words[at] = t.text:GetText()
+                        if t.x + real(t.text) > g.clear + 1 or t.h > row.rowH + 1 or real(t.text) > t.w then bad2[#bad2 + 1] = at .. ": the word" end
+                        if key ~= "mc" and t.x < g.x + g.px then bad2[#bad2 + 1] = at .. ": over the picture" end
+                    end
+                    local s = b.sg and b.sg.secs
+                    if s and s.points[1][1] == "LEFT" and ((t and s.points[1][4] < t.w) or g.x + g.px + s.points[1][4] + s.__size * 1.3 > g.clear + 1) then bad2[#bad2 + 1] = at .. ": the seconds" end
+                end
+                SG.Sample(sp, nil)
+                for name, d in pairs({ tap = BN.TAP_NOTE, hit = SG.HIT }) do
+                    local m = SG.Note(sp, name, d, 3)
+                    words[name .. " on " .. w] = m.text:GetText()
+                    local x = m.text.points[1][1] == "LEFT" and m.text.points[1][4] or g.x + g.px / 2 - real(m.text) / 2
+                    if x + real(m.text) > g.clear + 1 or x < 0 or m.text.__size > row.rowH then bad2[#bad2 + 1] = name .. " on " .. w end
+                    SG.Note(sp, name, nil)
+                    if m:IsShown() then bad2[#bad2 + 1] = name .. " stays" end
+                end
+            end
+            row.rowW, sp.sgGeo = kw, nil
+            ok(#bad2 == 0, "every sign fits the row, left of the cures", table.concat(bad2, "; "):sub(1, 300))
+            ok(words["hell on 72"] == "FIRE" and words["hell on 26"] == nil and words["tap on 125"] == "LIFE TAP" and words["tap on 44"] == "TAP"
+               and words["hit on 125"] == "SLASH 3" and words["hit on 230"] == "SLASH 3" and words["hit on 35"] == "3",
+               "FIRE, LIFE TAP / TAP, SLASH 3 / 3", table.concat({ tostring(words["hell on 72"]), tostring(words["tap on 125"]), tostring(words["tap on 44"]),
+               tostring(words["hit on 125"]), tostring(words["hit on 230"]), tostring(words["hit on 35"]) }, "/"))
+            -- CURE IT: the row blue with the seconds, one picture, on the button (his screenshot, 27 Dec: the same skull twice)
+            do
+                CU.SetOn("cure", true)
+                local c1, kCures = sp.cures[1], FA.Cures
+                FA.Cures = function() return { { name = "Cure Poison", types = { Poison = true } } } end
+                c1.box:SetAttribute("spell", "Cure Poison")
+                SG.Reset()
+                EN.Paint(sp)
+                local function cureOf(box) for k, v in pairs((box.sg and box.sg.row.slots) or {}) do if k:find("^BiSSGcure%d") then return v end end end
+                local b = cureOf(sp)
+                ok(SG.CureShown(sp) and b and b.sg.wash and not b.sg.icon and b.sg.secs.points[1][1] == "LEFT" and b.sg.secs.__size >= 12 and b.countText == b.sg.stacks,
+                   "beside your cure button: the row blue, the seconds big, no second picture")
+                c1.placed = false
+                SG.Forget(sp)
+                EN.Paint(sp)
+                b = cureOf(sp)
+                ok(not SG.CureShown(sp) and b and b.sg.icon, "no room for that button: the picture says what it is")
+                c1.placed = true
+                SG.Forget(sp)
+                EN.Paint(sp)
+                ok(not cureOf(sp).sg.icon, "the button back: one picture again")
+                local w = SG.Sample(sp, "cure")
+                ok(w.lit and w.lit.points[1][2] == c1.box and w.lit:GetFrameLevel() > lv(c1.box), "the pretend one lights the button")
+                SG.Sample(sp, nil)
+                CU.SetOn("cure", false)
+                FA.Cures = kCures
+                c1.box:SetAttribute("spell", nil)
+                SG.Reset()
+            end
+            do -- white letters on the coloured row, the sign's own colour on its plate over the health; the row lets nothing through
+                local w = SG.Sample(sp, "mc")
+                local c1 = w.word.text.__color
+                local t = SG.Note(sp, "x", SG.HIT, 2)
+                local c2 = t.text.__color
+                SG.Sample(sp, nil) SG.Note(sp, "x", nil)
+                local kR = SG.Row
+                SG.Row = function() return nil end
+                sp.sgGeo = nil
+                local c3 = SG.Sample(sp, "mc").word.text.__color
+                SG.Sample(sp, nil)
+                SG.Row, sp.sgGeo = kR, nil
+                ok(c1[2] == 1 and c2[2] == 1 and c3[2] == SG.COL.bad[2] and SG.WASH_A == 1, "white on the row, red on the plate", c1[2] .. " " .. c2[2] .. " " .. c3[2])
+            end
+            -- LIFE TAP: the mana bar bright, its word; nothing on the health
+            STATE.classes.raid3 = "WARLOCK"
+            CU.SetOn("tap", true) CU.SetOn("hell", true)
+            RD.Arm()
+            sp = spOf("raid3")
+            row = SG.Row(sp)
+            EN.Paint(sp)
+            local dim, hue = row.__color[4], sp.en.bar.__color[1]
+            BN.tap.raid3 = GetTime() + 3
+            EN.Paint(sp)
+            local m = sp.sgNotes and sp.sgNotes.tap
+            ok(m and m:IsShown() and m.text:GetText():find("TAP") and row.lit and row.__color[4] == 1 and dim < 0.6 and row.pct:GetText() == "", "Life Tap: the mana bar bright, TAP on it")
+            ok(not (sp.en.burn and sp.en.burn.tag:IsShown()) and sp.en.bar.__color[1] == hue, "nothing on the health")
+            BN.tap.raid3 = GetTime() - 1
+            EN.Paint(sp)
+            ok(not m:IsShown() and not row.lit and row.__color[4] == dim, "three seconds on: the mana bar as before")
+            BN.tap.raid3 = GetTime() + 3
+            EN.Paint(sp) BN.tap = {} EN.Paint(sp)
+            ok(not m:IsShown() and not row.lit, "the group changed: it does not stay behind")
+            -- HELLFIRE: the game's own button on the row, the whole row orange; the health is left alone
+            BN.on.raid3 = { id = 1949, t0 = GetTime() }
+            BN.armed = true
+            EN.Paint(sp)
+            local c = sp.burnC
+            local hb = c and c.slots.BiSHealHellfireBuff
+            ok(hb and hb.sg and hb.points[1][2] == row and hb.sg.wash and hb.sg.word and hb.sg.word.text:GetText() == "FIRE",
+               "Hellfire: its picture and FIRE on the row", hb and hb.sg and hb.sg.word and hb.sg.word.text:GetText())
+            ok(c and c.__parent ~= sp.en.box and c.slots.BiSHealHellfireFlash.points[1][2] == row, "outside the box that cuts off what leaves it; its flash is round the row")
+            ok(not (sp.en.burn and sp.en.burn.band:IsShown()) and sp.en.bar.__color[1] == hue, "no band, no orange on the health")
+            local before = c
+            EN.Paint(sp)
+            ok(sp.burnC == before, "painted again: the same one")
+            RD.SetDeckWidth(700) RD.ConsoleLayout()
+            sp = spOf("raid3")
+            EN.Paint(sp)
+            ok(sp.burnC and sp.burnC ~= before and before.enabled == false, "a new size: made again for it, the old one off")
+            BN.on = {}
+            -- THE BOSS'S HIT, on the main tank's box: the last three seconds
+            local tank, kT, now = BT.TankBox(), _G.GetTime, 9000
+            ok(tank and tank == spOf("raid7"), "the main tank's box is known", tank and tank.unit)
+            _G.GetTime = function() return now end
+            BT.Test()
+            now = 9005.5 BT.Tick()
+            ok(not (tank.sgNotes and tank.sgNotes.boss and tank.sgNotes.boss:IsShown()), "3.5 s ahead: the line only")
+            now = 9006.5 BT.Tick()
+            local h = tank.sgNotes and tank.sgNotes.boss
+            ok(h and h:IsShown() and h.text:GetText():find("3$") and h.icon:IsShown(), "2.5 s ahead: the tank's box says 3", h and h.text:GetText())
+            now = 9007.5 BT.Tick()
+            ok(h.text:GetText():find("2$"), "then 2", h.text:GetText())
+            now = 9009.2 BT.Tick()
+            ok(h.text:GetText():find("!$"), "it lands", h.text:GetText())
+            local others = 0
+            for _, s in ipairs(RD.spokes) do if s ~= tank and s.sgNotes and s.sgNotes.boss and s.sgNotes.boss:IsShown() then others = others + 1 end end
+            ok(others == 0, "on nobody else's box")
+            now = 9012 BT.Tick()
+            ok(not h:IsShown() and not BT.onBox, "and gone")
+            now = 9000 BT.Test() now = 9007 BT.Tick()
+            ok(h:IsShown(), "up again")
+            local Cost = dofile("../_bisdev/dev/cost.lua")
+            local n, by = Cost.Count(function() for _ = 1, 10 do BT.Tick() end end)
+            ok(n <= 60, "a second of it: <= 60 client calls", n, Cost.Top(by, 4))
+            print("   cost: a boss's hit on the tank's box, one second = " .. n .. " calls")
+            BT.Stop()
+            ok(not h:IsShown(), "the fight over: gone")
+            _G.GetTime = kT
+            local kTanks = RD.deckTanks
+            RD.deckTanks = 0
+            ok(BT.TankBox() == nil, "nobody lifted to the top: the line alone")
+            RD.deckTanks = kTanks
+            -- A RES ON ITS WAY: its picture beside DEAD
+            local kInc = _G.UnitHasIncomingResurrection
+            local coming = true
+            STATE.dead.raid3 = true
+            _G.UnitHasIncomingResurrection = function(u) return coming and u == "raid3" end
+            fire(NS.FN.resWatcher, "INCOMING_RESURRECT_CHANGED", "raid3")
+            local r, fs = sp.en.res, sp.en.status
+            local bw = sp.deckW
+            local mid = fs.points[1][4]
+            ok(r and r:IsShown() and fs:IsShown() and fs:GetText() == "DEAD" and r.points[1][2] == fs and r.points[1][1] == "RIGHT", "the res picture left of DEAD")
+            ok(bw / 2 + mid - real(fs) / 2 - 3 - r.__w >= 0 and bw / 2 + mid + real(fs) / 2 <= bw and mid == (r.__w + 3) / 2, "both inside the box, the pair in its middle")
+            coming, NS.FN.resPending = false, {}
+            EN.PaintStatus(sp)
+            ok(not r:IsShown() and fs:IsShown() and fs.points[1][4] == 0, "the same box, no res any more: the word alone, in the middle")
+            coming = true
+            EN.PaintStatus(sp)
+            ok(not (spOf("raid4").en.res and spOf("raid4").en.res:IsShown()), "and on nobody else")
+            sp.deckW = 30
+            EN.PaintStatus(sp)
+            ok(r:IsShown() and not fs:IsShown() and r.points[1][2] == sp.en.bar and r.__w <= 30, "a tiny box: the picture alone")
+            sp.deckW = bw
+            coming = false
+            NS.FN.resPending = {}
+            EN.PaintStatus(sp)
+            ok(not r:IsShown() and fs:IsShown() and fs.points[1][1] == "CENTER" and fs.points[1][4] == 0, "no res any more: DEAD in the middle again")
+            STATE.dead.raid3 = nil
+            EN.PaintStatus(sp)
+            ok(not r:IsShown() and not fs:IsShown(), "alive: neither")
+            _G.UnitHasIncomingResurrection = kInc
+            -- /bish signs: all of them once round, then as before
+            local kTimer, beat, stopped = _G.C_Timer, nil, 0
+            _G.C_Timer = setmetatable({ NewTicker = function(_, fn) beat = fn return { Cancel = function() stopped = stopped + 1 end } end }, { __index = kTimer })
+            SlashCmdList.BISHEALING("signs")
+            local boxes = SG.showing and #SG.showing.boxes
+            local saw = {}
+            for _ = 1, #SG.SHOW do
+                for _, s in ipairs(RD.spokes) do
+                    if s.sgSample then saw.sign = true end
+                    if s.sgNotes and s.sgNotes.tap and s.sgNotes.tap:IsShown() then saw.tap = true end
+                    if s.sgNotes and s.sgNotes.boss and s.sgNotes.boss:IsShown() then saw.hit = true end
+                    if s.en and s.en.res and s.en.res:IsShown() then saw.res = true end
+                end
+                beat()
+            end
+            ok(boxes == 20 and saw.sign and saw.tap and saw.hit and saw.res, "/bish signs: twenty boxes, every kind seen", boxes)
+            local left = 0
+            for _, s in ipairs(RD.spokes) do
+                if s.sgSample or s.pretend or (s.foot and s.foot.lit) or (s.en and s.en.res and s.en.res:IsShown()) then left = left + 1 end
+                for _, x in pairs(s.sgNotes or {}) do if x:IsShown() then left = left + 1 end end
+            end
+            ok(not SG.showing and stopped == 1 and left == 0, "once round: all gone, nothing left behind", left)
+            SG.Show()
+            ok(SG.Show() == 0 and not SG.showing, "typed again: gone at once")
+            STATE.inCombat = true
+            ok(SG.Show() == nil and not SG.showing, "never in a fight")
+            STATE.inCombat = false
+            SG.Show() STATE.inCombat = true beat()
+            ok(not SG.showing, "a pull ends it")
+            STATE.inCombat = false
+            _G.C_Timer = kTimer
+            -- the row switched off: the signs go back to the health
+            CU.SetOn("cure", true)
+            RD.CueMark(sp) RD.CueShow(sp, true)
+            local atEnd = sp.cue.word.points[1][4]
+            RD.SetSw("resbar", false)
+            sp = spOf("raid3")
+            ok(sp.cue.word.points[1][4] == SG.Geo(sp).tx + 2 and sp.cue.word.points[1][4] > atEnd, "no row: the heal cue makes room for a sign beside it")
+            ok(SG.Row(sp) == nil and SG.Bar(sp) == sp.en.bar and SG.Geo(sp).row == nil, "no resource bar: the signs stand on the health")
+            RD.SetSw("resbar", true)
+            sp = spOf("raid3")
+            ok(SG.Row(sp) and SG.Geo(sp).row == SG.Row(sp) and sp.cue.word.points[1][4] == atEnd, "back on: on the row again, the cue at the health's left end")
+            RD.CueShow(sp, false) CU.SetOn("cure", false)
+            CU.SetOn("tap", false) CU.SetOn("hell", false)
+            BN.on, BN.tap, BN.armed = {}, {}, nil
+            _G.UnitCanAttack = function() return true end
+        end)()
+        ok(seen > 500, "the check really read the boxes' words", seen)
+        ok(next(wrap) == nil, "no word wraps onto a second line", list(wrap))
+        ok(next(bad) == nil, "no word is wider than its box", list(bad))
+        _G.__RULER, _G.UnitCanAttack = nil, keepAtt
+        RD.SetScale(keepScale)
+        NS.CU.SetOn("mc", false)
+        for i = 1, 20 do STATE.dead["raid" .. i] = nil end
+        _G.UnitIsConnected, _G.UnitIsAFK = keepC, keepA
+        for _, sp in ipairs(RD.spokes) do if sp.tideTag then sp.tideTag:Hide() end if sp.cue then RD.CueShow(sp, false) end end
+        RD.SetSw("gtag", false)
+        RD.SetDeckWidth(nil)
+        RD.Arm()
+    end
 
     -- THE TIERS, by hand: what each keeps
     local full, one, kick, floor = RD.BoxRoom(80, 33, 22), RD.BoxRoom(60, 33, 22), RD.BoxRoom(36, 33, 16), RD.BoxRoom(22, 33, 16)
@@ -19220,8 +22929,8 @@ do
     r.cues, r.sw, r.swStamp = nil, nil, nil
     CU.Stamp()
     local anyOn = false
-    for _, q in ipairs(CU.LIST) do if CU.On(q.key) then anyOn = true end end
-    ok(not anyOn and not RD.Sw("hell") and not RD.Sw("hellvoice"), "a new player: every cue off (BiS Cues starts quiet)")
+    for _, q in ipairs(CU.LIST) do if CU.On(q.key) ~= (q.start == true) then anyOn = true end end
+    ok(not anyOn and not RD.Sw("hell") and not RD.Sw("hellvoice"), "a new player: the debuff signs on, every other cue off (BiS Cues starts quiet)")
     ok(RD.Sw("names"), "the deck's other switches untouched (nil still on)")
     -- someone who had the deck, and had turned the Hellfire voice off
     r.cues, r.sw, r.swStamp = nil, { hellvoice = false, tap = false }, 1
@@ -19286,7 +22995,7 @@ do
         CU.SetLook("hell", keepLook)
     end
     -- the middle cue's look
-    local sp = { cue = { hold = CreateFrame("Frame"), word = CreateFrame("Frame"):CreateFontString(), back = CreateFrame("Frame"):CreateTexture(),
+    local sp = { cue = { hold = CreateFrame("Frame"), word = CreateFrame("Frame"):CreateFontString(nil, "OVERLAY", "GameFontNormal"), back = CreateFrame("Frame"):CreateTexture(),
                          icon = CreateFrame("Frame"):CreateTexture(), edge = CreateFrame("Frame"):CreateTexture(), ck = "rip", tex = 136037 } }
     CU.SetLook("rip", "icon")
     RD.CueShow(sp, true)
@@ -19324,7 +23033,7 @@ do
     ok(CU.On("hell") and CU.On("tap") and not CU.On("rip") and CU.Look("tap") == "icon" and CU.Sound("hell") == "kit:3090"
        and CU.Order()[1] == "tap", "everything as it was: on, look, sound, order")
     local browser = "BiSCues1p:" .. CU.B64('{"v":1,"order":["swift","nonsense"],"on":{"swift":true,"nonsense":true},"look":{"swift":"rocket"},"extra":5}')
-    ok(CU.Import(browser) and CU.On("swift") and not CU.On("hell") and CU.Order()[1] == "swift" and CU.Look("swift") == "word",
+    ok(CU.Import(browser) and CU.On("swift") and not CU.On("hell") and CU.Order()[1] == "swift" and CU.Look("swift") == "learn",
        "a string from elsewhere: unknown cues, looks and fields dropped")
     local n0, w0 = CU.Import("hello")
     ok(n0 == nil and w0:find("BiSCues1"), "not a cue string: refused, with a reason", w0)
@@ -19520,7 +23229,8 @@ do
         ok(HP and CU.BY.past and CU.BY.past.kind == "line" and not CU.BY.past.class, "heal past the line: a cue row for every healer")
         local keepOn = CU.DB().on.past
         CU.DB().on.past = nil
-        ok(HP and not HP.On(), "off by default, as every cue")
+        ok(HP and HP.On(), "on to start (the debuff signs, 27 Dec)")
+        CU.DB().on.past = false
         local sp
         for _, s in ipairs(NS.RD.spokes or {}) do if s.heal and s.unit then sp = s break end end
         ok(sp ~= nil, "a deck box to test on")
@@ -19568,10 +23278,15 @@ do
         if DC and sp then
             local keepOn = {}
             for _, k in ipairs({ "cure", "nocure", "reduce", "noheal", "mc", "armor", "past" }) do keepOn[k] = CU.DB().on[k] CU.DB().on[k] = nil end
-            local keepDC = sp.dc
-            sp.dc = nil
-            DC.Paint(sp, true)
-            ok(not (sp.dc and (sp.dc.row or sp.dc.words)), "all off by default: nothing built on the box")
+            local SG = NS.SG
+            for _, k in ipairs({ "cure", "nocure", "reduce", "noheal", "mc", "past" }) do ok(CU.On(k), "on to start: " .. k) end
+            ok(CU.On("armor") and not CU.BY.oath.start and not CU.BY.hell.start, "tank armor starts on too (Arn's pick, 27 Dec); the others wait for a yes")
+            for _, k in ipairs({ "cure", "nocure", "reduce", "noheal", "mc", "armor", "past" }) do CU.DB().on[k] = false end
+            ok(not CU.On("cure"), "a no is kept")
+            local keepDC, keepSG, keepSGs = sp.dc, sp.sg, sp.sgs
+            sp.dc, sp.sg, sp.sgs = nil, nil, nil
+            DC.Paint(sp, true) SG.Paint(sp, true)
+            ok(not (sp.dc and sp.dc.row) and not sp.sg, "all off: nothing built on the box")
             local keepCures = NS.FA.Cures
             NS.FA.Cures = function() return { { name = "Cure Poison", types = { Poison = true } } } end
             ok(DC.Ids("cure")[1323656] and not DC.Ids("cure")[1287756] and not DC.Ids("cure")[1271351],
@@ -19580,40 +23295,118 @@ do
             NS.FA.Cures = function() return { { name = "Dispel Magic", types = { Magic = true } } } end
             ok(DC.Ids("nocure")[1271351] and DC.Ids("nocure")[1271352], "a magic dispeller: NO CURE on Lunar / Umbral Mark")
             CU.DB().on.reduce, CU.DB().on.cure, CU.DB().on.nocure = true, true, true
+            SG.Reset()
+            SG.Paint(sp, true)
+            local g = sp.sg
+            ok(g and g.row.unit == sp.unit and g.row.enabled and SG.Level(SG.Bar(sp), 0) > SG.Bar(sp):GetFrameLevel() + 5, "switched on: the signs on the box's unit")
+            -- a fresh key a slot (DC.MakeSlot, Revelation's road): find each by its name + the counter
+            local function sign(name)
+                for k, v in pairs((g and g.row.slots) or {}) do if k:sub(1, 5 + #name) == "BiSSG" .. name and k:sub(6 + #name):match("^%d+$") then return v end end
+            end
+            local half, sc, sn = sign("reduce50"), sign("cure"), sign("nocure")
+            ok(half and half.filter == "HARMFUL" and half.opts.candidateFilters.includeSpellIDs[16856], "Mortal Strike's own sign")
+            ok(sc and sn and sn.opts.candidateFilters.includeSpellIDs[1271351], "cure it and don't cure it, for a magic dispeller")
+            for _, b in ipairs({ half, sc, sn }) do
+                ok(b.sg.icon and b.sg.sweep and b.durationCooldown == b.sg.sweep and b.countText == b.sg.stacks and b.clicks == false and not b:IsMouseEnabled(),
+                   "the picture, the sweep and the stacks handed to the game; nothing takes a click")
+                ok(b.sg.stacks.__parent ~= b.sg.sweep and b.sg.stacks.__parent:GetFrameLevel() > b.sg.sweep:GetFrameLevel(),
+                   "the stacks over the sweep, on a frame of their own (a debuff without a time hides the sweep)")
+                ok(b:GetWidth() == g.g.px and b.points[1][1] == "LEFT" and b.points[1][2] == g.row, "one spot for all of them")
+            end
+            local lv = function(b) return b.sg.icon.__parent:GetFrameLevel() end
+            ok(lv(sn) >= lv(half) + SG.STEP and lv(half) >= lv(sc) + SG.STEP, "the most urgent on top: DON'T CURE over -50% over cure it")
+            local c1, c2 = sc.sg.edge.__color, half.sg.edge.__color
+            ok(c1[3] == SG.COL.cure[3] and c2[1] == SG.COL.care[1] and c2[3] == SG.COL.care[3], "a blue edge = your cure takes it off; amber = take care")
+            ok(not sc.sg.word and half.sg.word and half.sg.word.text:GetText() == "-50%" and sn.sg.word.w == half.sg.word.w and sn.sg.word.plate:GetWidth() == sn.sg.word.w,
+               "no word for cure it; the words on plates of one width (the top one covers the rest)")
+            -- a weaker-heals debuff your cure takes off: its word, the blue edge
+            NS.FA.Cures = function() return { { name = "Cure Poison", types = { Poison = true } } } end
+            SG.Reset()
+            SG.Paint(sp, true)
+            g = sp.sg
+            local yours
+            for k, v in pairs(g.row.slots) do if k:find("reduce50+", 1, true) then yours = v end end
+            ok(yours and yours.opts.candidateFilters.includeSpellIDs[1291932] and not yours.opts.candidateFilters.includeSpellIDs[16856]
+               and yours.sg.edge.__color[3] == SG.COL.cure[3] and yours.sg.word.text:GetText() == "-50%",
+               "Necrotic Poison for a poison curer: -50% with the blue edge; Mortal Strike keeps the amber one")
+            NS.FA.Cures = function() return { { name = "Dispel Magic", types = { Magic = true } } } end
+            -- the same box again: nothing new, hardly a call; a new width: a new set; the old width: the first set again
+            SG.Reset()
+            SG.Paint(sp, true)
+            g = sp.sg
+            local Cost = dofile("../_bisdev/dev/cost.lua")
+            local nC, by = Cost.Count(function() SG.Paint(sp, true) end)
+            ok(sp.sg == g and nC <= 3, "one box's repaint: the same signs, <= 3 client calls", nC, Cost.Top(by, 4))
+            do
+                local told, k = 0, g.row.SetUnit
+                g.row.SetUnit = function(...) told = told + 1 return k(...) end
+                SG.Paint(sp, true)
+                ok(told == 0, "the same person: the game is not told again", told)
+                g.row.SetUnit = k
+                for key, b in pairs(g.row.slots) do
+                    local w = b.sg and b.sg.word
+                    if w then ok(w.w >= w.text:GetStringWidth() + 4, "the plate holds its word: " .. key, w.w) end
+                end
+            end
+            local kW, kICL = sp.deckW, _G.InCombatLockdown
+            sp.deckW = 200
+            NS.EN.Size(sp)
+            _G.InCombatLockdown = function() return true end
+            SG.Paint(sp, true)
+            ok(sp.sg == g and g.row.enabled, "in a fight: the signs it has stay")
+            _G.InCombatLockdown = kICL
+            local kGrip = NS.RD.grip
+            NS.RD.grip = { sizing = { width = true } }
+            SG.Paint(sp, true)
+            ok(sp.sg == g, "while the deck is dragged: nothing is built")
+            NS.RD.grip = kGrip
+            SG.Paint(sp, true)
+            local wide = sp.sg
+            ok(wide ~= g and wide.g.px > 0 and wide.g.room > g.g.room and g.row.enabled == false and wide.row.enabled, "a wider box: its own signs, the old ones stop")
+            sp.deckW = kW
+            NS.EN.Size(sp)
+            SG.Paint(sp, true)
+            ok(sp.sg == g and g.row.enabled and wide.row.enabled == false, "back at the old width: the first signs again, nothing new built")
+            -- the box changes hands, and empties
+            local kU = sp.unit
+            sp.unit = "party2"
+            SG.Paint(sp, true)
+            ok(g.row.unit == "party2", "another person in the box: the signs watch them")
+            sp.unit = kU
+            SG.Paint(sp, true)
+            SG.Paint(sp, false)
+            ok(g.row.enabled == false, "nobody in it: the signs stop")
+            SG.Paint(sp, true)
+            ok(g.row.enabled and g.row.unit == kU, "somebody back: they draw again")
+            -- a client that refuses one thing keeps the rest
+            do
+                local b = CreateFrame("Frame")
+                b.SetIcon = function(self, t) self.gotIcon = t end
+                b.SetDurationText = function() error("not here") end
+                SG.refused = nil
+                local o = SG.Dress(b, sp, { px = 24, x = 2, y = 0, tx = 29, room = 40, tall = 28 }, { edge = SG.COL.cure }, 20)
+                ok(b.gotIcon == o.icon and o.secs and tostring(SG.refused):find("SetDurationText", 1, true), "refused seconds: the picture still stands, and it is noted")
+                SG.refused = nil
+            end
+            CU.DB().on.armor = true
             DC.Paint(sp, true)
             local d = sp.dc
-            ok(d and d.row and d.words and d.row.unit == sp.unit, "switched on: the icon row and the word on the box's unit")
-            -- a fresh key a slot (DC.MakeSlot, Revelation's road): find each by its name + the counter
-            local function wslot(name)
-                for k, v in pairs((d and d.words and d.words.slots) or {}) do if k:match("^" .. name .. "%d+$") then return v end end
-            end
-            local half = wslot("BiSDCwreduce50")
-            ok(half and half.opts.candidateFilters.includeSpellIDs[16856] and half.filter == "HARMFUL", "-50%: Mortal Strike's word slot")
-            ok(d and wslot("BiSDCwcure") and wslot("BiSDCwnocure"), "CURE and NO CURE word slots for a magic dispeller")
-            local wc, wn = wslot("BiSDCwcure").dcWord, wslot("BiSDCwnocure").dcWord
-            local wr = half and half.dcWord
-            ok(wc and wn and wr and wn:GetFrameLevel() > wc:GetFrameLevel() and wc:GetFrameLevel() > wr:GetFrameLevel(),
-               "ONE word wins: NO CURE over CURE over -50% (each on a plate, the top one covers the rest)")
-            ok(wc and wc.text:GetText() == "CURE" and wr.text:GetText() == "-50%", "the words", wr and wr.text:GetText())
-            local cueHold = sp.cue and sp.cue.hold
-            ok(not cueHold or (wr:GetFrameLevel() > cueHold:GetFrameLevel()), "every debuff word over Chain Heal's payoff word")
-            local rs = d.rowSlots and (d.rowSlots.reduce)
-            ok(rs and rs.opts.candidateFilters.includeSpellIDs[16856], "Mortal Strike's icon in the row after the name")
+            ok(d and d.row and d.rowSlots.armor and not d.rowSlots.reduce and not d.rowSlots.cure, "the small icons after the name: buffs only (nothing twice)")
             local rp = d.row.points[1]
-            ok(rp and rp[2] ~= sp.deckTag.dcGhost and rp[2] ~= sp.deckTag.text and (d.where == "name" or d.where == "corner"),
+            ok(rp and rp[2] ~= sp.deckTag.dcGhost and rp[2] ~= sp.deckTag.text and (d.where == "name" or d.where == "under"),
                "the row is never hung off the name (a secret name made it secret - Arn's /bish dc, 24 Nov)", d.where)
             if d.where == "name" then
                 ok(rp[1] == "TOPLEFT" and rp[2] == sp.deckTag and rp[4] > (NS.RD.DECK_TAG.x or 4), "measured: just after the name, on the box's own frame")
             end
-            -- a name we may not measure: the box's top-right corner
+            -- a name we may not measure: the line under it, at the left
             local keepSW = sp.deckTag.text.GetStringWidth
             sp.deckTag.text.GetStringWidth = function() return _G.__SECRET_NUMBER or error("secret") end
-            ok(DC.PlaceRow(sp, d.row) == "corner" and d.row.points[1][1] == "TOPRIGHT" and d.row.points[1][2] == sp.heal,
-               "a secret name: the top-right corner")
+            ok(DC.PlaceRow(sp, d.row) == "under" and d.row.points[1][1] == "TOPLEFT" and d.row.points[1][2] == sp.heal
+               and d.row.points[1][5] <= -12, "a secret name: under it, at the left", d.row.points[1][5])
             sp.deckTag.text.GetStringWidth = function() return 40 end
             ok(DC.PlaceRow(sp, d.row) == "name" and d.row.points[1][2] == sp.deckTag, "a plain name: after it")
             sp.deckTag.text.GetStringWidth = keepSW
-            ok(d.row:GetWidth() >= 3 * 10 and d.row:GetHeight() >= 10, "the row is wide enough for its icons (it was 1 x 1 - Arn's AF never showed)")
+            ok(d.row:GetWidth() >= 10 and d.row:GetHeight() >= 10, "the row is wide enough for its icons (it was 1 x 1 - Arn's AF never showed)")
             local st = DC.Status()
             local hit = false
             for i = 2, #st do if st[i]:find(tostring(sp.unit) .. ":", 1, true) then hit = true end end
@@ -19653,7 +23446,7 @@ do
                 NS.RD.SetSw("head", false)
                 ok(EN.Head(fake) == 0 and not e.head:IsShown(), "the Name header switch off: no header")
                 NS.RD.SetSw("head", keepH)
-                ok(DC.Bar(fake) == e.bar, "the words sit on the bar under the header")
+                ok(NS.SG.Bar(fake) == e.bar, "the signs sit on the bar under the header")
                 -- THE HEADER AS A MANA BAR (5 Dec 2026, Arn: "use the header bar ... for the power bar too" - "With a %" -
                 -- "make it a toggle" - "a slightly different tint for shaman and mages")
                 local RD = NS.RD
@@ -19733,17 +23526,17 @@ do
                     ok(EN.PctReserve(fake, 70, RD.CORNER_W) == 0 and EN.PctReserve(fake, 120, RD.CORNER_W) == EN.PctW() + 2,
                        "the name gives up room for the % only where the % shows")
                     local t = RD.DeckTag(fake, 120, nil, 3, nil)
-                    ok(t.text.__w == 120 - 6 - RD.CORNER_W - (EN.PctW() + 2),
+                    ok(t.text.__w == 120 - 6 - RD.CORNER_G - (EN.PctW() + 2),
                        "a wide box: the name stops short of the % (cut, never printed through)", tostring(t.text.__w))
                     t = RD.DeckTag(fake, 70, nil, 3, nil)
-                    ok(t.text.__w == 70 - 6 - RD.CORNER_W, "a raid-size box: the name keeps its whole width", tostring(t.text.__w))
+                    ok(t.text.__w == 70 - 6 - RD.CORNER_G, "a raid-size box: the name keeps its whole width", tostring(t.text.__w))
                     fake.unit = "partypet1"
                     ok(EN.PctReserve(fake, 120, RD.CORNER_W) == 0, "a pet (no fill): the name gives nothing up")
                     fake.unit = "party1"
                     RD.SetSw("headmana", false)
                     ok(EN.PctReserve(fake, 120, RD.CORNER_W) == 0, "Mana in name header off: the name gives nothing up")
                     t = RD.DeckTag(fake, 120, nil, 3, nil)
-                    ok(t.text.__w == 120 - 6 - RD.CORNER_W, "off: the name's width as before", tostring(t.text.__w))
+                    ok(t.text.__w == 120 - 6 - RD.CORNER_G, "off: the name's width as before", tostring(t.text.__w))
                     RD.SetSw("headmana", true)
                     fake.deckW = nil
                 end
@@ -19800,9 +23593,10 @@ do
                 CLS.party1 = "PRIEST"
                 EN.ArmHeadMana(true)
                 RD.SetSw("headmana", false)
+                local kBar = RD.Sw("resbar") RD.SetSw("resbar", false)
                 ok(EN.ArmHeadMana(true) == 0 and not EN.events.__events.UNIT_POWER_UPDATE and not e.hm:IsShown(),
                    "switched off: the fill goes and the events are let go")
-                RD.SetSw("headmana", true)
+                RD.SetSw("headmana", true) RD.SetSw("resbar", kBar)
                 ok(EN.ArmHeadMana(false) == 0 and not EN.events.__events.UNIT_POWER_UPDATE, "out of the deck: nothing heard")
                 RD.spokes = keepSp
                 _G.UnitClass, STATE.power.party1 = keepClass, nil
@@ -19831,16 +23625,17 @@ do
             CU.DB().on.mc = true
             local keepUCA = _G.UnitCanAttack
             _G.UnitCanAttack = function() return true end
-            DC.Paint(sp, true)
-            ok(sp.dcMC and sp.dcMC:GetAlpha() == 1 and sp.dcMC.text:GetText() == "MIND CONTROL", "a friend you can attack: MIND CONTROL")
+            SG.Paint(sp, true)
+            ok(sp.sgMC and sp.sgMC:GetAlpha() == 1 and sp.sgMC.text:GetText():match("^M"), "a friend you can attack: MIND CONTROL")
             _G.UnitCanAttack = function() return false end
-            DC.Paint(sp, true)
-            ok(sp.dcMC:GetAlpha() == 0, "back to normal: gone")
+            SG.Paint(sp, true)
+            ok(sp.sgMC:GetAlpha() == 0, "back to normal: gone")
             _G.UnitCanAttack = keepUCA
             NS.FA.Cures = keepCures
-            for k, v in pairs(keepOn) do CU.DB().on[k] = v end
-            sp.dc = keepDC
-            if sp.dcMC then sp.dcMC:SetAlpha(0) end
+            for _, k in ipairs({ "cure", "nocure", "reduce", "noheal", "mc", "armor", "past" }) do CU.DB().on[k] = keepOn[k] end
+            SG.Reset()
+            sp.dc, sp.sg, sp.sgs = keepDC, keepSG, keepSGs
+            if sp.sgMC then sp.sgMC:SetAlpha(0) end
         else
             ok(false, "a deck box for the debuff cues test")
         end
@@ -19893,15 +23688,17 @@ do
             ok(rj and rj.durationCooldown, "the game's own countdown sweep on the icon")
             ok(h and h.inHead and px == EN.HeadH() - 2, "in the header: the header's own icon size", tostring(px))
             local tg = sp.deckTag and sp.deckTag.group
-            local corner = (tg and tg:IsShown() and NS.RD.CORNER_W) or 0
+            ok(not (tg and tg:IsShown()) or tg.points[1][1] == "TOPLEFT", "the group tag is at the left")
+            local p0, r0 = DH.Spot(sp, false)
+            ok(p0 == "BOTTOMLEFT" and r0 == sp.heal, "no header: the icons at the health's bottom left, never its right end", p0)
             local rp = h and h.row.points[1]
-            ok(rp and rp[1] == "TOPRIGHT" and rp[2] == sp.deckTag and rp[4] == -(3 + corner) and rp[5] == -DH.TOP,
+            ok(rp and rp[1] == "TOPRIGHT" and rp[2] == sp.deckTag and rp[4] == -3 and rp[5] == -DH.TOP,
                "anchored at the header's right end", rp and tostring(rp[4]))
             ok(h and h.row:GetWidth() >= 2 * px and h.row:GetHeight() >= px, "the row is wide enough for both icons")
             -- the mana % shows: the row steps left of it (the same repaint, no new container)
             EN.PctReserve = function() return 22 end
             DH.Paint(sp, true)
-            ok(sp.dh == h and h.row.points[#h.row.points][4] == -(3 + corner + 22), "the % shows: the row moves left of it, same row",
+            ok(sp.dh == h and h.row.points[#h.row.points][4] == -(3 + 22), "the % shows: the row moves left of it, same row",
                tostring(h.row.points[#h.row.points][4]))
             EN.PctReserve = function() return 0 end
             -- a box hidden, then shown again (nobody there, then someone): the same row draws again
@@ -19988,10 +23785,15 @@ do
             for i, s in ipairs(RD.SW) do
                 if s.key == "bossdebuff" then def, dAt = s, i elseif s.key == "bosswarn" then wAt = i end
             end
-            ok(def and def.group == "BOSS" and def.name == "Boss debuffs" and def.off and RD.SW_OFF.bossdebuff and dAt == (wAt or 0) + 1,
-               "a 'Boss debuffs' switch right after 'Boss warnings', off to start", dAt, wAt)
-            d.sw.bossdebuff, d.bdRoad, sp.bd = nil, nil, nil
-            -- THE COLD START: the deck's own repaint (EN.Paint, every box at login) hands the box on - no command, no click
+            ok(def and def.group == "BOSS" and def.name == "Boss debuffs" and not def.off and not RD.SW_OFF.bossdebuff and dAt == (wAt or 0) + 1,
+               "a 'Boss debuffs' switch right after 'Boss warnings', on to start", dAt, wAt)
+            d.sw.bossdebuff = nil
+            ok(RD.Sw("bossdebuff") == true, "never touched: on")
+            RD.SetSw("bossdebuff", false)
+            local keepGeo = sp.sgGeo
+            sp.sgGeo = nil
+            d.bdRoad, sp.bd = nil, nil
+                        -- THE COLD START: the deck's own repaint (EN.Paint, every box at login) hands the box on - no command, no click
             local keepBP, seen = BD.Paint, nil
             BD.Paint = function(s2, r) seen = { s2, r } end
             local shown = EN.Paint(sp)
@@ -20014,15 +23816,12 @@ do
                "no list: every harmful aura a player did not cast (the Fojji packs' road)")
             local bar = sp.en.bar
             local rp = b and b.row.points[1]
-            ok(rp and rp[1] == "CENTER" and rp[2] == bar and rp[4] == 0 and rp[5] == 0, "in the middle of the health bar")
-            local bh = bar:GetHeight()
-            if bh <= 0 then bh = BD.PX_MAX + 4 end                    -- not laid out yet: the largest
-            local want = math.max(BD.PX_MIN, math.min(BD.PX_MAX, math.floor(bh - 4)))
-            ok(b and b.px == want and b.row:GetWidth() == want and s and s:GetWidth() == want, "the bar's height less 4", b and b.px, want, s and s:GetWidth())
-            ok(b.row:GetFrameLevel() == bar:GetFrameLevel() + 6, "over the dead mark (+5), under the cue words (+8 and up)",
-               b.row:GetFrameLevel(), bar:GetFrameLevel())
-            ok(s and s.durationCooldown and s.dcIcon and s.bdEdge and s.bdEdge.__color[1] == BD.EDGE[1],
-               "the game's own icon and countdown, a red edge")
+            local g = NS.SG.Geo(sp)
+            ok(rp and rp[1] == "LEFT" and rp[2] == bar and rp[4] == g.x and rp[5] == g.y, "at the health's left, the signs' own spot")
+            ok(b and b.px == g.px and b.row:GetWidth() == g.px and s and s:GetWidth() == g.px, "the signs' own size", b and b.px, g.px)
+            ok(s.sg.icon.__parent:GetFrameLevel() == NS.SG.Level(bar, 0) and NS.SG.Level(bar, 0) > bar:GetFrameLevel() + 5
+               and NS.SG.Level(bar, 1) > NS.SG.Level(bar, 0) + 1, "over the dead mark, under every sign that says what to do")
+            ok(s and s.durationCooldown and s.sg.edge.__color[1] == NS.SG.COL.boss[1] and not s.sg.word, "the game's own icon and countdown, a grey edge, no word")
             ok(s and s.countText, "the stacks, written by the game")
             ok(s and not s:IsMouseEnabled() and s.clicks == false, "nothing on it takes a click (the box still heals)")
             ok(s and s.opts.sortMethod ~= nil or AuraContainerSortMethod == nil, "sorted by the order applied (the newest shown)")
@@ -20074,13 +23873,23 @@ do
             _G.InCombatLockdown = function() return true end
             local keepH = bar.GetHeight
             bar.GetHeight = function() return 14 end
+            sp.sgGeo = nil                                      -- (EN.Size forgets it on every new size)
             BD.Paint(sp, true)
             ok(sp.bd == b and b.row.enabled, "a fight: the icon it has stays (nothing built in a fight)")
+            do
+                local kGrip = RD.grip
+                _G.InCombatLockdown = keepICL
+                RD.grip = { sizing = { width = true } }
+                BD.Paint(sp, true)
+                ok(sp.bd == b, "while the deck is dragged: the icon it has stays")
+                RD.grip = kGrip
+                _G.InCombatLockdown = function() return true end
+            end
             ok(BD.Reset() == false and sp.bd == b, "and a road change waits for the fight's end")
             _G.InCombatLockdown = keepICL
             BD.Paint(sp, true)
-            ok(sp.bd ~= b and sp.bd.px == BD.PX_MIN, "after it: built again at the new size, never smaller than " .. BD.PX_MIN, sp.bd and sp.bd.px)
-            bar.GetHeight = keepH
+            ok(sp.bd ~= b and sp.bd.px == NS.SG.Geo(sp).px and sp.bd.px < b.px, "after it: built again at the new size", sp.bd and sp.bd.px)
+            bar.GetHeight, sp.sgGeo = keepH, nil
             BD.Paint(sp, true)
             b = sp.bd
             -- a box with nobody in it: the icon stops; someone back: the same one
@@ -20104,6 +23913,161 @@ do
         else
             ok(false, "a deck box for the boss debuff test")
         end
+    end
+    -- THE SHIELD ALARM + THE REMINDERS ON THE DECK (Arn, 15 Dec: "can you add that to the new one so i can turn it on here
+    -- and make it remind me more prominently" - his pick B: a red band across the deck, the game's cover over it)
+    do
+        local SA, RD, FS, FA = NS.SA, NS.RD, NS.FS, NS.FA
+        ok(SA ~= nil, "ShieldAlarm.lua is loaded")
+        -- the deck look for this test (the suite stands on the classic look and the retired disc here)
+        local keepLook, keepDisc = NS.DB().look, RD.FORCE_DISC
+        NS.DB().look, RD.FORCE_DISC = "radar", false
+        RD.Arm()
+        if SA and RD.Deck() and FA and FA.Available and FA.Available() then
+            local db = NS.DB()
+            local d = db.radar
+            d.sw = d.sw or {}
+            local keepSw, keepTarget, keepQuiet, keepSelf = d.sw.shieldalarm, FS.Target, db.buffQuiet, db.selfBuffs
+            local keepPlay, keepSounds, keepBig = FS.Play, FS.Sounds, d.sw.rollin
+            d.sw.rollin = false                                       -- (the thin band by itself; the big one takes its place, see ROLLIN)
+            local sounds = 0
+            FS.Sounds = function() sounds = sounds + 1 return 1 end
+            -- the rows: a REMINDERS group after BOSS, out of the presets' reach, the alarm off for everyone to start
+            local idx, bossAt = {}, 0
+            for i, s in ipairs(RD.SW) do idx[s.key] = { i = i, s = s } if s.group == "BOSS" then bossAt = i end end
+            ok(idx.buffwatch and idx.buffsound and idx.shieldalarm and idx.buffwatch.i == bossAt + 1
+               and idx.buffsound.i == bossAt + 2 and idx.shieldalarm.i == bossAt + 3, "REMINDERS right after the BOSS group")
+            ok(idx.buffwatch.s.layout and idx.buffsound.s.layout and idx.shieldalarm.s.layout and RD.SW_OFF.shieldalarm,
+               "kept out of the presets; the alarm off until ticked")
+            d.sw.shieldalarm = nil
+            ok(RD.Sw("shieldalarm") == false, "nothing ticked: no alarm")
+            -- ONE TRUTH with the options window's two rows
+            db.selfBuffs, db.buffQuiet = nil, nil
+            ok(RD.Sw("buffwatch") == FS.Watching() and RD.Sw("buffwatch") == true, "Watch my buff = the options' 'watch my buff'")
+            RD.SetSw("buffwatch", false)
+            ok(FS.Watching() == false and RD.Sw("buffwatch") == false and db.selfBuffs and db.selfBuffs.none, "unticked: nothing watched")
+            RD.SetSw("buffwatch", true)
+            ok(FS.Watching() == true, "ticked again: watched")
+            sounds = 0
+            RD.SetSw("buffsound", false)
+            ok(db.buffQuiet == true and RD.Sw("buffsound") == false and sounds == 1, "Sound when it drops off: the same buffQuiet, sounds taken down")
+            RD.SetSw("buffsound", true)
+            ok(db.buffQuiet == false and RD.Sw("buffsound") == true, "and on again")
+            RD.SwPreset("bare")
+            ok(FS.Watching() and RD.Sw("buffsound"), "BARE never turns a reminder off")
+            RD.SetSw("shieldalarm", true)
+            RD.SwPreset("full")
+            ok(RD.Sw("shieldalarm"), "nor FULL the alarm")
+            -- THE BAND: the room over the boxes, the boxes moved down by it
+            FS.Target = function() return "Water Shield", { 408510, 408512 } end
+            local sp
+            for _, s in ipairs(RD.spokes or {}) do if s.heal and s.deckPlate and s.deckPlate:IsShown() then sp = s break end end
+            local function plateY() local _, _, _, _, y = sp.deckPlate:GetPoint(1) return y end
+            d.sw.shieldalarm = false
+            RD.ConsoleLayout()
+            local yOff, hOff = plateY(), RD.frame:GetHeight()
+            ok(RD.ShieldBandH() == 0 and not (SA.band and SA.band:IsShown()), "off: no room kept, no band")
+            d.sw.shieldalarm = true
+            RD.ConsoleLayout()
+            local b = SA.band
+            ok(b and b:IsShown() and math.abs((yOff - plateY()) - (SA.H + SA.GAP)) < 0.01
+               and math.abs(RD.frame:GetHeight() - hOff - (SA.H + SA.GAP)) < 0.01,
+               "on: a band over the boxes, the boxes and the window that much lower / taller", tostring(yOff) .. " " .. tostring(plateY()))
+            local p1, rel, rp, bx, by = b:GetPoint(1)
+            local C = RD.CON
+            ok(p1 == "TOPLEFT" and rp == "TOPLEFT" and math.abs(-by - (C.pad + RD.DeckHead())) < 0.01
+               and math.abs(b:GetWidth() - RD.deckInnerW) < 0.01 and b:GetHeight() == SA.H,
+               "under the alert strip, the boxes' width", tostring(by) .. " " .. tostring(b:GetWidth()))
+            ok(b.under.word:GetText() == "WATER SHIELD", "the buff's name on it", b.under.word:GetText())
+            ok(b.under.pulse ~= nil and b.under.red ~= nil, "red, breathing - the client's animation, no Lua a frame")
+            -- THE COVER: the game's button for the buff, the band's size, black, no mouse
+            local c = SA.container
+            local slot = c and select(2, next(c.slots))
+            ok(c and c.unit == "player" and c.enabled and slot and slot.filter == "HELPFUL"
+               and slot.opts.candidateFilters.includeSpellIDs[408510] and slot.opts.candidateFilters.includeSpellIDs[408512],
+               "a container on you, filtered to every rank of the buff")
+            ok(c and c:GetFrameLevel() > b.under:GetFrameLevel(), "the cover over the red")
+            ok(c and c:GetParent() == b and c:GetParent() ~= b.under, "and not on the breathing frame (a cover that fades lets the red through)")
+            local btn = SA.button
+            ok(btn and math.abs(btn:GetWidth() - b:GetWidth()) < 0.01 and btn:GetHeight() == SA.H,
+               "the game's button sized to the whole band, in its creation", btn and btn:GetWidth())
+            ok(SA.coverTex and SA.coverTex.__color and SA.coverTex.__color[1] == 0 and SA.coverTex.__color[4] == 1,
+               "dressed black, opaque")
+            ok(btn and btn.__mouse == false, "takes no mouse")
+            -- the same width again: the same cover; a new width: a new one, the old one stopped
+            RD.ConsoleLayout()
+            ok(SA.container == c, "laid out again, same size: the cover kept")
+            SA.sig = nil
+            local keepW = RD.deckInnerW
+            RD.ShieldBand(10, 20, keepW + 40)
+            ok(SA.container ~= c and c.enabled == false, "a new width: a new cover, the old one stopped")
+            -- not in a fight (and nothing secure in it anyway)
+            local keepICL = _G.InCombatLockdown
+            _G.InCombatLockdown = function() return true end
+            local cNow = SA.container
+            ok(RD.ShieldBand(0, 0, 50) == false and SA.container == cNow, "in a fight: left as it is")
+            _G.InCombatLockdown = keepICL
+            -- another look / the deck cleared: gone with the deck's parts
+            RD.DeckClear()
+            ok(not b:IsShown(), "the deck cleared: the band goes with it")
+            RD.ConsoleLayout()
+            ok(b:IsShown(), "and comes back with the layout")
+            -- nothing watched: no band, no room
+            FS.Target = function() return nil end
+            RD.ConsoleLayout()
+            ok(not b:IsShown() and RD.ShieldBandH() == 0, "no watched buff you know: no band, no room")
+            -- THE SOUND ROW in the DECK tab (Arn, 15 Dec: "make a pop out with some already selected and a box to type if
+            -- they know the number"): a click opens the pop-out beside it
+            local panel = RD.BuildSwitches and (RD.swPanel or RD.BuildSwitches())
+            local row = panel and panel.soundRow
+            db.buffSound = nil
+            RD.PaintSwitches()
+            ok(row and row.text:GetText() == "Sound: Countdown tick  >", "the sound row names today's sound", row and row.text:GetText())
+            local heard = {}
+            FS.Play = function(id) heard[#heard + 1] = id or FS.File() return true end
+            if row then row.__scripts.OnClick(row, "LeftButton") end
+            local pick = SA.pick
+            ok(pick and pick:IsShown() and #pick.rows == #SA.SOUNDS and #SA.SOUNDS >= 6, "a click: the pop-out, the game's sounds listed")
+            local p1, rel = pick:GetPoint(1)
+            ok(p1 == "TOPLEFT" and rel == row and pick:GetParent() == panel, "beside the row, and goes with the window")
+            ok(pick.rows[1].dot:IsShown() and not pick.rows[2].dot:IsShown(), "today's one marked")
+            local ids = {}
+            for _, s2 in ipairs(SA.SOUNDS) do
+                ok(type(s2.id) == "number" and s2.id > 100000 and not ids[s2.id], "a file id, once: " .. s2.name)
+                ids[s2.id] = true
+            end
+            -- pick one: kept in the same field /bish buffsound writes, registered, played, marked, the row says it
+            sounds = 0
+            db.buffQuiet = true
+            pick.rows[2].__scripts.OnClick(pick.rows[2])
+            ok(db.buffSound == SA.SOUNDS[2].id and db.buffQuiet == false and sounds == 1 and heard[#heard] == SA.SOUNDS[2].id,
+               "a click on one: kept, the sound back on, registered with the client, played")
+            ok(pick.rows[2].dot:IsShown() and not pick.rows[1].dot:IsShown(), "and marked")
+            ok(row.text:GetText() == "Sound: " .. SA.SOUNDS[2].name .. "  >", "the row says it", row.text:GetText())
+            -- the box: any number
+            pick.box:SetText("569200")
+            pick.ok.__scripts.OnClick(pick.ok)
+            ok(db.buffSound == 569200 and heard[#heard] == 569200 and pick.box:GetText() == "", "a typed number: kept and played, the box cleared")
+            ok(row.text:GetText() == "Sound: 569200  >", "an id not on the list: the row shows the number")
+            pick.box:SetText("")
+            pick.box.__scripts.OnEnterPressed(pick.box)
+            ok(db.buffSound == 569200 and pick.say:GetText() ~= "", "nothing typed: nothing changed, a hint")
+            row.__scripts.OnClick(row, "LeftButton")
+            ok(not pick:IsShown(), "a second click puts it away")
+            db.buffSound = nil
+            local inFlow = false
+            for _, fl in ipairs(panel and panel.flow or {}) do if fl.el == row then inFlow = true end end
+            ok(inFlow, "the row flows with the panel's columns")
+            -- put it all back
+            FS.Target, FS.Play, FS.Sounds = keepTarget, keepPlay, keepSounds
+            d.sw.shieldalarm, db.buffQuiet, db.selfBuffs, d.sw.rollin = keepSw, keepQuiet, keepSelf, keepBig
+            SA.Drop()
+            RD.ConsoleLayout()
+        else
+            ok(false, "the deck and aura containers for the shield alarm test")
+        end
+        NS.DB().look, RD.FORCE_DISC = keepLook, keepDisc
+        RD.Arm()
     end
     -- THE DEBUFF BOOK (Arn, 24 Nov: "if the helpers didn't pick up a [debuff], it can learn on the fly")
     do
@@ -20629,7 +24593,10 @@ do
     TR.SetIn(14, BURST, true)
     TR.SetIn(14, EYE, true)
     TR.SetIn(14, CHARM, true)
-    ok(TR.Choose(14) == BURST, "slot 14's list: Burst ready in the bag - first on the list", TR.Choose(14))
+    ok(TR.Choose(13) == BURST and TR.Choose(14) == EYE, "Burst first on both lists: the top slot takes it, the bottom one its next", TR.Choose(14))
+    TR.SetIn(13, BURST, false)
+    ok(TR.Choose(14) == BURST, "only on slot 14's list: ready in the bag - first on it", TR.Choose(14))
+    TR.SetIn(13, BURST, true)
     STATE.worn[13] = BURST
     for i, b in ipairs(BAG) do if b == BURST then BAG[i] = SCARAB end end
     ok(TR.Choose(14) == EYE, "Burst worn in the other slot: skipped, the next one (Eye)")
@@ -20726,6 +24693,35 @@ do
         CLOCK = CLOCK + 0.1 TR.flyWatch:GetScript("OnUpdate")(TR.flyWatch)
         CLOCK = CLOCK + TR.FLY.off + 0.01 TR.flyWatch:GetScript("OnUpdate")(TR.flyWatch)
         ok(TR.col:IsShown(), "the mouse on the trinket's word: it stays open (no blink)")
+        do      -- EVERY ONE YOU CARRY (29 Dec, Arn: "the trinket drop down does not show all my trinkets": it stopped at ten)
+            local kOwned, kIcon = TR.Owned, TR.Icon
+            local many = {}
+            for i = 1, 17 do many[i] = 70000 + i end
+            TR.Owned = function() return many end
+            TR.Icon = function(id) return id ~= 70003 and id or nil end
+            TR.CloseFly() TR.OpenFly(chip)
+            local shown = 0
+            for _, b in ipairs(TR.col.b) do if b:IsShown() then shown = shown + 1 end end
+            ok(TR.col.count == 17 and shown == 17 and TR.col.b[17].id == 70017, "seventeen in the bags: seventeen to pick", shown)
+            ok(TR.col.b[3].pic.__texture == 134400, "one without a picture yet shows the question mark, not another's", TR.col.b[3].pic.__texture)
+            TR.CloseFly()
+            local p = TR.page or (NS.CU and NS.CU.Kit and TR.Page(CreateFrame("Frame")))
+            if p then
+                TR.Paint()
+                local c = p.cols[1]
+                local all = #TR.Rows(13)
+                ok(c.more.__text == (all - TR.ROWS) .. " more: roll the mouse wheel here", "the list says how many more", c.more.__text)
+                local first = c.rows[1].id
+                c.rows[1]:GetScript("OnMouseWheel")(c.rows[1], -1)
+                ok(c.at == 1 and c.rows[1].id ~= first, "the wheel moves it")
+                for _ = 1, 40 do c.rows[1]:GetScript("OnMouseWheel")(c.rows[1], -1) end
+                ok(c.at == all - TR.ROWS and c.rows[TR.ROWS].id == 70017, "to the last one and no further", c.at)
+                for _ = 1, 40 do c.rows[1]:GetScript("OnMouseWheel")(c.rows[1], 1) end
+                ok(c.at == 0, "and back up")
+            else ok(false, "(the trinket page is there)") end
+            TR.Owned, TR.Icon = kOwned, kIcon
+            if TR.page then TR.Paint() end
+        end
         -- ONE POP-OUT AT A TIME (Arn: "if i put my mouse right in the gap both open")
         do
             local RD = NS.RD
@@ -20796,6 +24792,65 @@ do
     TR.last, TR.soon = nil, nil
 end
 
+do   -- THE BEATS (27 Dec 2026, Beats.lua)
+    local BE, d, t = NS.BE, NS.DB(), 1000
+    local kT, kG, kN, kE, kR, kZ, kB = _G.GetTime, _G.IsInGroup, _G.GetUnitName, _G.UnitExists, _G.IsInRaid, _G.GetRealZoneText, d.beats
+    _G.GetTime = function() return t end
+    _G.IsInGroup, _G.IsInRaid = function() return true end, function() return false end
+    _G.GetRealZoneText = function() return "Testdeep" end
+    local who = { player = "Me Myself", party1 = "Oda Brand", party2 = "Mira Vale" }
+    _G.GetUnitName = function(u) return who[u] end
+    _G.UnitExists = function(u) return who[u] ~= nil end
+    d.beats = nil
+    BE.Forget()
+    fire(BE.events, "GROUP_ROSTER_UPDATE")
+    local function hit(u, school, dt, action) t = t + dt fire(BE.events, "UNIT_COMBAT", u, action or "WOUND", "", 5, school) end
+    fire(BE.events, "PLAYER_REGEN_DISABLED")
+    ok(BE.listening and BE.events.__events.UNIT_COMBAT, "a fight in a group: it listens")
+    -- a warlock's Hellfire: fire, every second, a little early and late, one resisted
+    for _, dt in ipairs({ 1, 1.05, 0.96, 1, 2.02, 1, 0.98 }) do hit("party1", 4, dt) end
+    local l = BE.lanes.party1[4]
+    ok(l.n == 8 and math.abs(l.pace - 1) < 0.02, "fire every second is a beat, one missed tick forgiven", l.n .. " / " .. tostring(l.pace))
+    hit("party2", 8, 1) hit("party2", 8, 0.7) hit("party2", 8, 3.1) hit("party2", 8, 1.9) hit("party2", 8, 0.6)
+    ok(BE.lanes.party2[8].n < BE.NEED, "hits at any old time are no beat")
+    for _, dt in ipairs({ 1, 2, 2.8, 1.9, 2.8 }) do hit("party2", 32, dt) end
+    ok(BE.lanes.party2[32].n == 2, "about the same is not the same: 2, 2.8, 1.9 seconds apart is no beat", BE.lanes.party2[32].n)
+    hit("party1", 1, 0.5) hit("party1", 1, 0.1)
+    ok(BE.lanes.party1[1].n == 1 and BE.Hits("Oda Brand") == 9, "one hit in two parts: one step, both counted", BE.Hits("Oda Brand"))
+    hit("party1", 4, 0.1, "HEAL") hit("nameplate3", 4, 0.1)
+    ok(BE.Hits("Oda Brand") == 9 and not BE.lanes.nameplate3, "a heal is no hit; an enemy's nameplate is nobody of yours")
+    local s1 = secret()
+    ok(pcall(fire, BE.events, "UNIT_COMBAT", s1, "WOUND", "", 5, 4) and pcall(fire, BE.events, "UNIT_COMBAT", "party1", s1, "", 5, 4)
+       and pcall(fire, BE.events, "UNIT_COMBAT", "party1", "WOUND", "", 5, s1), "a hidden who, kind or school: no error")
+    local c = _G.Cost and _G.Cost.Count and _G.Cost.Count(function() for _ = 1, 100 do fire(BE.events, "UNIT_COMBAT", "nameplate3", "WOUND", "", 5, 4) end end) or 0
+    ok(c <= 100, "100 hits on strangers cost one question each", c)
+    fire(BE.events, "PLAYER_REGEN_ENABLED")
+    local b = d.beats and d.beats.Testdeep and d.beats.Testdeep["4:1.0"]
+    ok(not BE.listening and not BE.events.__events.UNIT_COMBAT and b and b.people == 1 and b.fights == 1 and b.len == 7, "the fight over: the rhythm in this zone's book", b and b.len)
+    local saved = ""
+    for k, v in pairs(d.beats.Testdeep) do saved = saved .. k for a in pairs(v) do saved = saved .. a end end
+    ok(not saved:find("Oda") and not next(BE.lanes), "nobody's name goes in the book")
+    fire(BE.events, "PLAYER_REGEN_DISABLED")
+    for _ = 1, 5 do hit("party1", 4, 1) fire(BE.events, "UNIT_COMBAT", "party2", "WOUND", "", 5, 4) end
+    fire(BE.events, "PLAYER_REGEN_ENABLED")
+    ok(d.beats.Testdeep["4:1.0"].people == 2 and d.beats.Testdeep["4:1.0"].fights == 2 and d.beats.Testdeep["4:1.0"].len == 7,
+       "two people at once, a second fight: both noted, the longest kept")
+    fire(BE.events, "PLAYER_REGEN_DISABLED")
+    for round = 1, 2 do for k = 1, 5 do hit("party1", 16, (k == 1 and round == 2) and 7 or 2) end end
+    fire(BE.events, "PLAYER_REGEN_ENABLED")
+    ok(d.beats.Testdeep["16:2.0"].people == 1, "the same person twice in a fight is one person", d.beats.Testdeep["16:2.0"].people)
+    BE.Bounce("party2") BE.Bounce("party2") BE.Bounce("raid9")
+    ok(BE.bounces["Mira Vale"] == 2, "your Chain Heals: who they find")
+    ok(BE.Say() == 2, "/bish beats reads the zone's rhythms")
+    _G.IsInGroup = function() return false end
+    fire(BE.events, "GROUP_LEFT")
+    ok(BE.Hits("Oda Brand") == 0 and next(BE.bounces) == nil, "the group left: hits and bounces start again")
+    fire(BE.events, "PLAYER_REGEN_DISABLED")
+    ok(not BE.listening, "alone: it does not listen")
+    _G.GetTime, _G.IsInGroup, _G.GetUnitName, _G.UnitExists, _G.IsInRaid, _G.GetRealZoneText, d.beats = kT, kG, kN, kE, kR, kZ, kB
+    fire(BE.events, "PLAYER_REGEN_ENABLED")
+    BE.Forget()
+end
 -- 12 Dec 2026: the studio's shot list (BiS Studio). BiSHealingAPI.StudioShots (version 6): each window staged with a
 -- PRETEND group on a level 1 character alone - shown, never saved - and put back by Clear.
 do
@@ -20853,7 +24908,7 @@ do
 
     ok(A.version >= 6 and type(A.StudioShots) == "function", "the API offers the studio its list (version 6)")
     local shots = A.StudioShots()
-    ok(type(shots) == "table" and #shots >= 3 and #shots <= 14, "a list of 3 to 14 shots", shots and #shots)
+    ok(type(shots) == "table" and #shots == #ST.SHOTS + #ST.GALLERY, "the old list and the pictures for the page", shots and #shots)
     local ids = {}
     for _, s in ipairs(shots or {}) do
         ok(type(s.id) == "string" and s.id:match("^[a-z0-9%-]+$") and not ids[s.id], "a kebab-case id, one per shot: " .. tostring(s.id))
@@ -20920,18 +24975,19 @@ do
         e = tank.deckPlate.edges[1].__vertex
         ok(e and e[2] == RD.COL.amber[2], "58%: amber")
         ok(tank.en.inc:GetValue() == 22, "the tank's heal on its way")
-        local w = ST.words and ST.words[oswin]
-        ok(w and w:IsShown() and w.text:GetText() == "CURE", "CURE across the box with the poison (DebuffCues' own word)")
+        local w = ST.words and ST.words[oswin]                    -- (the sign itself)
+        ok(w and w:IsShown() and w.sg.edge.__color[3] == NS.SG.COL.cure[3] and not w.word and w.points[1][1] == "LEFT",
+           "the poison's picture at the health's left, blue edge, no word (Signs.lua's own dress)")
         ok(not (ST.words and ST.words[vexa] and ST.words[vexa]:IsShown()), "and on nobody else")
-        ok((tank.en.headH or 0) > 0 and tank.en.hm:IsShown() and tank.en.hm:GetValue() == 40 and tank.en.hm.__color[1] == EN.HRAGE_COL[1],
-           "the name header: the warrior's rage in red", tank.en.headH)
-        ok(oswin.en.hm:IsShown() and oswin.en.hm:GetValue() == 47 and oswin.en.hm.__color[3] == EN.HMANA_COL[3],
+        ok((tank.en.headH or 0) > 0 and not tank.en.hm:IsShown() and tank.foot:GetValue() == 40 and tank.foot.__color[1] == EN.HRAGE_COL[1],
+           "the resource bar: the warrior's rage in red, the name strip clear", tank.en.headH)
+        ok(oswin.foot:IsShown() and oswin.foot:GetValue() == 47 and oswin.foot.__color[3] == EN.HMANA_COL[3],
            "and a paladin's mana in blue")
     end
     ok(RD.Sw("headmana") == true and RD.Sw("names") == true, "the switches the picture wants read on (read, never written)")
     ids["deck-party"].Clear()
     sameScene("deck-party")
-    ok(not (oswin and ST.words[oswin]:IsShown()), "deck-party: the CURE word hidden again")
+    ok(not (oswin and ST.words[oswin]:IsShown()), "deck-party: the poison sign hidden again")
     ok(not box("party3") or RD.BoxName("party3") ~= "VEXA", "deck-party: the real names again")
 
     -- THE BOSS WARNING
@@ -21075,7 +25131,7 @@ do
     local flyWas = TR.flyOver
     f = stage("deck-trinket-swap")
     local col = TR.col
-    ok(f == ST.crop2 and col and col:IsShown() and col.count == #ST.BAGS and col.b[1].id == ST.BAGS[1],
+    ok(f == ST.crop2 and col and col:IsShown() and col.count == #ST.BAGS and col.b[1].id ~= nil,      -- (by name since 30 Dec, not as they lie in the bags)
        "deck-trinket-swap: the bag trinkets drop down under the chip", col and col.count)
     TR.flyWatch:GetScript("OnUpdate")()
     TICK(0.5)
@@ -21108,7 +25164,7 @@ do
         end
     end
     ok(n == 20, "deck-raid: twenty boxes", n)
-    ok(tags.G1 and tags.G4, "deck-raid: the group tags, G1 to G4")
+    ok(tags["1"] and tags["4"], "deck-raid: the group numbers, 1 to 4")
     ok(dead and dead.en.status and dead.en.status:IsShown() and dead.en.status:GetText() == "DEAD", "deck-raid: DEAD across the fallen one")
     ids["deck-raid"].Clear()
     sameScene("deck-raid")
@@ -21282,6 +25338,3206 @@ end
     rawset(_G, "C_Traits", keep.T)
     rawset(_G, "C_Timer", keep.C)
 end)()
+
+-- WHAT THE BOSS DOES NEXT (27 Dec 2026, BossTimes.lua + BossBook.lua, dev/bosslearn.py)
+;(function()
+    local BT, RD, DC, SG, CU, FA = NS.BT, NS.RD, NS.DC, NS.SG, NS.CU, NS.FA
+    local kDeckOn = RD.On RD.On = function() return true end  -- (the line stands over the deck)
+    ok(BT and NS.BOSSBOOK and NS.BOSSBOOK.pulls > 100, "the book the learner wrote is loaded")
+    local n, bad = 0, 0
+    for id, e in pairs(NS.BOSSBOOK.bosses) do
+        ok(type(id) == "number" and type(e.name) == "string", "a boss by its number")
+        for _, r in ipairs(e) do
+            n = n + 1
+            if not (r.id and BT.WHO[r.who] and r.first and r.said >= 4 and r.right >= 0.85 * r.said and (not (r.clock or r.many) or r.every)
+                    and (not r.many or r.school)) then bad = bad + 1 end
+        end
+    end
+    ok(n >= 5 and bad == 0, "every row proved itself: 85 of 100, at least four times", n, bad)
+    local def, at, bd
+    for i, s in ipairs(RD.SW) do if s.key == "bosstimes" then def, at = s, i elseif s.key == "bossdebuff" then bd = i end end
+    ok(def and def.group == "BOSS" and at == bd + 1 and BT.On() and RD.SW_PRESETS.full.bosstimes, "a switch in the BOSS group, on to start")
+
+    local keep = { T = _G.GetTime, book = NS.BOSSBOOK, list = NS.DD.LIST, types = DC.MyTypes, raid = _G.IsInRaid, sec = _G.C_Secrets, active = RD.Active }
+    local clock = 1000
+    _G.GetTime = function() return clock end
+    local function to(sec) clock = 1000 + sec BT.Tick() end
+    local function say(i) local l = BT.win and BT.win:IsShown() and BT.win.lines[i] return l and l:IsShown() and (l.text:GetText():gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) or nil end
+    local function secs(i) return BT.win.lines[i].secs:GetText() end
+    NS.BOSSBOOK = { pulls = 9, bosses = { [7] = { name = "Boss", pulls = 9, care = { 501, 502 },
+        { id = 11, name = "Wave", who = "all", first = 20, every = 25, clock = true, right = 9, said = 9 },
+        { id = 12, name = "Drift", who = "tank", first = 40, every = 30, school = 32, many = 3, right = 9, said = 9 },
+        { id = 13, name = "Once", who = "one", first = 60, right = 9, said = 9 } } } }
+    NS.DD.LIST = { [501] = { act = "nodispel", dtype = "Magic", name = "Mark" }, [502] = { act = "reduce", cut = 0.5, name = "Cut" },
+                   [503] = { act = "past", pct = 0.9, name = "Bleed", where = "Other Boss, Somewhere" }, [504] = { act = "noheal", name = "Veil", where = "Not Other Boss" } }
+    DC.MyTypes = function() return { Magic = true } end
+    _G.IsInRaid = function() return true end
+    fire(BT.ev, "ENCOUNTER_START", 7, "Boss", 1, 20)
+    ok(BT.running and BT.drive:IsShown() and say(1) == "Don't cure Mark" and say(2) == "Cut: heals 50% weaker", "the pull: what not to cure, where heals land weaker", say(1), say(2))
+    to(11) ok(say(1) == "Don't cure Mark" and say(2) == nil, "ten seconds on: only what not to cure stays")
+    to(13.9) ok(say(1) == "Don't cure Mark", "more than six seconds ahead: not said yet")
+    to(15) ok(say(1) == "Wave  everyone" and secs(1) == "5" and say(2) == "Don't cure Mark", "said ahead: what, on whom, the seconds", say(1), secs(1))
+    to(18.5) ok(BT.win.lines[1].tone == "now" and secs(1) == "2", "the last two seconds: red")
+    to(20.5) ok(secs(1) == "now", "it lands: now")
+    to(22) ok(say(1) == "Don't cure Mark", "and gone")
+    to(41) ok(say(1) == "Wave  everyone" and say(2) == "Drift  the tank" and secs(1) == "now" or say(1) == "Drift  the tank", "the next by its own pace", say(1), say(2))
+    local function hit(unit, school, what) fire(BT.ev, "UNIT_COMBAT", unit, what or "WOUND", "", 1, school) end
+    ok(BT.ears and BT.ev.__events and BT.ev.__events.UNIT_COMBAT, "a heard row: it listens")
+    -- the drifting one: three people hit by shadow at once set its clock
+    local st
+    for _, s in ipairs(BT.rows) do if s.row.id == 12 then st = s end end
+    to(43) hit("raid1", 32) hit("raid2", 32) hit("raid2", 32) hit("target", 32) hit("raid4", 4) hit("raid5", 32, "HEAL") hit(secret(), 32) hit("raid6", secret())
+    ok(st.due == 40 and not st.last, "two people, a target, another school, a heal, a hidden one: not its hit", st.due)
+    hit("raid3", 32)
+    ok(st.last == 43 and st.due == 73, "the third: heard, its clock set again", st.due)
+    hit("raid7", 32) ok(st.due == 73, "the same burst counts once")
+    to(50) hit("raid1", 32) hit("raid2", 32) hit("raid3", 32) ok(st.due == 73, "sooner than half its pace: something else")
+    to(78) ok(st.due == nil and say(1) ~= "Drift  the tank", "not heard: it keeps quiet instead of guessing")
+    to(90) hit("raid1", 32) hit("raid2", 32) hit("raid3", 32) ok(st.due == 120, "heard again: it is back")
+    to(104.5) hit("raid1", 32) hit("raid2", 32) hit("raid3", 32) to(105.3) hit("raid1", 32) hit("raid2", 32) hit("raid3", 32)
+    ok(st.due == 120, "one long burst that began too soon is not its hit when it runs on", st.due)
+    for _, s in ipairs(BT.rows) do if s.row.id == 13 then ok(s.due == nil, "one with no pace: said once") end end
+    -- the cost
+    local Cost = dofile("../_bisdev/dev/cost.lua")
+    to(115) BT.Tick()
+    local calls, by = Cost.Count(function() for _ = 1, 10 do BT.Tick() end end)
+    ok(calls <= 60, "a second of a boss fight: <= 60 client calls", calls, Cost.Top(by, 4))
+    print(("   cost: what the boss does next, one second = %d calls (%s)"):format(calls, Cost.Top(by, 3)))
+    fire(BT.ev, "ENCOUNTER_END", 7, "Boss", 1, 20, 0)
+    ok(not BT.running and not BT.drive:IsShown() and not BT.win:IsShown() and not BT.ears and not BT.ev.__events.UNIT_COMBAT, "the end: nothing runs, nothing listens")
+    clock = 5000 fire(BT.ev, "READY_CHECK")
+    ok(BT.running and say(1) == "Don't cure Mark" and say(2) == "Cut: heals 50% weaker" and not BT.ears, "a ready check after a wipe: said before the pull")
+    clock = 5011 BT.Tick() ok(not BT.running, "for ten seconds")
+    fire(BT.ev, "ENCOUNTER_START", 7, "Boss", 1, 20) fire(BT.ev, "ENCOUNTER_END", 7, "Boss", 1, 20, 1) fire(BT.ev, "READY_CHECK")
+    ok(not BT.running, "after a kill: nothing to say")
+    -- a boss nobody has a log of: our own list knows it by name
+    fire(BT.ev, "ENCOUNTER_START", 99, "Other Boss", 1, 20)
+    ok(say(1) == "Bleed: heal past 90%" and say(2) == nil, "an unknown boss: what our own list says about it", say(1))
+    clock = clock + 11 BT.Tick() ok(not BT.running, "and nothing runs after that")
+    fire(BT.ev, "ENCOUNTER_START", 98, "Nobody", 1, 20) ok(not BT.running, "a boss we know nothing about: nothing")
+    fire(BT.ev, "ENCOUNTER_START", secret(), secret(), 1, 20) ok(not BT.running, "a hidden boss: nothing, no error")
+    DC.MyTypes = function() return {} end
+    fire(BT.ev, "ENCOUNTER_START", 7, "Boss", 1, 20) ok(say(1) == "Cut: heals 50% weaker", "no cure of your own for it: no 'don't cure'")
+    RD.SetSw("bosstimes", false) ok(not BT.running, "switched off in the fight: gone")
+    fire(BT.ev, "ENCOUNTER_START", 7, "Boss", 1, 20) ok(not BT.running, "off: nothing at the pull")
+    RD.SetSw("bosstimes", true)
+    ok(BT.Test() and say(1), "the made-up boss shows its lines") BT.Stop()
+    -- under the deck when the screen ends over it
+    local h = CreateFrame("Frame") h:SetSize(260, 100) h:Show()
+    local keepF = RD.frame
+    RD.frame, RD.Active = h, function() return true end
+    local keepRail, keepBB, rail, bb = NS.EN.rail, RD.bbRail, CreateFrame("Frame"), CreateFrame("Frame")
+    rail:SetSize(260, 20) rail:Hide() bb:Hide()
+    rail.GetEffectiveScale = function() return 1 end rail.GetTop = function() return 722 end
+    NS.EN.rail, RD.bbRail = rail, bb
+    h.GetTop = function() return 700 end h.GetEffectiveScale = function() return 1 end
+    local keepU, keepE = UIParent.GetHeight, UIParent.GetEffectiveScale
+    UIParent.GetHeight, UIParent.GetEffectiveScale = function() return 768 end, function() return 1 end
+    BT.Place() ok(not BT.under and BT.win.points[1][1] == "BOTTOMLEFT" and BT.win.points[1][2] == h and BT.win:GetWidth() == 260, "over the deck, as wide as it")
+    h.GetTop = function() return 760 end
+    BT.Place() ok(BT.under and BT.win.points[1][3] == "BOTTOMLEFT", "no room over it: under it")
+    bb:Show() BT.Place() ok(BT.win.points[1][2] == bb, "under the black box, when the deck has one")
+    h.GetTop = function() return 700 end rail:Show()
+    BT.Place() ok(not BT.under and BT.win.points[1][2] == rail, "over the mana strip, never on it (his picture, 27 Dec)")
+    rail.GetTop = function() return 740 end BT.Place() ok(BT.under, "the strip's top counts for the room")
+    h:SetSize(900, 100) BT.Place() ok(BT.win:GetWidth() == BT.MAX_W, "a raid's wide deck: not so wide that the seconds stand far from the name")
+    NS.EN.rail, RD.bbRail = keepRail, keepBB
+    RD.frame, RD.Active, UIParent.GetHeight, UIParent.GetEffectiveScale = keepF, keep.active, keepU, keepE
+
+    -- THE FOUR SIGNS: a spell the game locks is not asked for, and a cue with nothing left is not offered
+    NS.DD.LIST = keep.list
+    local open, keepOpen = {}, DC.open
+    DC.open = {}
+    _G.C_Secrets = setmetatable({ GetSpellAuraSecrecy = function(id) return open[id] and 0 or 2 end }, { __index = keep.sec })
+    local keepEnum = _G.Enum
+    _G.Enum = setmetatable({ SecrecyLevel = { NeverSecret = 0, AlwaysSecret = 1, ContextuallySecret = 2 }, SpellAuraSecrecy = false, SpellSecrecy = false }, { __index = keepEnum })
+    DC.MyTypes = function() return { Poison = true, Magic = true } end
+    ok(next(DC.Ids("reduce")) == nil and next(DC.Ids("nocure")) == nil and next(DC.Ids("noheal")) == nil and next(DC.Ids("past")) == nil and next(DC.Ids("armor")),
+       "every debuff locked: none is asked for; the armor buffs are (a buff may be picked)")
+    for _, k in ipairs({ "reduce", "nocure", "noheal", "past" }) do ok(DC.Shut(k) and not CU.ForMe(k), "not offered: " .. k) end
+    ok(not DC.Shut("cure") and not DC.Shut("mc"), "cure it and mind control are")
+    SG.list, SG.listAt = nil, nil
+    local onNow = CU.DB().on
+    CU.DB().on = {}
+    local list = SG.List()
+    CU.DB().on = onNow
+    ok(#list == 1 and list[1].key == "cure" and list[1].types.Poison and not list[1].ids, "the signs left: cure it, by its type", #list)
+    local box
+    for _, s in ipairs(RD.spokes or {}) do if s.heal and s.unit and s.en then box = s break end end
+    local opts, made = nil, DC.MakeSlot
+    DC.MakeSlot = function(_, _, filter, o) opts = { filter, o.candidateFilters } return nil, "test" end
+    local g = SG.Geo(box)
+    SG.Build(box, g, list, SG.Plan(list, "cure test", g))
+    DC.MakeSlot = made
+    ok(opts and opts[1] == "HARMFUL|RAID_PLAYER_DISPELLABLE" and opts[2].includeDispelTypes.Poison and not opts[2].includeSpellIDs,
+       "the game is asked for a type, never for a spell")
+    open[13737], DC.open = true, {}
+    ok(DC.Ids("reduce")[13737] and not DC.Shut("reduce") and CU.ForMe("reduce"), "the game opens one: its sign is back by itself")
+    _G.C_Secrets, _G.Enum, DC.open, DC.MyTypes = keep.sec, keepEnum, keepOpen, keep.types
+    SG.list, SG.listAt = nil, nil
+    _G.GetTime, NS.BOSSBOOK, _G.IsInRaid = keep.T, keep.book, keep.raid
+    RD.On = kDeckOn
+end)()
+
+-- ROLLIN: a missing buff of yours rolls in, any class (Arn, 28 Dec 2026)
+;(function()
+    local RI, RD, FU = NS.RI, NS.RD, NS.FU
+    ok(RI ~= nil, "RollIn.lua is loaded")
+    if not RI then return end
+    local d = NS.DB()
+    d.radar = d.radar or {}
+    local keep = { cf = _G.CreateFrame, class = UnitClass, aura = _G.C_UnitAuras, timer = _G.C_Timer, item = _G.GetInventoryItemID, tex = _G.GetInventoryItemTexture,
+                   ri = d.radar.rollin, sw = d.radar.sw, self = d.selfBuffs, book = {}, under = RI.Under, fi = NS.FI and NS.FI.on, mounted = _G.IsMounted }
+    for k = 1, 500 do keep.book[k] = BOOK[k] end             -- (a proxy: pairs() finds nothing in it)
+    if NS.FI then NS.FI.on = nil end
+    d.radar.sw, d.radar.rollin, d.selfBuffs = {}, nil, nil
+    local boxes, late = {}, {}
+    _G.CreateFrame = function(kind, name, parent, template)
+        local f = keep.cf(kind, name, parent, template)
+        if kind == "AuraContainer" and template == "CustomAuraContainerTemplate" then
+            boxes[#boxes + 1] = f
+            f.groups, f.enchants = {}, {}
+            function f:SetFlowLayoutPadding(l, r, t, b) self.padW, self.padH = l + r, t + b end
+            function f:AddAuraGroup(key, filter, o) self.groups[#self.groups + 1] = { key = key, filter = filter, o = o } end
+            function f:SetItemEnchantmentLayout(o) self.enchantLay = o end
+            function f:AddItemEnchantment(slot, o) self.enchants[#self.enchants + 1] = slot end
+        end
+        return f
+    end
+    _G.C_Timer = { After = function(_, fn) late[#late + 1] = fn end }
+    local function run() local l = late late = {} for _, fn in ipairs(l) do fn() end end
+    local function be(class, ...)
+        _G.UnitClass = function() return class, class end
+        for k = 1, 500 do if BOOK[k] then BOOK[k] = nil end end
+        for i, n in ipairs({ ... }) do BOOK[i] = { name = n, rank = "Rank 1", id = 90000 + i } end
+        NS.FM.BookChanged()
+        d.radar.rollin = nil
+    end
+    local function words() local out = {} for i, e in ipairs(RI.Plan()) do out[i] = RI.Word(e) end return table.concat(out, ",") end
+    local function all() local out = {} for i, e in ipairs(RI.All()) do out[i] = RI.Word(e) end return table.concat(out, ",") end
+
+    -- the switch: off for a new player, on for whoever had the old red band on, and his own word beats both
+    ok(RD.Sw("rollin") == false, "off until ticked")
+    d.radar.sw.shieldalarm = true
+    ok(RD.Sw("rollin") == true, "whoever had the red band on has it on")
+    d.radar.sw.rollin = false
+    ok(RD.Sw("rollin") == false, "until they turn it off")
+    d.radar.sw.rollin = true
+    local def
+    for _, s in ipairs(RD.SW) do if s.key == "rollin" then def = s end end
+    ok(def and def.group == "REMINDERS" and def.layout and RD.SW_OFF.rollin, "in the reminders, out of the presets' reach")
+
+    -- every class: what the spellbook holds, and nothing it does not
+    local BOOKS = {
+        SHAMAN = { { "Water Shield", "Lightning Shield", "Windfury Weapon" }, "Water Shield,Lightning Shield,Weapon Buff" },
+        PRIEST = { { "Inner Fire", "Power Word: Fortitude", "Shadowform" }, "Inner Fire,Fortitude,Shadowform" },
+        DRUID = { { "Mark of the Wild", "Thorns" }, "Mark of the Wild,Thorns" },
+        PALADIN = { { "Seal of Light", "Devotion Aura", "Righteous Fury" }, "Seal,Aura,Righteous Fury" },
+        MAGE = { { "Frost Armor", "Arcane Intellect" }, "Armor,Intellect" },
+        WARLOCK = { { "Demon Skin" }, "Armor" },
+        HUNTER = { { "Aspect of the Hawk", "Trueshot Aura" }, "Aspect,Trueshot Aura" },
+        WARRIOR = { { "Battle Shout" }, "Battle Shout" },
+        ROGUE = { { "Poisons" }, "Poison" },
+    }
+    _G.GetInventoryItemID = function() return nil end
+    for class, b in pairs(BOOKS) do
+        be(class, "Attack")
+        ok(#RI.All() == 0 and #RI.Plan() == 0, class .. ": an empty book has nothing to roll in", all() .. "|" .. words())
+        be(class, unpack(b[1]))
+        ok(all() == b[2], class .. ": its own buffs, best first", all())
+        ok(#RI.Plan() == 1 and RI.Word(RI.Plan()[1]) == b[2]:match("^[^,]+"), class .. ": starts with the first alone", words())
+    end
+    ok(RI.Can(RI.FAM.ROGUE[2]) == false, "no off hand weapon: no off hand poison")
+    _G.GetInventoryItemID = function(_, s) return s == 17 and 5 or nil end
+    be("ROGUE", "Poisons")
+    ok(all() == "Poison,Offhand Poison", "a weapon in the off hand: its poison too", all())
+    be("PRIEST", "Power Word: Fortitude")
+    local ids = RI.Ids(RI.FAM.PRIEST[2])
+    ok(ids[1001] and ids[1243] and ids[21562], "a buff somebody else may give you: every rank and the group's one count")
+
+    -- the plan: in, out, up, down, never more than fits
+    be("DRUID", "Mark of the Wild", "Omen of Clarity", "Thorns")
+    ok(words() == "Omen of Clarity", "it starts with the buff the addon watched already", words())
+    d.radar.rollin = { list = { "mark" } }
+    ok(RI.Pick("thorns", true) and words() == "Mark of the Wild,Thorns", "ticked: it stands last", words())
+    ok(RI.Move("thorns", -1) and words() == "Thorns,Mark of the Wild", "moved up", words())
+    ok(RI.Move("thorns", -1) == nil and words() == "Thorns,Mark of the Wild", "the first cannot go higher")
+    ok(RI.Pick("thorns", false) and words() == "Mark of the Wild", "ticked off", words())
+    ok(RI.Pick("mark", false) and #RI.Plan() == 0 and #RI.All() == 3, "all off stays all off")
+    STATE.inCombat = true
+    local fine, why = RI.Pick("mark", true)
+    ok(not fine and why == "after the fight" and #RI.Plan() == 0, "nothing changes in a fight")
+    STATE.inCombat = false
+    -- a buff it did not know: learned from what is on you, yours only, once
+    BOOK[9] = { name = "Nature's Grasp", rank = "Rank 1", id = 90009 }
+    BOOK[10] = { name = "Bark", rank = "Rank 1", id = 90010 }
+    NS.FM.BookChanged()
+    local on = { { name = "Nature's Grasp", sourceUnit = "player" }, { name = "Bark", sourceUnit = "party1" }, { name = "Mark of the Wild", sourceUnit = "player" },
+                 { name = "Unknown Song", sourceUnit = "player" }, { name = secret(), sourceUnit = "player" } }
+    _G.C_UnitAuras = { GetAuraDataByIndex = function(_, i) return on[i] end }
+    _G.IsMounted = function() return false end
+    ok(RI.Look() == 1 and all():find("Nature's Grasp", 1, true) and not all():find("Bark", 1, true), "learned: your own, from your book", all())
+    ok(RI.Look() == 0 and #RI.Plan() == 0, "once, and not ticked by itself")
+    for i = 1, 3 do BOOK[20 + i] = { name = "Song " .. i, rank = "Rank 1", id = 90020 + i } end
+    NS.FM.BookChanged()
+    on = { { name = "Song 1", sourceUnit = "player" }, { name = "Song 2", sourceUnit = "player" } }
+    RI.Look()
+    for _, k in ipairs({ "mark", "omen", "thorns", "spell:Song 1" }) do ok(RI.Pick(k, true), "ticked " .. k) end
+    fine, why = RI.Pick("spell:Song 2", true)
+    ok(not fine and type(why) == "string" and #RI.Plan() == RI.MOST, "one more than fits is refused, with a word", why)
+
+    -- WHERE THE GAME PUTS EACH ROW. `up` = the buffs on you; the containers sized as Blizzard's flow layout sizes them.
+    RI.Under = function() return UIParent, 500 end
+    local function solve(h, up)
+        local at = { [h] = { 0, 0, 0, 0 } }                     -- left, top, right, bottom; the host's foot is the line
+        local function size(f)
+            if f.padW then
+                local mine = false
+                for _, g in ipairs(f.groups) do for id in pairs(g.o.candidateFilters.includeSpellIDs) do if up[id] then mine = g.o.layout end end end
+                for _, s in ipairs(f.enchants) do if up["hand" .. s] then mine = f.enchantLay end end
+                return f.padW + (mine and mine.elementWidth or 0), f.padH + (mine and mine.elementHeight or 0)
+            end
+            return f.__w, f.__h
+        end
+        local function get(f)
+            if at[f] then return at[f] end
+            local p = f.points[#f.points]
+            local rel, w, h2 = get(p[2]), size(f)
+            local x = (p[3]:find("RIGHT") and rel[3] or rel[1]) + p[4]
+            local y = (p[3]:find("BOTTOM") and rel[4] or rel[2]) + p[5]
+            if p[1]:find("BOTTOM") then y = y + h2 end
+            at[f] = { x, y, x + w, y - h2 }
+            return at[f]
+        end
+        return get
+    end
+    be("DRUID", "Mark of the Wild", "Omen of Clarity", "Thorns")
+    d.radar.rollin = { list = { "mark", "omen", "thorns" } }
+    ok(#RI.Plan() == 3, "three in the plan")
+    for _, look in ipairs({ "tile", "words", "pic" }) do
+        for _, many in ipairs({ "first", "all" }) do
+            RI.Set("look", look) RI.Set("many", many)
+            local h = RI.host
+            ok(h and h.live and #h.rows == 3, look .. "/" .. many .. ": three rows built", RI.failed)
+            local bad
+            for m = 0, 7 do
+                local up, want, n = {}, {}, 0
+                for i = 1, 3 do
+                    if math.floor(m / 2 ^ (i - 1)) % 2 == 1 then up[1000 + i] = true
+                    elseif many == "all" then want[i] = n n = n + 1
+                    elseif n == 0 then want[i], n = 0, 1 end
+                end
+                local get = solve(h, up)
+                for i, row in ipairs(h.rows) do
+                    local r = get(row)
+                    if want[i] then if r[1] ~= 0 or r[4] ~= want[i] * h.h then bad = bad or ("up %d row %d at %s,%s"):format(m, i, r[1], r[4]) end
+                    elseif r[1] < RI.AWAY - 10 and r[3] > -RI.AWAY + 2000 then bad = bad or ("up %d row %d is seen at %s"):format(m, i, r[1]) end
+                end
+            end
+            ok(not bad, look .. "/" .. many .. ": only what is gone is seen, in its place, for every mix", bad)
+        end
+    end
+    -- weapons: the game's own weapon buffs, not an aura
+    be("ROGUE", "Poisons")
+    RI.Pick("poison2", true)
+    RI.Set("many", "first")
+    do
+        local h, bad = RI.host, nil
+        for m = 0, 3 do
+            local up = { hand0 = m % 2 == 1, hand1 = m >= 2 }
+            local get = solve(h, up)
+            local a, b = get(h.rows[1])[1] == 0, get(h.rows[2])[1] == 0
+            if a ~= not up.hand0 or b ~= (up.hand0 and not up.hand1) then bad = m end
+        end
+        ok(#h.rows == 2 and not bad, "poisons: the first gone one alone", bad)
+    end
+    -- what the game may move carries the game's own template, everywhere below it, and takes no clicks
+    do
+        local bad
+        local function walk(f, top)
+            if f.__template ~= RI.TEMPLATE then bad = "template" end
+            if f.__mouse then bad = "mouse" end
+            for _, s in ipairs({ "OnShow", "OnHide", "OnSizeChanged", "OnUpdate" }) do if f.GetScript and f:GetScript(s) then bad = s end end
+        end
+        local function moves(f) for _, g in ipairs(f.__animGroups or {}) do for _, a in ipairs(g.anims) do if a.kind ~= "Alpha" and a.kind ~= "Translation" then bad = a.kind end end end end
+        walk(RI.host)
+        for _, row in ipairs(RI.host.rows) do
+            walk(row)
+            for _, w in ipairs(row.wheels) do walk(w) walk(w.a) moves(w.a) if w.b then walk(w.b) moves(w.b) end end
+        end
+        ok(not bad, "frames the game moves: its template, no scripts, no mouse", bad)
+    end
+
+    -- ONE SHIELD AT A TIME: the game's own words, "Only one Elemental Shield can be active on the Shaman at any one time"
+    local shields = RI.FAM.SHAMAN
+    be("SHAMAN", "Water Shield", "Lightning Shield")
+    RI.Build()
+    ok(RI.host.__strata == "LOW" or RI.host.strata == "LOW", "behind every window of yours", tostring(RI.host.__strata or RI.host.strata))
+    d.radar.rollin.list = { "water", "lightning" }
+    ok(words() == "Water Shield", "both in an old list: only the first is asked for", words())
+    ok(RI.Pick("lightning", false) and RI.Pick("lightning", true) and words() == "Lightning Shield" and #d.radar.rollin.list == 1, "the other one ticked: it takes the first one's place", words())
+    ok(RI.Pick("water", true) and words() == "Water Shield", "and back", words())
+    -- NEVER TWICE (28 Dec 2026, Arn, with the big one and the thin red band on his screen: "still got 2")
+    do
+        local kT, kSw, arms, kArm, kAct, kDeck = NS.FS.Target, d.radar.sw.shieldalarm, 0, RD.Arm, RD.Active, RD.Deck
+        RD.Deck = function() return true end
+        NS.FS.Target = function() return "Water Shield", { 1001 } end
+        d.radar.sw.shieldalarm = true
+        RI.Build()
+        ok(RI.Stands() and RD.ShieldBandH() == 0 and not NS.SA.Want(), "the big one stands: no thin band and no room for it")
+        RD.Arm, RD.Active = function() arms = arms + 1 end, function() return true end
+        RI.laid = true
+        RI.Build()
+        ok(arms == 0, "nothing changed: the deck stays as it is", arms)
+        RI.failed = "the game would not build it"
+        ok(not RI.Stands() and RD.ShieldBandH() > 0, "the game refused it: the thin one is back")
+        RI.failed = nil
+        d.radar.sw.rollin = false
+        RI.Build()
+        ok(arms == 1, "turned off: the deck makes room for the thin one again, once", arms)
+        RI.Build()
+        ok(arms == 1, "and is not laid out over and over", arms)
+        d.radar.sw.rollin = true
+        RD.Arm, RD.Active, RD.Deck, RI.laid = kArm, kAct, kDeck, nil
+        NS.FS.Target, d.radar.sw.shieldalarm = kT, kSw
+        RI.Build()
+    end
+    d.radar.rollin.list = nil
+    shields[1].one, shields[2].one = nil, nil                -- (from here they stand for any two buffs)
+    -- the looks
+    be("SHAMAN", "Water Shield", "Lightning Shield")
+    RI.Set("look", "tile")
+    local h = RI.host
+    local row = h.rows[1]
+    local bar = row.wheels[1]
+    -- THE WHOLE BAR IS ONE PIECE (28 Dec 2026, Arn: "look how cleaner the old one looks, the new lettters look so bad", then "dont do every letter roll the whole bar rolls as if its one letter")
+    ok(#row.wheels == 1 and row.word == "WATER SHIELD" and bar.a.text.__text == "WATER SHIELD" and bar.b == nil, "one piece, not a wheel a letter", #row.wheels)
+    ok(bar.__w == row.__w and bar.points[1][4] == 0 and bar.__h >= row.__h - 4 and bar.a.ground.__parent == bar.a, "as wide as the row, and its ground rolls with the words", bar.__w)
+    ok(bar.a.text.__fontFile == NS.SA.FONT and bar.a.text.__flags == "OUTLINE", "the old band's letters")
+    do
+        be("PRIEST", "Power Word: Fortitude") be("PRIEST", "Power Word: Fortitude", "Shadowform")
+        _G.__RULER = function(fs) return #(fs.__text or "") * (fs.__size or 10) * 0.66 end
+        local long = RI.Row(RI.host, { key = "x", word = "Blessing of Sanctuary" }, { look = "tile", w = 320, h = 46, k = 1, first = true })
+        local size = long.wheels[1].a.text.__size
+        ok(size < 30 and #"Blessing of Sanctuary" * size * 0.66 <= 320 - 24, "a long name: smaller letters, inside the bar", size)
+        local thin = RI.Row(RI.host, { key = "x", word = "Aura" }, { look = "tile", w = 320, h = 46, k = 1 })
+        ok(thin.wheels[1].a.text.__flags == "" and thin.wheels[1].a.text.__size >= 28, "dark letters: no black line round them")
+        _G.__RULER = nil
+        be("SHAMAN", "Water Shield", "Lightning Shield") RI.Build()
+        h = RI.host row = h.rows[1]
+    end
+    -- WHAT THE CLIENT REALLY DRAWS at a moment (measured live): alpha = the last step that said one, slides add up; before a step has begun it says nothing
+    local function at(f, t)
+        local g = f.__animGroups[1]
+        local steps, all = {}, 0
+        for _, a in ipairs(g.anims) do
+            local s = steps[a.order] or { len = 0 }
+            steps[a.order] = s
+            s[#s + 1], s.len = a, math.max(s.len, a.startDelay + a.duration + a.endDelay)
+        end
+        for _, s in ipairs(steps) do all = all + s.len end
+        if g.looping then t = t % all end
+        local alpha, y = f.__alpha or 1, 0
+        if t >= all and not g.looping then return alpha, 0, all end      -- (over: as it was built)
+        for _, s in ipairs(steps) do
+            for _, a in ipairs(s) do
+                local p = math.max(0, math.min(1, (t - a.startDelay) / a.duration))
+                if t >= a.startDelay then if a.kind == "Alpha" then alpha = a.from + (a.to - a.from) * p else y = y + a.offset[2] * p end end
+            end
+            t = t - s.len
+            if t < 0 then break end
+        end
+        return alpha, y, all
+    end
+    do
+        local g = row.wheels[1]
+        ok(#g.groups == 1 and not g.groups[1].looping, "once: one side, no loop")
+        local a0, y0 = at(g.a, RI.JUMP)
+        local a1 = at(g.a, RI.JUMP + RI.ROLL / 2)
+        local a2, y2, all = at(g.a, RI.JUMP + RI.ROLL - 1e-6)
+        ok(a0 == 0 and y0 > 0 and a1 > 0.4 and a1 < 0.6 and a2 > 0.99 and math.abs(y2) < 0.01, "from above, unseen; drops in; stands at its place", a0 .. " " .. a1 .. " " .. a2 .. " " .. y2)
+        ok(math.abs(all - (RI.JUMP + RI.ROLL)) < 1e-6 and (at(g.a, 99)) == 1, "and it stays")
+    end
+    RI.Set("again", "keep")
+    row = RI.host.rows[1]
+    do
+        local w = row.wheels[1]
+        ok(#w.groups == 2 and not w.groups[1].looping and w.groups[2].looping == "REPEAT", "keep flashing: it rolls in once, and flashes until it goes")
+        local lo, hi, moved, ups = 1, 0, 0, 0
+        local was
+        for ms = 0, 4000, 10 do
+            local a, y = at(w, ms / 1000)
+            lo, hi, moved = math.min(lo, a), math.max(hi, a), math.max(moved, math.abs(y))
+            if was and was < 0.5 and a >= 0.5 then ups = ups + 1 end
+            was = a
+        end
+        ok(lo < 0.3 and lo > 0.1 and hi > 0.98 and moved == 0, "dark and bright, never gone, never moving", lo .. " " .. hi .. " " .. moved)
+        ok(ups / 4 >= 1 and ups / 4 < 3, "under three times a second: safe for the eyes", ups / 4)
+        ok(select(3, at(w.a, 0)) == RI.JUMP + RI.ROLL, "the roll itself as before")
+    end
+    RI.Set("look", "words")
+    row = RI.host.rows[1]
+    ok(#row.wheels == 1 and row.wheels[1].a.text.__text == "WATER SHIELD", "words: the name, nothing else to read")
+    RI.Set("look", "pic")
+    do local f = RI.host.rows[1].wheels[1]
+        ok(#RI.host.rows[1].wheels == 1 and f.a.icon.__parent == f.a and not f.a.text and f.__w == f.__h and f.a.icon.__w < f.__w, "picture: the picture alone, its colour round it, no words") end
+    RI.Set("look", "nonsense")
+    ok(RI.Get("look") == "tile", "a word it does not know reads as the first look")
+    local before = #boxes
+    RI.Build()
+    ok(#boxes == before, "the same again builds nothing")
+
+    -- when it is seen, and when it rolls
+    RI.Set("again", "once") RI.Set("when", "fight")
+    RI.Listen()
+    h = RI.host
+    local function rolling() return h.rows[1].wheels[1].groups[1].playing end
+    ok(h.__alpha == 0 and not rolling(), "out of a fight: unseen")
+    STATE.inCombat = true
+    fire(RI.ev, "PLAYER_REGEN_DISABLED")
+    ok(h.__alpha == 1 and rolling(), "the pull: seen, and it rolls")
+    h.rows[1].wheels[1].groups[1].playing = false
+    fire(RI.ev, "COMBAT_TEXT_UPDATE", "DAMAGE")
+    ok(not rolling(), "a hit does not roll it")
+    fire(RI.ev, "COMBAT_TEXT_UPDATE", secret())
+    ok(not rolling(), "a hidden word does not either")
+    fire(RI.ev, "COMBAT_TEXT_UPDATE", "SPELL_AURA_END")
+    ok(rolling(), "a buff of yours ran out: it rolls")
+    fire(RI.ev, "PLAYER_DEAD")
+    ok(h.__alpha == 0 and not rolling(), "dead: gone")
+    STATE.dead = {}
+    fire(RI.ev, "PLAYER_UNGHOST")
+    ok(h.__alpha == 1, "alive: back")
+    before = #boxes
+    ok(RI.Build() == false and RI.late and #boxes == before, "nothing is built in a fight")
+    STATE.inCombat = false
+    fire(RI.ev, "PLAYER_REGEN_ENABLED")
+    ok(h.__alpha == 0 and not RI.late, "after the fight: gone, and what waited is built")
+    RI.Set("when", "always")
+    ok(RI.host.__alpha == 1, "always: seen out of a fight")
+    RI.Pick("lightning", true)
+    h = RI.host
+    h.rows[1].wheels[1].groups[1].playing = false
+    fire(RI.ev, "UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 4242)
+    ok(not rolling(), "another spell of yours: it stands")
+    fire(RI.ev, "UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 1001)
+    ok(rolling(), "you cast the first: the next one rolls in")
+
+    -- the lines over the deck leave it its room, only while its letters stand there
+    ok(RI.Room() > 0, "room for one row", RI.Room())
+    local one = RI.Room()
+    RI.Set("many", "all")
+    ok(RI.Room() > one * 1.5, "all of them: room for each")
+    RI.Set("look", "words")
+    ok(RI.Room() == 0, "over the character: no room asked")
+    RI.Set("look", "tile") RI.Set("many", "first") RI.Set("when", "fight")
+    ok(RI.Room() == 0, "unseen: none either")
+
+    -- show me: every step of the plan, then as it was
+    RI.Set("when", "always")
+    local n = RI.Try()
+    ok(n == 2 and RI.host.__alpha == 0 and RI.demo.rows[1]:IsShown() and not RI.demo.rows[2]:IsShown(), "show me: the first gone one alone, the real one waits")
+    local demo = RI.demo.rows
+    run()
+    ok(not demo[1]:IsShown() and demo[2]:IsShown(), "cast: the next")
+    run()
+    ok(RI.try == nil and #RI.demo.rows == 0 and RI.host.__alpha == 1, "then the real one again")
+    RI.Try()
+    STATE.inCombat = true
+    fire(RI.ev, "PLAYER_REGEN_DISABLED")
+    ok(RI.try == nil and #RI.demo.rows == 0, "a pull ends it")
+    STATE.inCombat = false
+    fire(RI.ev, "PLAYER_REGEN_ENABLED")
+    late = {}
+
+    -- THE PROBE'S OWN LOOK AT EVERY SETTING: nothing of yours changes ("i dont want to turn on every setting by hand")
+    do
+        local function kept() local o = {} for _, k in ipairs({ "look", "again", "when", "many" }) do o[#o + 1] = tostring(d.radar.rollin[k]) end return table.concat(o, " ") .. " " .. table.concat(d.radar.rollin.list or {}, ",") end
+        local was = kept()
+        RI.Pick("lightning", false)
+        local list = kept()
+        SlashCmdList.BISHEALING("rollin over look=pic again=keep many=all when=always list=all")
+        ok(RI.Get("look") == "pic" and RI.Get("again") == "keep" and #RI.Plan() == #RI.All() and #RI.host.rows == #RI.All() and RI.host.__alpha == 1, "over: every setting tried, every buff of the class", #RI.host.rows)
+        ok(kept() == list, "and none of it saved", kept())
+        d.radar.sw.rollin = false RI.Build() ok(RI.host.live, "with the switch off too") d.radar.sw.rollin = true
+        SlashCmdList.BISHEALING("rollin over look=words") ok(RI.Get("look") == "words" and #RI.Plan() == 1, "the next one starts from yours")
+        STATE.inCombat = true SlashCmdList.BISHEALING("rollin over look=pic") ok(RI.Get("look") == "words", "never in a fight") STATE.inCombat = false
+        do      -- a pull in the middle of it
+            d.radar.sw.rollin = false STATE.inCombat = true fire(RI.ev, "PLAYER_REGEN_DISABLED") ok(RI.host.__alpha == 0, "a pull, yours is off: nothing in the fight")
+            STATE.inCombat = false fire(RI.ev, "PLAYER_REGEN_ENABLED") ok(RI.over == nil and not RI.host.live, "after it: off, as it was") d.radar.sw.rollin = true RI.Build()
+            SlashCmdList.BISHEALING("rollin over look=words when=always") STATE.inCombat = true fire(RI.ev, "PLAYER_REGEN_DISABLED") ok(RI.host.__alpha == 1, "yours is on: you are still told")
+            STATE.inCombat = false fire(RI.ev, "PLAYER_REGEN_ENABLED") ok(RI.over == nil and RI.host.look == "tile", "and your own look again", RI.host.look)
+        end
+        SlashCmdList.BISHEALING("rollin over none") ok(RI.over == nil and RI.Get("look") == "tile" and kept() == list, "and back")
+        SlashCmdList.BISHEALING("rollin over look=words") RI.Set("look", "tile") ok(RI.over == nil, "your own press ends it")
+        RI.Pick("lightning", true) ok(kept() == was, "as it was", kept())
+    end
+    -- the page
+    NS.CU.Open("buffs")
+    local p = RI.page
+    ok(p and p:IsShown() and p.rows[1]:IsShown() and p.rows[1].text.__text == "1. Water Shield" and p.rows[2].text.__text == "2. Lightning Shield" and not p.rows[3]:IsShown(),
+       "the BUFFS tab: the plan, numbered", p and p.rows[1].text.__text)
+    do
+        local was = NS.CU.On
+        NS.CU.On = function() return false end
+        NS.CU.Paint()
+        ok(NS.CU.card.note.__text == "", "no cue's note on this page", NS.CU.card.note.__text)
+        NS.CU.On = was
+    end
+    p.rows[2].up:GetScript("OnClick")(p.rows[2].up)
+    ok(p.rows[1].text.__text == "1. Lightning Shield" and RI.host.rows[1].key == "lightning", "its arrow moves it, there and on the screen")
+    p.rows[2]:GetScript("OnClick")(p.rows[2])
+    ok(p.rows[2].text.__text == "Water Shield" and #RI.host.rows == 1, "a click takes it out")
+    shields[1].one, shields[2].one = "shield", "shield"
+    for _, b in ipairs(p.opts) do if b.opt == "look" and b.value == "pic" then b:GetScript("OnClick")(b) end end
+    ok(RI.Get("look") == "pic" and RI.host.look == "pic", "a look is one click")
+    do
+        local foot, low = p.status.points[1][5] + 24, 0
+        for _, b in ipairs(p.opts) do low = math.max(low, -b.points[1][5] + b.__h) end
+        low = math.max(low, -p.try.points[1][5] + p.try.__h, 20 + RI.ROWS * 21)
+        ok(low + foot <= NS.CU.CARD_H - 24, "nothing on the page runs into its last line", low .. " + " .. foot)
+    end
+    p.sw:GetScript("OnClick")(p.sw)
+    ok(not RD.Sw("rollin") and not RI.host.live and p.sw.text.__text:find("off"), "off: the game stops looking")
+    local dead = true
+    for _, c in ipairs(boxes) do if c.enabled then dead = false end end
+    ok(dead and not RI.ev.on and not RI.ev.__events.PLAYER_REGEN_DISABLED and not RI.ev.__events.COMBAT_TEXT_UPDATE,
+       "every container of it asleep, and it hears nothing")
+    NS.CU.Close()
+    SlashCmdList.BISHEALING("rollin on")
+    ok(RD.Sw("rollin") and RI.host.live, "/bish rollin on")
+
+    -- a game without it says so and breaks nothing
+    local was = _G.CreateFrame
+    _G.CreateFrame = function(kind, nm, parent, template) if template == RI.TEMPLATE then error("no such template") end return was(kind, nm, parent, template) end
+    RI.Set("look", "words")
+    ok(RI.failed and not RI.host.live and RI.Report():find(RI.failed, 1, true), "a game without the template: it says so", RI.failed)
+    _G.CreateFrame = keep.cf
+    RD.SetSw("rollin", false)
+    RI.Build() RI.Listen()
+    ok(not RI.host.live, "off again")
+    -- as it was
+    for k = 1, 500 do if BOOK[k] or keep.book[k] then BOOK[k] = keep.book[k] end end
+    _G.UnitClass, _G.C_UnitAuras, _G.C_Timer, _G.GetInventoryItemID, _G.GetInventoryItemTexture, _G.IsMounted = keep.class, keep.aura, keep.timer, keep.item, keep.tex, keep.mounted
+    d.radar.rollin, d.radar.sw, d.selfBuffs, RI.Under, RI.armed, RI.failed = keep.ri, keep.sw, keep.self, keep.under, nil, nil
+    if NS.FI then NS.FI.on = keep.fi end
+    NS.FM.BookChanged()
+end)()
+
+-- TOPROW: your charges on top of the deck, and the cue the game paints (Arn, 28 Dec 2026)
+;(function()
+    local RD, RU, TP, RI = NS.RD, NS.RU, NS.TP, NS.RI
+    ok(TP ~= nil, "TopRow.lua is loaded")
+    if not TP then return end
+    local d = NS.DB()
+    d.radar = d.radar or {}
+    local kLook, kOld, kSwt, kRoll, kCls, kFi = d.look, RU.old, d.radar.sw, d.radar.rollin, UnitClass, NS.FI and NS.FI.on
+    local kBook = {}
+    for i = 1, 500 do kBook[i] = BOOK[i] end
+    d.look, RU.old, d.radar.sw, d.radar.rollin = "radar", false, nil, nil
+    if NS.FI then NS.FI.on = nil end
+    local kHid, kDisc = d.radar.hidden, RD.FORCE_DISC
+    d.radar.hidden, RD.FORCE_DISC = nil, false
+    RD.Apply()
+    local cls = "SHAMAN"
+    _G.UnitClass = function(u) if u == "player" then return cls, cls end return kCls(u) end
+    local function book(...)
+        for i = 1, 500 do if BOOK[i] then BOOK[i] = nil end end
+        BOOK[1] = { name = "Attack", rank = "" }
+        for i, n in ipairs({ ... }) do BOOK[69 + i] = { name = n, rank = "Rank 1" } end
+        NS.FM.BookChanged()
+        RD.Arm()
+    end
+    -- THE BUTTON
+    do
+        local kSU, kEn, kCC, kNew = C_StringUtil, _G.Enum, C_CurveUtil, CreateColor
+        _G.C_StringUtil = { CreateNumericRuleFormatter = function() return { SetBreakpoints = function(self, p) self.points = p end } end }
+        _G.Enum = setmetatable({ NumericRuleFormatRounding = { Up = 1 }, DurationTextBindingProperty = { RemainingDuration = 0 }, LuaCurveType = { Step = 2 },
+            StatusBarTimerDirection = { ElapsedTime = 0, RemainingTime = 1 } }, { __index = kEn })
+        _G.CreateColor = function(r, g, b, a) return { r = r, g = g, b = b, a = a, GetRGBA = function() return r, g, b, a end } end
+        _G.C_CurveUtil = setmetatable({ CreateColorCurve = function() return { at = {}, SetType = function(self, t) self.kind = t end, AddPoint = function(self, x, c) self.at[#self.at + 1] = { x, c } end } end }, { __index = kCC })
+        if TP.b then TP.b.sig, TP.b.kept = nil, nil end
+        book("Water Shield", "Windfury Weapon", "Riptide", "Chain Heal")
+        local b, M = TP.b, RU.sizes
+        ok(TP.stands and b:IsShown() and b.spell == "Water Shield", "a shaman's shield stands on top")
+        ok(b:GetAttribute("*type1") == "macro" and b:GetAttribute("*macrotext1") == "/cast Water Shield" and b.__secure, "a click casts it")
+        local function has(b0) for _, g in ipairs(RU.Buttons()) do for _, it in ipairs(g.items) do if it.b == b0 then return true end end end return false end
+        ok(not has(RD.shield) and not RD.shield:IsShown(), "and its button is gone from the mini action bars")
+        local function edges(f) local q = f.points[1] return q[4] / M.u, -q[5] / M.u, (q[4] + f.__w) / M.u, (-q[5] + f.__h) / M.u end
+        local l, t, r, foot = edges(b)
+        local sl, st, sr = edges(RU.strip)
+        ok(math.abs(l - sl) < 0.02 and math.abs(r - sr) < 0.02 and math.abs(st - foot - M.gap) < 0.02, "edge on edge with the mana under it, one gap between", foot .. " " .. st)
+        ok(math.abs(t - math.floor(t + 0.5)) < 0.01 and math.abs((foot - t) - TP.High(M)) < 0.02, "on whole pixels")
+        ok(#b.covers == 3, "three of the game's own over it")
+        local full, last, word = b.covers[1].slot, b.covers[2].slot, b.covers[3].slot
+        ok(full.filter == "HELPFUL" and full.opts.candidateFilters.includeSpellIDs[1070] and full.__w == b.__w and full.__h == b.__h and full.clicks == false, "the first hides the red whole while it is up, and lets the click through")
+        local tm = full.timeOpts
+        ok(full.timeText == full.tp.time and tm.textFormatter.points[2].format == "%.0f m" and tm.textFormatter.points[2].components[1].div == 60, "the time, in minutes")
+        ok(tm.textColor.curve.kind == 2 and tm.textColor.curve.at[2][1] == TP.SOON and tm.textColor.curve.at[1][2].r == TP.AMBER[1] and tm.textColor.curve.at[2][2].b == RU.INK[3], "amber in its last minute")
+        ok(full.timeBar == full.tp.bar and full.timeBarOpts.direction == 1 and full.pic == nil, "the line runs out behind the name")
+        local n = full.countOpts.formatter.points
+        ok(n[1].format == "" and n[2].threshold == 2 and n[2].format:find("%.0f", 1, true), "two charges and more: how many")
+        local am = last.countOpts.formatter.points
+        ok(last.__w < b.__w and am[1].format == "" and am[2].threshold == 1 and am[2].format:find(":255:175:61|t", 1, true) and am[3].format == "", "the last charge: the time's place turns amber", am[2].format)
+        ok(last.countText.__parent.__clips and last.countText.__parent.__level > full.tp.time.__parent.__level, "cut to its place, over the time")
+        local wd = word.countOpts.formatter.points
+        ok(wd[2].format == "1 charge" and wd[1].format == "" and wd[3].format == "" and word.countText.__parent.__level > last.countText.__parent.__level, "and says so on it")
+        -- (29 Dec, Arn: "dont like how much the font changes center it in the bar")
+        local up, g1 = full.tp.word, b.word
+        ok(g1.__text == "Water Shield" and up.__text == "Water Shield" and g1.__fontFile == RU.FONT and up.__fontFile == RU.FONT and g1.__size == up.__size, "gone or up: the same name in the same letters", tostring(g1.__size) .. " " .. tostring(up.__size))
+        ok(g1.points[1][1] == "CENTER" and up.points[1][1] == "CENTER" and g1.points[1][4] == up.points[1][4], "in the same spot", tostring(g1.points[1][4]) .. " " .. tostring(up.points[1][4]))
+        do
+            local M, fs = { u = 1 }, { SetFont = function(f, _, s) f.s = s end, SetText = function(f, t) f.t = t end, GetStringWidth = function(f) return #f.t * f.s / 2 end }
+            local g = { h = 24, pad = 5, chip = 80, px = 14 }
+            local p, x = TP.Fit(fs, "Water Shield", 430, g, M) ok(p == 14 and x == 0, "room enough: the very middle", p .. " " .. x)
+            p, x = TP.Fit(fs, "Water Shield", 220, g, M) ok(p == 14 and x == -17, "a narrow bar: beside the time, never under it", p .. " " .. x)
+            p, x = TP.Fit(fs, "Water Shield", 180, g, M) ok(p == 11 and x == -28, "narrower: smaller letters, never under what can be read", p .. " " .. x)
+        end
+        do
+            local g = TP.ground
+            local a, z = g.points[#g.points - 1], g.points[#g.points]
+            ok(g.__shown and -a[5] / M.u == t - TP.ROUND and a[4] / M.u == l - TP.ROUND and z[4] / M.u == r + TP.ROUND and z[1] == "BOTTOMRIGHT" and z[3] == "BOTTOMLEFT" and z[5] == 0,
+               "one dark ground behind it all, from over the button on top to the window's foot", ("%g %g"):format(a[5], t))
+            local p = CreateFrame("Frame")
+            local _, row = RD.SW_AFTER.ground(p, 0, "x")
+            ok(#row.b == 3 and row.b[1].under.__shown and not row.b[2].under.__shown, "three ways, all of it at first")
+            row.b[2]:GetScript("OnClick")(row.b[2])
+            ok(d.radar.ground == "thin" and row.b[2].under.__shown and g.__color[4] == 0.5, "see-through", g.__color and g.__color[4])
+            row.b[3]:GetScript("OnClick")(row.b[3])
+            local z1, z2 = g.points[#g.points - 1], g.points[#g.points]
+            local top, foot = math.huge, 0
+            for _, sp in ipairs(RD.spokes) do if sp.ru and sp.deckPlate:IsShown() then
+                local q = sp.deckPlate.points[1] top = math.min(top, -q[5]) foot = math.max(foot, -q[5] + sp.deckPlate.__h) end end
+            ok(math.abs(-z1[5] - (top - TP.ROUND * M.u)) < 0.1 and math.abs(-z2[5] - (foot + TP.ROUND * M.u)) < 0.1 and z2[3] == "TOPLEFT", "only behind the boxes", ("%g %g / %g %g"):format(z1[5], z2[5], top, foot))
+            row.b[1]:GetScript("OnClick")(row.b[1])
+            ok(d.radar.ground == nil, "all of it again: nothing kept")
+            RD.SetSw("ground", false) RD.Arm() ok(not g.__shown, "off by its switch")
+            RD.SetSw("ground", true) RD.Arm() ok(g.__shown, "and on")
+        end
+        do      -- a buff's picture behind a name: never on its letters ("Longna(icon)me")
+            local sp
+            for _, q in ipairs(RD.spokes) do if not sp and q.ru and q.deckTag and q.deckTag.ru then sp = q end end
+            local g, row = sp.deckTag, CreateFrame("Frame")
+            local kLead, kText, kPic, kUnit = g.ru.lead, g.text.__text, g.ru.pic, sp.unit
+            g.ru.pic, sp.unit = nil, "party1"
+            local function at(name, lead) g.text:SetText(name) g.ru.lead = lead NS.DC.PlaceRow(sp, row) local q = row.points[#row.points] return q[4], q[5] end
+            local x, y = at("Bibi", 10)
+            ok(math.abs(x - (g.nameX + g.text:GetStringWidth() + 6 * M.u)) < 0.01 and y == -M.u, "a short name: right after it", x)
+            local kNum, kRoom = g.numOn, NS.YO.Room
+            g.numOn, NS.YO.Room = true, function() return 21 end
+            x = at("Bibi", 10)
+            ok(math.abs(x - (g.nameX + g.text:GetStringWidth() + (6 + 21) * M.u)) < 0.01, "his missing health stands there: after the number, never on it", x)
+            g.numOn, NS.YO.Room = kNum, kRoom
+            do      -- a hidden name's width cannot be asked: as long as it may be
+                local kW = g.text.GetStringWidth
+                g.text.GetStringWidth = function() return secretNumber() end
+                x = at("Bibi", 10)
+                ok(x == M.u or x >= g.nameX + g.ru.room, "a name the game hides: never on its letters", x)
+                g.text.GetStringWidth = kW
+            end
+            do      -- THE WORDS OF A BUTTON: beside the deck, never over a health (29 Dec, the potion's tooltip over five people)
+                local T, f, U = GameTooltip, RD.frame, UIParent
+                local kT, kR, kE = { T.SetPoint, T.ClearAllPoints, T.SetOwner }, rawget(f, "GetRight"), rawget(U, "GetRight")
+                local at2, how, r = nil, nil, 800
+                T.ClearAllPoints = function() at2 = nil end
+                T.SetPoint = function(_, ...) at2 = { ... } end
+                T.SetOwner = function(_, _, a) how = a TIP.lines = {} end
+                f.GetRight = function() return r end
+                U.GetRight = function() return 1920 end
+                ok(RD.TipAt(f) == "right" and how == "ANCHOR_NONE" and at2[1] == "BOTTOMLEFT" and at2[2] == f and at2[3] == "BOTTOMRIGHT", "at the deck's foot, right of it")
+                r = 1900 / f:GetEffectiveScale()
+                ok(RD.TipAt(f) == "left" and at2[1] == "BOTTOMRIGHT" and at2[3] == "BOTTOMLEFT", "no room there: left")
+                r, at2 = 800, nil
+                local n = 0
+                for _, b in ipairs({ RD.potion, RD.tide, RD.shield, RD.res }) do
+                    local hear = b and b.tip and b:GetScript("OnEnter")
+                    if hear then n, at2 = n + 1, nil hear(b) ok(at2 and at2[2] == f, "a tool's words: there") end
+                end
+                ok(n >= 1, "(some tools have words)", n)
+                RU.old = true
+                ok(RD.TipAt(f, "ANCHOR_TOP") == "old" and how == "ANCHOR_TOP", "the old deck: as it was")
+                RU.old = false
+                T.SetPoint, T.ClearAllPoints, T.SetOwner = kT[1], kT[2], kT[3]
+                f.GetRight, U.GetRight = kR, kE
+            end
+            x, y = at(("Longname"):rep(9), 10)
+            ok(x == M.u and y == -M.u, "a long one keeps its letters: on the group's number", x)
+            g.ru.pic = 40
+            x, y = at(("Longname"):rep(9), 0)
+            ok(x == 40 * M.u and y == -M.u, "no number there: the place kept for it at the tag's end", x)
+            x = at("Bibi", 0)
+            ok(x < 40 * M.u, "a short name there: right after it", x)
+            sp.unit = "targettarget"
+            x = at("Bibi", 0)
+            ok(x == 40 * M.u, "a target's box: always there, its name changes in a fight", x)
+            sp.unit = kUnit
+            g.ru.lead, g.ru.pic = kLead, kPic g.text:SetText(kText or "")
+            local DC, kKinds, kGroup = NS.DC, NS.DC.Kinds, sp.unit
+            DC.Kinds = function() return { "armor" } end
+            local keeps = {}
+            for i, u in ipairs({ "party1", "target", "targettarget", "party1target", "raid7targettarget" }) do keeps[i] = tostring(DC.Keeps({ unit = u })) end
+            ok(table.concat(keeps, " ") == "true true true false true", "who keeps a place: never a tank's enemy", table.concat(keeps, " "))
+            local c = RU.Cuts(M, 0, 0, 110, 62)
+            local gKind = sp.room
+            sp.unit = "targettarget"
+            local tag = RU.Tag(sp, M, c, nil, nil)
+            local wide = math.floor(110 * RU.NAME_SHARE)
+            ok(tag.ru.pic and tag.ru.pic + M.tag - 2 <= wide and tag.nameX + tag.ru.room < tag.ru.pic * M.u, "the name stops before it, it stands inside the tag", tostring(tag.ru.pic))
+            -- a pet: the paw before its name, the same place at the tag's end
+            sp.unit = "pet"
+            tag = RU.Tag(sp, M, c, nil, true)
+            ok(tag.ru.lead > 0 and tag.ru.pic == wide - M.tag + 1 and tag.nameX + tag.ru.room < tag.ru.pic * M.u, "a pet's box keeps that place too", tostring(tag.ru.pic))
+            x = at("Bibi", tag.ru.lead)
+            ok(x == tag.ru.pic * M.u, "and the picture always stands there: pets come and go in a fight", x)
+            -- another name in the same box: the picture moves with it, in a fight only after it
+            sp.unit = "party1"
+            tag = RU.Tag(sp, M, c, 1, nil)
+            local kBox, kDc, kPlace, moved = RD.BoxName, sp.dc, DC.PlaceRow, 0
+            local said = "Bibi"
+            RD.BoxName = function() return said end
+            DC.PlaceRow = function() moved = moved + 1 return "name" end
+            sp.dc = { row = CreateFrame("Frame") }
+            RU.Name(sp) moved = 0
+            RU.Name(sp)
+            ok(moved == 0, "the same name: nothing to do", moved)
+            said = "Zippeli" RU.Name(sp)
+            ok(moved == 1 and sp.dc.ru == tag.ru, "a longer name: the picture moves along", moved)
+            STATE.inCombat = true
+            said = "Bo" RU.Name(sp)
+            ok(moved == 1 and sp.dc.ru == nil, "in a fight it waits", moved)
+            STATE.inCombat = false
+            DC.PlaceRow = kPlace
+            -- (the first repaint after the fight: DC.Arm)
+            local CU, kCu, n = NS.CU, NS.CU.On, 0
+            CU.On = function(key) return key == "armor" end
+            DC.Kinds, sp.dc = kKinds, nil
+            DC.Arm(sp)
+            ok(sp.dc and sp.dc.row, "(a row to try it on)")
+            DC.PlaceRow = function() n = n + 1 return "name" end
+            sp.dc.ru = nil STATE.inCombat = true DC.Arm(sp)
+            ok(n == 0, "a repaint in the fight leaves it", n)
+            STATE.inCombat = false DC.Arm(sp)
+            ok(n == 1 and sp.dc.ru == sp.deckTag.ru, "the first one after it puts it right", n)
+            sp.dc.ru = nil
+            CU.On = function() return false end
+            said = "Another" RU.Name(sp)
+            ok(n == 1 and sp.dc.ru == nil, "a row switched off is left alone", n)
+            DC.PlaceRow, CU.On = kPlace, kCu
+            sp.dc, RD.BoxName, sp.unit = kDc, kBox, "targettarget"
+            DC.Kinds = function() return {} end
+            local full = RU.Tag(sp, M, c, nil, nil).ru.room
+            ok(full > (wide - M.tag) * M.u - 8 * M.u and not sp.deckTag.ru.pic, "no such cue switched on: the name has the room", full)
+            DC.Kinds, sp.unit, sp.room = kKinds, kUnit, gKind
+            RD.Arm()
+        end
+        do      -- WHAT LIGHTS FILLS ITS WHOLE PIECE, SPLIT BEFORE THE FIGHT; nothing to do = the resource bar (28 Dec, Arn)
+            local FG, FA, KG = NS.FG, NS.FA, NS.KG
+            local kK, kC, kCu, kP, kN = FG.KickSpell, FG.KickCast, FA.Cures, KG.Protected, #RD.spokes
+            local M
+            local function lay(kick, cures)
+                FG.KickSpell, FG.KickCast = function() return kick end, function() return kick end
+                FA.Cures = function()
+                    local out = {}
+                    for i, t in ipairs(cures) do out[i] = { name = "Cure " .. t, types = { [t] = true } } end
+                    return out
+                end
+                RD.Arm()
+                M = RU.sizes
+                local sp
+                for _, q in ipairs(RD.spokes) do if q.unit == "player" and q.ru and q.heal:IsShown() then sp = q end end
+                return sp
+            end
+            local sp = lay("Earth Shock", {})
+            local w = sp and math.floor(sp.heal.__w / M.u + 0.5) or 0
+            ok(sp and sp.kickPx and math.abs(sp.bogey.wide - w * M.u) < 0.01 and not sp.rowCut, "only an interrupt: the whole bar", sp and sp.bogey.wide)
+            ok(sp.bogey.deckWord.__text == "Earth Shock" and not sp.bogey.deckIcon:IsShown(), "its name on it, no picture", sp.bogey.deckWord.__text)
+            do      -- a name too long for its piece (a mage's Counterspell): a short word, never a strip of its picture
+                local kKS2, M2 = NS.FG.KickSpell, NS.RU.sizes
+                NS.FG.KickSpell = function() return "Counterspell" end
+                NS.RU.KickDress(sp.bogey, M2, 50)
+                ok(sp.bogey.deckWord.__text == "Kick" and not sp.bogey.deckIcon:IsShown(), "too long for its piece: Kick, no picture", sp.bogey.deckWord.__text)
+                NS.FG.KickSpell = kKS2
+                RD.Arm()
+            end
+            ok(sp.foot.pct.points[1][4] == 5 * M.u, "the number at the left end")
+            sp = lay("Earth Shock", { "Poison" })
+            local q = sp.cures[1]
+            ok(math.abs(sp.bogey.wide + q.want.w * M.u - w * M.u) < 0.01 and math.abs(sp.bogey.wide - q.want.w * M.u) <= M.u + 0.01, "both: half and half, nothing between", sp.bogey.wide .. " " .. q.want.w * M.u)
+            local first = q.container
+            ok(first and first.__shown ~= false and first.unit == sp.unit, "the game shows the cure", first and first.unit)
+            sp = lay("Earth Shock", { "Poison", "Disease" })
+            q = sp.cures[1]
+            ok(q.want.w + sp.cures[2].want.w == math.floor(w - sp.bogey.wide / M.u + 0.5) and q.container ~= first and first.__shown == false, "two cures share the cures' half; the old size is put away", q.want.w)
+            local fr = CreateFrame("Frame")
+            ok(RU.CureLike(fr, q).text.__text == "PSN" and fr.ruFace.pic == nil, "too narrow for a name: three letters, no picture", fr.ruFace.text.__text)
+            local marks = RU.marks
+            STATE.inCombat = true
+            q.want.w = q.want.w + 4
+            ok(RU.CureMark(sp, 1, q) == false and RU.marks == marks, "nothing is made in a fight")
+            STATE.inCombat = false
+            q.want.w = q.want.w - 4
+            sp = lay("Earth Shock", { "Poison" })
+            ok(sp.cures[1].container == first and first.__shown ~= false and RU.marks == marks, "a size it had before comes back, nothing new made", RU.marks - marks)
+            do                                                     -- pressed (29 Dec 2026, live: the game's button may not be touched again)
+                local c = sp.cures[1]
+                local press, let = c.box.__scripts.OnMouseDown, c.box.__scripts.OnMouseUp
+                ok(c.psDip and not c.psDip:IsShown() and c.psDip.__w == c.want.w * M.u, "a real box's cure has its pressed look", c.psDip and c.psDip.__w)
+                if press then press(c.box, "LeftButton") ok(c.psDip:IsShown(), "in") let(c.box, "LeftButton") ok(not c.psDip:IsShown(), "out") end
+                RD.SetSw("pressrow", false) sp = lay("Earth Shock", { "Poison" }) ok(sp.cures[1].container ~= first and first.__shown == false, "another look: another button of the game's, never the old one painted over")
+                RD.SetSw("pressrow", true) sp = lay("Earth Shock", { "Poison" }) ok(sp.cures[1].container == first, "back: the one of before")
+            end
+            sp = lay(nil, { "Poison" })
+            ok(sp.cures[1].want.w == w and not sp.rowCut, "only a cure: the whole bar", sp.cures[1].want.w)
+            sp = lay("Earth Shock", { "Poison" })
+            local face = sp.bogey.face
+            KG.Protected = function() return true end
+            KG.Paint(face, "party1target", sp.bogey.px)
+            ok(face.lit:GetAlpha() == 0 and face.guard:GetAlpha() == 1 and face.guard.plate.__w < sp.bogey.wide / 2, "a cast nobody can stop: the resource bar, a small shield on it", face.guard.plate.__w)
+            do
+                local g, p = face.guard, face.guard.plate.points[1]
+                ok(p[1] == "RIGHT" and p[2] == g and p[3] == "RIGHT", "at the right end of its piece", tostring(p[1]))
+                local kArt = KG.atlasOK
+                KG.atlasOK, face.guard = true, nil                 -- (this client has the game's own shield)
+                KG.Paint(face, "party1target", sp.bogey.px)
+                ok(face.guard.icon.points[1][2] == face.guard.plate, "the shield goes with its plate")
+                KG.atlasOK, face.guard = kArt, g
+                local M = RU.sizes
+                ok(sp.bogey.wide - g.plate.__w >= RU.PctEnds(M) * M.u, "and the mana's number is free", sp.bogey.wide .. " " .. g.plate.__w .. " " .. RU.PctEnds(M))
+            end
+            KG.Protected = function() return false end
+            KG.Paint(face, "party1target", sp.bogey.px)
+            ok(face.lit:GetAlpha() == 1 and face.guard:GetAlpha() == 0, "one you can stop: lit, no shield")
+            local yes, no = nil, nil
+            face.lit.SetAlphaFromBoolean = function(_, _, a, b) yes, no = a, b end
+            KG.Protected = function() return secret() end
+            KG.Paint(face, "party1target", sp.bogey.px)
+            ok(yes == 0 and no == 1, "hidden in a fight: the game decides", tostring(yes))
+            face.lit.SetAlphaFromBoolean = nil
+            FG.KickSpell, FG.KickCast, FA.Cures, KG.Protected = kK, kC, kCu, kP
+            RD.Arm()
+            -- THE TRINKETS TOGETHER IN THE MIDDLE, whatever stands left and right
+            local set = { { job = { key = "mana" }, items = { { b = {} }, { b = {} }, { b = { trinket = true }, more = 40 } } },
+                { job = { key = "save" }, items = { { b = {} }, { b = { trinket = true }, more = 40 }, { b = {} } } } }
+            local kFill = RD.Sw("trinkfill")
+            RD.SetSw("trinkfill", false)
+            local rows = RU.BarRows(set)
+            ok(#rows == 1 and #rows[1] == 3 and rows[1][2].mid and #rows[1][2] == 2, "mana, the two trinkets, the rest")
+            for width = 260, 700, 11 do
+                local at, _, s = RU.BarBlock(M, width, rows, false)
+                local a, b, last
+                for _, p in ipairs(at) do
+                    if p.it.b.trinket then if a then b = p else a = p end end
+                    if p.line == 1 then last = p end
+                end
+                local left, right = a.x, width - (b.x + s + 40)
+                if a.line ~= b.line or b.x - (a.x + s + 40) > 4 then ok(false, "the trinkets stand apart", width) break end
+                if #at > 0 and last == at[#at] and (math.abs(left - right) > 1 or last.x + s ~= width) then ok(false, "not in the middle", width .. " " .. left .. " " .. right) break end
+            end
+            ok(true, "together and in the middle at every width")
+            -- THEY GROW INTO THE EMPTY ROOM (29 Dec): no gap on a line but the ones between buttons, both the same, the last at the edge
+            RD.SetSw("trinkfill", true)
+            local function own(p) return p.more or p.it.more or 0 end
+            local shapes = { { 2, 2 }, { 3, 0 }, { 0, 2 }, { 0, 0 }, { 1, 5 } }
+            for _, sh in ipairs(shapes) do
+                local mana, save = {}, {}
+                for _ = 1, sh[1] do mana[#mana + 1] = { b = {} } end
+                for _ = 1, sh[2] do save[#save + 1] = { b = {} } end
+                mana[#mana + 1] = { b = { trinket = true }, more = 40 }
+                save[#save + 1] = { b = { trinket = true }, more = 40 }
+                local grown = RU.BarRows({ { job = { key = "mana" }, items = mana }, { job = { key = "save" }, items = save } })
+                for width = 260, 900, 7 do
+                    local at, _, s = RU.BarBlock(M, width, grown, false)
+                    local byLine, t = {}, {}
+                    for _, p in ipairs(at) do
+                        byLine[p.line] = byLine[p.line] or {}
+                        table.insert(byLine[p.line], p)
+                        if p.it.b.trinket then t[#t + 1] = p end
+                    end
+                    local why
+                    if #t ~= 2 then why = "two of them" elseif t[1].line == t[2].line then
+                        local line = byLine[t[1].line]
+                        if math.abs(own(t[1]) - own(t[2])) > 1 or own(t[2]) < 40 then why = "not the same width" end
+                        if line[1].x ~= 0 or line[#line].x + s + own(line[#line]) ~= width then why = "not from edge to edge" end
+                        for i = 2, #line do
+                            local gap = line[i].x - line[i - 1].x - s - own(line[i - 1])
+                            if gap < 1 or gap > 14 then why = "a gap of " .. gap end
+                        end
+                    end
+                    if why then ok(false, "the trinkets fill the row", why, width .. " " .. sh[1] .. "+" .. sh[2]) break end
+                end
+            end
+            ok(true, "no empty room beside them at any width")
+            -- on the deck: the click, the plate and the red edge go as far as the button; the thin box only when it does not fill
+            do
+                local kW, kU, kSl = STATE.worn, C_Item.GetItemSpell, RD.Sw("tools")
+                STATE.worn = { [13] = 501, [14] = 503 }
+                C_Item.GetItemSpell = function(id) if id == 501 or id == 503 then return "Use it", 24658 end return kU(id) end
+                RD.SetSw("tools", true)
+                RD.Arm()
+                local b = RD.trink1
+                local wide = b.more
+                ok(b:IsShown() and wide and wide > RU.TrinketRoom(b, RU.sizes, 9999), "wider than its name", tostring(wide))
+                ok(math.abs(b.__hit[2] + wide * RU.sizes.u) < 0.01, "and clickable all the way", tostring(b.__hit and b.__hit[2]))
+                ok(not (b.wordRim and b.wordRim[1]:IsShown()), "no box round it")
+                RD.Arm() RD.Arm()
+                ok(b.more == wide, "laid out again: no wider", b.more, wide)
+                RD.SetSw("trinkfill", false) RD.Arm()
+                ok(b.more < wide and b.wordRim and b.wordRim[1]:IsShown() and b.wordRim[4]:IsShown(), "the other choice: as long as its name, in a thin box", tostring(b.more))
+                RD.SetSw("trinkfill", true) RD.Arm()
+                ok(b.more == wide and not b.wordRim[1]:IsShown(), "and back", tostring(b.more))
+                ;(function()      -- THE TRINKET MENU (30 Dec 2026, Arn: "trinket menu needs redone")
+                    local TR, C = NS.TR, dofile("../_bisdev/dev/cost.lua").Count
+                    local M, at = RU.sizes, RU.at
+                    local keep = { TR.Owned, TR.Name, TR.Icon, TR.Places, TR.Left, TR.Equip, TR.col, TR.hold, TR.queue, NS.DB().radar.trinketPrio, _G.GetTime, NS.DO.trinkets, b.GetBottom, RD.trink2.GetBottom }
+                    local names = { [11] = "Hand of Justice", [12] = "Zandalarian Hero Charm", [13] = "Briarwood Reed", [14] = "Mindtap Talisman", [15] = "Eye of the Beast", [16] = "Scarab Brooch", [17] = "Burst of Knowledge" }
+                    local wait, clock, on, listed = { [13] = 72, [16] = 24 }, GetTime(), {}, 0
+                    _G.GetTime = function() return clock end
+                    TR.Owned = function() return { 501, 503, 11, 12, 13, 14, 15, 16, 17 } end
+                    TR.Name = function(id) return names[id] end
+                    TR.Icon = function(id) return id end
+                    TR.Places = function() local t = {} for id = 11, 17 do t[id] = { 0, id } end return t end
+                    TR.Left = function(id, kind, _, slot) return kind == "bag" and slot == id and (wait[id] or 0) or nil end
+                    TR.Equip = function(slot, id) on[#on + 1] = slot .. ":" .. id return true end
+                    NS.DO.trinkets = function() listed = listed + 1 end
+                    TR.col, TR.hold, TR.queue = nil, {}, {}
+                    NS.DB().radar.trinketPrio = { [13] = { 501, 12, 13 }, [14] = {} }
+                    local function open(chip) TR.CloseFly() TR.flyOver = chip return TR.OpenFly(chip), TR.col end
+                    local function order(col) local t = {} for i = 1, col.count do t[i] = col.b[i].id end return table.concat(t, " ") end
+                    local function plainWord(fs) return (tostring(fs.__text):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")) end
+                    b.GetBottom = function() return 400 end
+                    RD.trink2.GetBottom = b.GetBottom
+                    local did, col = open(b)
+                    ok(did and col.named and col.count == 7, "it opens with names", TR.flyWhy)
+                    ok(order(col) == "12 13 17 15 11 14 16", "your list first, in its order, the rest by name", order(col))
+                    ok(plainWord(col.b[1].word):find("^2 +Zandalarian") and plainWord(col.b[3].word) == "Burst of Knowledge", "the list's own number before the name, none on the others", plainWord(col.b[1].word))
+                    ok(col.b[2].time.__text == "1:12" and col.b[7].time.__text == "24" and col.b[1].time.__text == "", "the time of one that cools, nothing on a ready one", col.b[2].time.__text)
+                    ok(col.b[2].pic.__alpha == RU.REST and col.b[1].pic.__alpha == 1, "a cooling one's picture is dark")
+                    local p1, cols = col.points[1], math.max(1, math.min(TR.MENU.cols, math.floor(at.w / TR.MENU.wide)))
+                    ok(p1[1] == "TOPLEFT" and p1[2] == b and p1[3] == "BOTTOMLEFT" and math.abs(p1[4] + (b.ruX - at.l) * M.u) < 0.01 and p1[5] == 0 and math.abs(col.__w - at.w * M.u) < 0.01,
+                        "under its button, touching it, from the boxes' left edge to their right one", p1[4])
+                    ok(cols >= 2 and col.b[1].points[1][4] == 0 and math.abs(col.b[cols].points[1][4] + col.b[cols].__w - at.w * M.u) < 0.01, "the first row ends where the boxes end", cols)
+                    local bad
+                    for i = 1, col.count do
+                        local r = col.b[i]
+                        for _, v in ipairs({ r.points[1][4], r.points[1][5], r.__w, r.__h }) do if math.abs(v * M.k - math.floor(v * M.k + 0.5)) > 0.01 then bad = i end end
+                        if not (r.ruKey and r.ruKey:IsShown()) or r.edge:IsShown() then bad = bad or -i end
+                    end
+                    ok(not bad, "every row a key, on whole pixels", bad)
+                    ok(col.foot:IsShown() and col.foot.says.__text:find("top", 1, true) and -col.foot.points[1][5] > -col.b[7].points[1][5], "the last line says what a click does", col.foot.says.__text)
+                    -- the clock
+                    wait[13], wait[16] = 59.4, 0
+                    clock = clock + 0.5 TR.flyWatch:GetScript("OnUpdate")(TR.flyWatch)
+                    ok(col.b[2].time.__text == "1:12", "not at every frame")
+                    clock = clock + 0.6
+                    local calls = C(function() TR.flyWatch:GetScript("OnUpdate")(TR.flyWatch) end)
+                    ok(col.b[2].time.__text == "1:00" and col.b[7].time.__text == "" and col.b[7].pic.__alpha == 1, "each second: the time, and ready again", col.b[2].time.__text)
+                    ok(type(calls) ~= "number" or calls <= 40, "a look is cheap", calls)
+                    names[11] = nil open(b) ok(plainWord(TR.col.b[7].word) == "Loading" and TR.col.b[7].id == 11, "a name the game has not loaded yet", plainWord(TR.col.b[7].word))
+                    names[11] = "Hand of Justice" clock = clock + 1.1 TR.flyWatch:GetScript("OnUpdate")(TR.flyWatch) ok(plainWord(TR.col.b[7].word) == "Hand of Justice", "comes when it is there")
+                    -- a click, the other click
+                    open(b) col.b[1]:GetScript("OnClick")(col.b[1], "LeftButton") ok(on[1] == "13:12" and not col:IsShown(), "a click: this slot", on[1])
+                    open(b) col.b[1]:GetScript("OnClick")(col.b[1], "RightButton") ok(on[2] == "14:12", "a right-click: the other one", on[2])
+                    open(RD.trink2) ok(col.foot.says.__text:find("bottom", 1, true) and math.abs(col.points[1][4] + (RD.trink2.ruX - at.l) * M.u) < 0.01, "from the other trinket: the same place on the screen", col.foot.says.__text)
+                    ok(order(col) == "13 17 15 11 14 16 12" and not col.b[1].word.__text:find("|c", 1, true), "and that slot's list (none): by name", order(col))
+                    -- in a fight it waits, and can be taken back
+                    TR.hold = {} STATE.inCombat = true
+                    open(b) ok(col.foot.says.__text:find("fter the fight", 1, true), "in a fight it says when", col.foot.says.__text)
+                    ok(TR.Pick(13, 14) == "queued" and #on == 2, "a pick waits")
+                    open(b) local nxt for i = 1, col.count do if col.b[i].id == 14 then nxt = col.b[i] end end
+                    ok(nxt.time.__text == "next" and nxt.pic.__alpha == 1, "and stands there as the next one", nxt.time.__text)
+                    ok(TR.Pick(14, 14) == "queued" and TR.queue[13] == nil and TR.hold[13] == nil and TR.queue[14] == 14, "for the other slot now: not for both")
+                    ok(TR.Pick(14, 14) == "off" and TR.queue[14] == nil and TR.hold[14] == nil and #on == 2, "picked again: taken back")
+                    STATE.inCombat = false
+                    -- your list
+                    open(b) col.foot.list:GetScript("OnClick")(col.foot.list) ok(listed == 1 and not col:IsShown(), "the key at its foot opens your list")
+                    -- the five sets in its last line (31 Dec 2026)
+                    do
+                        local R, kP, kS, kU, kT = NS.DB().radar, NS.DB().radar.trinketPrio, NS.DB().radar.trinketSets, TR.List, GameTooltip
+                        R.trinketPrio, R.trinketSets, TR.hold, TR.queue = { [13] = { 12, 11 }, [14] = {} }, nil, {}, {}
+                        TR.List = function(s) return R.trinketPrio[s] end
+                        open(b) local f = col.foot
+                        local say, last = "", nil
+                        for n, q in ipairs(f.sets) do
+                            say = say .. (q:IsShown() and q.word.__text or "-")
+                            ok(q.__w == q.__h and math.abs(q.points[1][4] * M.k - math.floor(q.points[1][4] * M.k + 0.5)) < 0.01 and (not last or q.points[1][4] - last >= q.__w), "set " .. n .. ": its own place, on whole pixels") last = q.points[1][4]
+                        end
+                        ok(say == "12345" and last <= -f.list.__w - 1, "five keys left of My list", say)
+                        ok(f.sets[1].ground.__color and f.sets[2].ground.__color and f.sets[1].ground.__color[3] ~= f.sets[2].ground.__color[3], "the one in use is lit")
+                        f.sets[2]:GetScript("OnClick")(f.sets[2]) ok(TR.Set() == 2 and col:IsShown() and R.trinketPrio[13][1] == 12, "a click: that set, and it stays open")
+                        R.trinketPrio[13] = { 11 } f.sets[1]:GetScript("OnClick")(f.sets[1]) ok(TR.Set() == 1 and R.trinketPrio[13][1] == 12 and order(col):find("^12 11"), "back: its order stands first", order(col))
+                        f.sets[2]:GetScript("OnClick")(f.sets[2]) ok(order(col):find("^11 "), "and the other's", order(col))
+                        STATE.inCombat = true f.sets[1]:GetScript("OnClick")(f.sets[1]) ok(TR.Set() == 1 and col:IsShown() and f.says.__text:find("fter the fight", 1, true) and #on == 2, "in a fight the set changes, nothing goes on") STATE.inCombat = false
+                        ok(TR.flyHover == nil, "letting go of Shift over a number puts nothing on")
+                        do local cut, room = RU.Cut RU.Cut = function(s, w, r) if s == f.says then room = r end return cut(s, w, r) end open(b) RU.Cut = cut
+                            local left = col.__w + f.sets[1].points[1][4] - f.sets[1].__w ok(room and 4 * M.u + room <= left + 0.01, "the words end before the first number", room) end
+                        TR.MenuFoot(col, M, 60, 10, 22) ok(not f.sets[1]:IsShown() and not f.says:IsShown() and f.list:IsShown(), "no room: only My list")
+                        R.trinketPrio, R.trinketSets, TR.List, TR.hold, TR.queue = kP, kS, kU, {}, {}
+                    end
+                    -- little room, no room, the other look
+                    open(b) local tall = col.b[1].__h
+                    local rows = math.ceil(7 / cols) + 1
+                    b.GetBottom = function() return (rows * (TR.MENU.least + TR.FLY.gap) + 2 * TR.FLY.gap) * M.u end
+                    open(b) ok(col.named and math.abs(col.b[1].__h - TR.MENU.least * M.u) < 0.01 and tall >= col.b[1].__h, "little room: lower rows, still with names", col.b[1].__h)
+                    b.GetBottom = function() return (rows * (TR.MENU.least + TR.FLY.gap) + 2 * TR.FLY.gap - 1) * M.u end
+                    open(b) ok(not col.named and col:IsShown() and not col.foot:IsShown() and not col.b[1].word:IsShown() and col.b[1].edge:IsShown() and col.b[1].__w == col.b[1].__h and #col.b[1].pic.points == 2, "less: the block of pictures")
+                    b.GetBottom = function() return 400 end
+                    open(b) ok(col.named and col.b[1].word:IsShown() and not col.b[1].edge:IsShown() and #col.b[1].pic.points == 1, "room again: the names")
+                    RD.SetSw("trinknames", false) open(b) ok(not col.named, "switched off: pictures") RD.SetSw("trinknames", true)
+                    TR.CloseFly() TR.flyOver = nil
+                    TR.Owned, TR.Name, TR.Icon, TR.Places, TR.Left, TR.Equip, TR.col, TR.hold, TR.queue = keep[1], keep[2], keep[3], keep[4], keep[5], keep[6], keep[7], keep[8], keep[9]
+                    NS.DB().radar.trinketPrio, _G.GetTime, NS.DO.trinkets, b.GetBottom, RD.trink2.GetBottom = keep[10], keep[11], keep[12], keep[13], keep[14]
+                end)()
+                STATE.worn, C_Item.GetItemSpell = kW, kU
+                RD.SetSw("tools", kSl)
+                RD.Arm()
+            end
+            RD.SetSw("trinkfill", kFill)
+        end
+        do      -- the shield of a cast you cannot interrupt is as big as the interrupt's picture, not as its button (a grey smear in a raid, 28 Dec)
+            local KG = NS.KG
+            local kOK = KG.atlasOK
+            KG.atlasOK = true
+            local k = CreateFrame("Button") k:SetSize(110, 13)
+            k.beat = CreateFrame("Frame", nil, k)
+            k.face = CreateFrame("Frame", nil, k.beat)
+            RD.KickFace(k, 13, 0)
+            KG.Paint(k.face, "party1target", k.px)
+            ok(k.px == 13 and k.face.guard.icon.__h <= 13, "the shield fits the picture", tostring(k.face.guard.icon.__h))
+            RD.KickFace(k, 20, 0) KG.Paint(k.face, "party1target", k.px)
+            ok(k.face.guard.icon.__h == 16, "and follows a new size", k.face.guard.icon.__h)
+            KG.Paint(k.face, "party1target")
+            ok(k.face.guard.icon.__h == 16, "the game's own word on a cast: the size stays")
+            for _, q in ipairs(RD.spokes) do if q.ru and q.bogey and q.kickPx and q.bogey:IsShown() and q.bogey.px ~= q.kickPx then ok(false, "a kick's picture size", tostring(q.bogey.px)) end end
+            KG.atlasOK = kOK
+            local FG, got = NS.FG, {}
+            local kCast, kPaint, kAtk, kEx = FG.Casting, KG.Paint, _G.UnitCanAttack, _G.UnitExists
+            FG.Casting, _G.UnitCanAttack, _G.UnitExists = function() return true end, function() return true end, function() return true end
+            KG.Paint = function(_, _, px) got[#got + 1] = px end
+            local sp = RD.spokes[1]
+            local kSlot, kTok, kKick, kPx = sp.slot, sp.tok, sp.kick, sp.bogey.px
+            sp.slot, sp.tok, sp.kick, sp.bogey.px = sp.slot or {}, "party1target", sp.kick or "Earth Shock", 17
+            local kRb = sp.slot.rb
+            sp.slot.rb = kRb or 1
+            RD.Look()
+            local saw = false
+            for _, px in ipairs(got) do if px == 17 then saw = true end end
+            ok(saw, "the deck hands it the picture's size when a cast starts", tostring(got[1]))
+            sp.slot.rb = kRb
+            sp.slot, sp.tok, sp.kick, sp.bogey.px = kSlot, kTok, kKick, kPx
+            FG.Casting, KG.Paint, _G.UnitCanAttack, _G.UnitExists = kCast, kPaint, kAtk, kEx
+            RD.Look()
+        end
+        ok(TP.Head() == b and select(1, NS.BT.Head()) == b, "the lines over the deck stand over it")
+        ok(math.abs(RU.Over() - (TP.High(M) + M.gap) * M.u - math.max(0, -st * M.u)) < 0.01, "and the screen's edge does not cut it", RU.Over())
+        -- calm outside a fight, flashing in one, never while dead
+        ok(not b.flash.playing and b.glow:GetAlpha() == TP.CALM, "outside a fight it stands still")
+        fire(TP.ev, "PLAYER_REGEN_DISABLED") ok(b.flash.playing and b.glow:GetAlpha() == 1, "in a fight it flashes")
+        local kDead = UnitIsDeadOrGhost
+        STATE.inCombat = true
+        fire(TP.ev, "PLAYER_DEAD") ok(not b.flash.playing, "not while you are dead")
+        _G.UnitIsDeadOrGhost = function() return false end
+        fire(TP.ev, "PLAYER_ALIVE") ok(b.flash.playing, "alive again")
+        local made = TP.made
+        ok(TP.Lay() == true and TP.made == made, "a fight builds nothing")
+        STATE.inCombat = false
+        fire(TP.ev, "PLAYER_REGEN_ENABLED") ok(not b.flash.playing, "over: still")
+        _G.UnitIsDeadOrGhost = kDead
+        RD.Arm() ok(TP.made == made, "laid out again: nothing new")
+        -- another width and back: the first set is taken again; while you pull at the size, nothing is built
+        do
+            local first, kAt = b.covers, RU.at
+            local x = {} for k, v in pairs(kAt) do x[k] = v end
+            x.w = kAt.w + 60
+            RD.grip.sizing = { width = true } RU.at = x TP.Lay()
+            ok(TP.made == made and not b:IsShown() and not TP.stands, "pulled to a new size: it waits")
+            RD.EndGrip()
+            ok(TP.made == made + 3 and b:IsShown() and b.covers ~= first and not first[1].enabled and not first[1]:IsShown(), "let go: built once for the new width, the old set asleep")
+            RU.at = kAt TP.Lay()
+            ok(TP.made == made + 3 and b.covers == first and first[1].enabled and first[1]:IsShown() and #b.kept == 2, "back: the first set again, nothing built")
+        end
+        -- one place for it
+        RD.SetSw("rollin", true)
+        d.radar.rollin = { list = { "water", "imbue" } }
+        ok(#RI.Shown() == 1 and RI.Shown()[1].key == "imbue", "what rolls in leaves it alone, the weapon buff still rolls in")
+        d.radar.rollin.look = "words" ok(#RI.Shown() == 2, "over your character: another place, and your pick") d.radar.rollin.look = nil
+        RD.SetSw("rollin", false) RD.SetSw("shieldalarm", true)
+        ok(RI.Stands() == true, "the thin red band stays away too")
+        RD.SetSw("shieldalarm", false)
+        -- which one
+        d.radar.rollin = { list = { "lightning" } }
+        book("Water Shield", "Lightning Shield")
+        ok(b.spell == "Lightning Shield", "the one you ticked", b.spell)
+        d.radar.rollin = nil
+        local low = b.__h
+        RD.SetSw("toptall", true) RD.Arm() ok(b.__h > low, "taller by its switch") RD.SetSw("toptall", false)
+        RD.SetSw("toprow", false) RD.Arm()
+        ok(not b:IsShown() and has(RD.shield) and TP.Head() == nil and TP.Over() == 0, "switched off: its old button is back")
+        d.radar.sw = { tools = false } ok(RD.Sw("toprow") == false, "no mini action bars, never touched: off") d.radar.sw = nil
+        ok(RD.Sw("toprow") == true, "with them: on")
+        cls = "PRIEST" book("Inner Fire", "Power Word: Fortitude") ok(TP.stands and b.spell == "Inner Fire", "a priest: Inner Fire")
+        cls = "WARRIOR" book("Battle Shout") ok(not TP.stands and not b:IsShown(), "a buff without charges has no place here")
+        cls = "SHAMAN"
+        local kAdd = NS.FA.AddSlot
+        book("Water Shield") ok(b:IsShown(), "(a shaman again)")
+        b.sig, b.kept = nil, nil NS.FA.AddSlot = function() return nil end
+        book("Water Shield") ok(not b:IsShown() and TP.failed and TP.Report():find(TP.failed, 1, true), "a game that will not cover the red: no red at all")
+        NS.FA.AddSlot, TP.failed = kAdd, nil
+        _G.C_StringUtil, _G.Enum, _G.C_CurveUtil, _G.CreateColor = kSU, kEn, kCC, kNew
+    end
+    -- THE CUE THE GAME PAINTS on your target's target in a fight
+    do
+        book("Riptide", "Chain Heal")
+        NS.CU.SetLook("rip", "word")
+    local DH, kGuid, kSU, kEn, kCC, kNew = NS.DH, UnitGUID, C_StringUtil, _G.Enum, C_CurveUtil, CreateColor
+    local hide = {}
+    _G.UnitGUID = function(u) if hide[u] then return secret() end return u == "targettarget" and "guid-player" or kGuid(u) end
+    _G.C_StringUtil = { CreateNumericRuleFormatter = function() return { SetBreakpoints = function(self, p) self.points = p end } end }
+    _G.Enum = setmetatable({ NumericRuleFormatRounding = { Up = 1 }, DurationTextBindingProperty = { RemainingDuration = 0 }, LuaCurveType = { Step = 2 },
+        StatusBarTimerDirection = { ElapsedTime = 0, RemainingTime = 1 } }, { __index = kEn })
+    _G.CreateColor = function(r, g, b, a) return { r = r, g = g, b = b, a = a, GetRGBA = function() return r, g, b, a end } end
+    _G.C_CurveUtil = setmetatable({ CreateColorCurve = function() return { at = {}, SetType = function(self, t) self.kind = t end, AddPoint = function(self, x, c) self.at[#self.at + 1] = { x, c } end } end }, { __index = kCC })
+                local kExists = UnitExists
+    _G.UnitExists = function(u) if u == "targettarget" or u == "target" then return true end return kExists(u) end
+    RD.SetSw("rip", true) RD.SetSw("timeline", true)
+    RD.Arm() RD.RipMarks()
+    local tot, own
+    for _, sp in ipairs(RD.spokes) do if sp.unit == "targettarget" then tot = sp elseif sp.unit == "player" then own = sp end end
+    local h = tot and tot.hc
+    ok(h and h.unit == "targettarget" and own and not own.hc, "the target boxes have the game's cue, the group's own do not")
+    local b = h.row.slots["BiSHCrip" .. (next(h.row.slots) or ""):match("%d+$")]
+    ok(b and b.filter == "HELPFUL|PLAYER" and b.opts.candidateFilters.includeSpellIDs[1070], "yours alone, by its spell")
+    local pts = b.timeOpts.textFormatter.points
+    ok(b.timeText == b.hc.word and pts[1].format:find("^Chain") and pts[2].threshold == NS.EN.LINE_SECS and pts[2].format:find("^Chain") and not pts[2].format:find("%%"), "the word with its seconds, written by the game", pts[1].format)
+    local cv = b.timeOpts.textColor.curve
+    ok(cv.kind == 2 and cv.at[1][1] == 0 and cv.at[2][1] >= 1 and cv.at[1][2].r < cv.at[2][2].r, "grey when a Chain Heal comes too late", cv.at[2][1])
+    ok(b.timeBar and b.timeBar == b.hc.bar and b.timeBarOpts.direction == 1 and b.timeBar.points[1][2] == tot.line and b.clicks == false, "the line under the health, running out; no click")
+    ok(b.__w <= RU.At(tot).room + 0.01, "inside its room: the right of the health stays clear")
+    local now = GetTime()
+    RD.rips = { ["guid-player"] = now + 14 } hide = {}
+    RD.RipMarks()
+    ok(h.host:GetAlpha() == 0 and tot.cue and tot.cue.word:IsShown(), "somebody we can name: our own cue, not two")
+    hide.targettarget = true RD.RipMarks()
+    ok(h.host:GetAlpha() == 1 and not tot.cue.word:IsShown() and tot.hc == h, "hidden in a fight: the game's, ours away")
+    STATE.inCombat = true
+    hide = {} RD.PairTick() ok(h.host:GetAlpha() == 0, "the tick sees who can be named again")
+    hide.targettarget = true RD.PairTick() ok(h.host:GetAlpha() == 1 and tot.hc == h, "and who cannot, in a fight, nothing built")
+    _G.UnitExists = function(u) if u == "targettarget" then return false end return kExists(u) end
+    RD.PairTick() ok(h.host:GetAlpha() == 0, "nobody there: nothing")
+    STATE.inCombat = false
+    _G.UnitExists = function(u) if u == "targettarget" or u == "target" then return true end return kExists(u) end
+    local made = DH.made RD.RipMarks() RD.RipMarks() ok(DH.made == made, "looked at again: nothing new is built")
+    RD.SetSw("rip", false) RD.RipMarks() ok(not tot.hc and not h.host:IsShown(), "the cue off: gone")
+    RD.SetSw("rip", true)
+    b = nil _G.C_StringUtil = {} DH.sig = nil RD.RipMarks()
+    for _, s in pairs(tot.hc.row.slots) do b = s end
+    ok(b and not b.timeText and b.hc.word.__text:find("^Chain"), "a game without that writer: the word alone")
+    do      -- its picture there too (29 Dec 2026)
+        _G.C_StringUtil = { CreateNumericRuleFormatter = function() return { SetBreakpoints = function(self, p) self.points = p end } end }
+        local function painted() local x for _, s in pairs(tot.hc.row.slots) do x = s end return x end
+        NS.CU.SetLook("rip", "heal") RD.RipMarks()
+        local p, was = painted(), tot.hc
+        ok(p.hc.pic and p.hc.pic:IsShown() and p.timeOpts.textFormatter.points[1].format == "%.0f" and not p.timeOpts.textFormatter.points[2].format:find("%S"), "the game paints the picture and the seconds, no word")
+        ok(p.hc.ground.__w <= NS.RU.At(tot).room + 8 * NS.RU.sizes.u, "inside its room", p.hc.ground.__w)
+        RD.RipMarks() ok(tot.hc == was, "the same picture: not built again")
+        NS.CU.SetLook("rip", "buff") RD.RipMarks() ok(tot.hc ~= was, "another picture: built again")
+        NS.CU.SetLook("rip", "learn")
+    end
+        _G.UnitGUID, _G.C_StringUtil, _G.Enum, _G.C_CurveUtil, _G.CreateColor, _G.UnitExists = kGuid, kSU, kEn, kCC, kNew, kExists
+        RD.rips = {}
+    end
+    do      -- THE PROBE DECK'S SCENES: what lights and what rolls, on the pretend group, everything back after each
+        local ST, RO, FG2 = NS.Studio, NS.RO, NS.FG
+        local kAnchor = FG2.anchor
+        FG2.anchor = kAnchor or CreateFrame("Frame")               -- (this section alone never built the cells)
+        local list = _G.BiSHealingAPI.StudioShots("probe")
+        ok(type(list) == "table" and #list == 15 and #_G.BiSHealingAPI.StudioShots() == #ST.SHOTS + #ST.GALLERY, "fifteen scenes for the probe, none of them in the gallery's list")
+        local real = { FG2.KickSpell, NS.FA.Cures, RO.Draw, RO.SECS, RO.SAY, RD.Roster, RD.Sw, RD.Look }
+        local want = { ["lit-kick"] = { 0, true }, ["lit-cure"] = { 1, false }, ["lit-half"] = { 1, true }, ["lit-two"] = { 1, true }, ["lit-raid"] = { 1, true } }
+        for _, z in ipairs(list) do
+            for _, sp in ipairs(RD.spokes) do if sp.foot then sp.foot:SetAlpha(0.2) end end      -- (whoever stood there was out of range)
+            local okS, f, why = pcall(z.Stage)
+            ok(okS and f and f:IsShown(), "stands: " .. z.id, tostring(f) .. " " .. tostring(why))
+            for _, sp in ipairs(RD.spokes) do
+                if sp.foot and sp.ru and sp.heal:IsShown() and ST.by[sp.unit] and sp.foot.__alpha == 0.2 then ok(false, z.id .. ": a row left dark from before", sp.unit) break end
+            end
+            local said, more = z.Say()
+            for _, fr in ipairs(z.id:find("^lit") and ST.likes or {}) do
+                if fr:IsShown() and (fr.ruFace.word or "") == "" then ok(false, z.id .. ": an empty light") break end
+            end
+            if z.id == "lit-half" then ok((more or ""):find("^cast bar: seen .+ level %d.+ value 0%.%d"), "and says what the game made of the cast bar", more) end
+            local w = want[z.id]
+            if w then
+                local cures, kicks = (said or ""):match("^(%d+) cure lights, (%d+) interrupts lit$")
+                ok(cures and (tonumber(cures) > 0) == (w[1] > 0) and (tonumber(kicks) > 0) == w[2], z.id .. ": lights what it says", said)
+                for _, sp in ipairs(RD.spokes) do
+                    if sp.ru and sp.heal:IsShown() and not sp.pair and #sp.cures > 0 and sp.cures[1].placed and z.id == "lit-half" then
+                        ok(sp.rowCut and sp.cures[1].want.w < sp.ru.r - sp.ru.l, "half of the row each") break
+                    end
+                end
+            elseif z.id:find("^whom") then
+                local rows, gold, red, n = (said or ""):match("^(%d+) enemies in the rows, (%d+) in gold, (%d+) red numbers, the line says (%d+)$")
+                rows, gold, red, n = tonumber(rows), tonumber(gold), tonumber(red), tonumber(n)
+                ok(rows and rows > 3 and red == 2 and gold == n and (n > 1) == (z.id ~= "whom-spread"), z.id .. ": everybody's enemy, the one most are on", said)
+            elseif z.id:find("^tempo") then
+                ok(said == "the line stands, the green mark stands, the face " .. (z.id == "tempo-swing" and "is off" or "stands"), z.id .. ": the line, the mark, the face", said)
+            elseif z.id:find("^sparks") then
+                ok(said == "4 numbers under people, beside you seen", z.id .. ": under people and beside you", said)
+            else
+                local a, b, n = (said or ""):match("^boxes rolling (%d+), after a second layout (%d+), numbers (%d+)$")
+                a, b, n = tonumber(a), tonumber(b), tonumber(n)
+                ok(a and a > 3 and b == a and n and n >= a, z.id .. ": rolls, and goes on through the second layout", said)
+                RO.Tick(0.1)
+                for i = 1, RO.nc do
+                    if RO.chips[i].__w and RO.chips[i].__w < NS.RU.PctEnds(NS.RU.sizes) * NS.RU.sizes.u - 0.01 then ok(false, "the number leaves a crumb of the mana's %", RO.chips[i].__w) break end
+                end
+                ok(tonumber((select(2, z.Say()) or ""):match("(%d+)$")) > 0, z.id .. ": the drawing is counted", more)
+            end
+            z.Clear()
+            local now3 = { FG2.KickSpell, NS.FA.Cures, RO.Draw, RO.SECS, RO.SAY, RD.Roster, RD.Sw, RD.Look }
+            local back = true
+            for i = 1, 8 do if now3[i] ~= real[i] then back = i end end
+            ok(back == true and ST.by == nil and RO.n == 0 and RO.nc == 0, z.id .. ": all of it back", back)
+            for _, fr in ipairs(ST.likes or {}) do if fr:IsShown() then ok(false, z.id .. ": a pretend light left on") break end end
+        end
+        do      -- your number beside the name, pretend
+            local kGet, key = NS.YO.Get, "lost"
+            NS.YO.Get = function(k) if k == "num" then return key end return kGet(k) end
+            local put
+            local sp = { deckTag = { numOn = true, num = { SetText = function(_, v) put = v end } } }
+            local function says(p) put = nil local a = ST.Number(sp, p) return a == put and put or "?" end
+            ok(says({ hp = 58, maxhp = 8000, inc = 22 }) == "1.6K" and says({ hp = 90, maxhp = 4000 }) == "400" and says({ hp = 100, maxhp = 4000 }) == "", "the health they miss, heals on the way taken off")
+            ok(says({ hp = 70, maxhp = 4000, inc = 60 }) == "" and says({ hp = 0, status = "DEAD" }) == "" and says({ hp = 50, foe = true }) == "", "healed over, dead or a foe: nothing")
+            key = "pct" ok(says({ hp = 58 }) == "58%", "or the %")
+            key = nil ok(ST.Number(sp, { hp = 58 }) == nil, "no number picked: none")
+            NS.YO.Get = kGet
+        end
+        STATE.inCombat = true
+        for _, z in ipairs(list) do ok(z.Stage() == nil, "in a fight: refused, " .. z.id) z.Clear() end
+        STATE.inCombat = false
+        FG2.anchor = kAnchor
+    end
+    do      -- a lit cure always says what it takes off, however narrow (28 Dec, live: empty green boxes)
+        local RU2, M = NS.RU, { u = 1, name = 13, foot = 17 }
+        local kR = _G.__RULER
+        _G.__RULER = function(l) return #(l.__text or "") * (l.__size or 10) * 0.55 end
+        local fs = CreateFrame("Frame"):CreateFontString()
+        RU2.Letters(fs, M, 13)
+        fs:SetText("PSN")
+        local ruler = fs:GetStringWidth()
+        local function at(w, name, short) local a, b = RU2.FaceWord(M, w, name, short) return tostring(a) .. " " .. tostring(b) end
+        ok(math.abs(ruler - 21.45) < 0.01, "(letters as wide as they are tall x 0.55)", ruler)
+        ok(at(90, "Cure Poison", "PSN") == "Cure Poison 13" and at(60, "Cure Poison", "PSN") == "Poison 13", "room: the name, then its last word", at(60, "Cure Poison", "PSN"))
+        ok(at(25, "Cure Poison", "PSN") == "PSN 13" and at(22, "Cure Poison", "PSN") == "PSN 11", "tight: three letters, then smaller ones", at(22, "Cure Poison", "PSN"))
+        ok(at(18, "Cure Poison", "PSN") == "P 13", "never under eleven, never empty: one letter", at(18, "Cure Poison", "PSN"))
+        ok(at(18, "Earth Shock") == "nil nil", "(an interrupt has its picture then)")
+        ok(at(200, "Feral Charge (Bear)") == "Feral Charge 13" and at(60, "Feral Charge (Bear)") == "Charge 13", "what stands in brackets is not its word", at(60, "Feral Charge (Bear)"))
+        local face = RU2.FaceDress(CreateFrame("Frame"), M, 22, "Cure Poison", "Poison")
+        ok(face.text.__text == "PSN" and face.text.__size == 11, "the light wears the size that fits", face.text.__size)
+        -- a totem's name: a little smaller before it is cut, and never dots
+        local kSizes, kLet = RU2.sizes, _G.__RULER
+        RU2.sizes = { u = 1, name = 14, foot = 17 }
+        local function totem(name, more) local t = { totem = name, more = more, slot = 2, word = fs } RU2.TotemWord(t) return fs.__text .. " " .. fs.__size end
+        ok(totem("Stoneskin Totem", 80) == "Stoneskin 14", "a totem's name with room", totem("Stoneskin Totem", 80))
+        ok(totem("Stoneskin Totem", 66) == "Stoneskin 12", "too narrow: smaller letters", totem("Stoneskin Totem", 66))
+        ok(totem("Stoneskin Totem", 40) == "Stone 11", "narrower still: whole letters, no dots", totem("Stoneskin Totem", 40))
+        ok(totem("Strength of Earth Totem", 72) == "Strength 14", "of two words the first", totem("Strength of Earth Totem", 72))
+        RU2.sizes = kSizes
+        _G.__RULER = kR
+    end
+    do      -- a name the game hides, hides its place as well (28 Dec, a raid: SetPoint's Usage error, six times)
+        local t = CreateFrame("Frame")
+        t.text = t:CreateFontString()
+        t.text.GetPoint = function() return secretString(), t, secretString(), secretNumber(), secretNumber() end
+        local okG, g = pcall(NS.DC.Ghost, { deckTag = t })
+        ok(okG and g and #g.points == 1 and g.points[1][1] == "LEFT" and g.points[1][2] == t.text, "a hidden name: its copy hangs on the name itself", tostring(g))
+        t = CreateFrame("Frame")
+        t.text = t:CreateFontString()
+        t.text.GetPoint = function() return "TOPLEFT", t, "TOPLEFT", 7, -2 end
+        okG, g = pcall(NS.DC.Ghost, { deckTag = t })
+        ok(okG and g and g.points[1][1] == "TOPLEFT" and g.points[1][4] == 7 and g.points[1][5] == -2, "a plain name: where the name stands")
+    end
+    for i = 1, 500 do if BOOK[i] or kBook[i] then BOOK[i] = kBook[i] end end
+    _G.UnitClass, d.radar.hidden, RD.FORCE_DISC = kCls, kHid, kDisc
+    d.look, RU.old, d.radar.sw, d.radar.rollin = kLook, kOld, kSwt, kRoll
+    if NS.FI then NS.FI.on = kFi end
+    NS.FM.BookChanged()
+end)()
+
+-- TABLET: one window for everything (Arn, 28 Dec 2026)
+;(function()
+    local TB, YO, RU, RD, FM, FG = NS.TB, NS.YO, NS.RU, NS.RD, NS.FM, NS.FG
+    local d = NS.DB()
+    d.radar = d.radar or {}
+    local kLook, kOld, kSwt, kYours, kBinds, kDisc, kH = d.look, RU.old, d.radar.sw, d.radar.yours, d.binds, RD.FORCE_DISC, d.radar.boxH
+    d.look, RU.old, d.radar.sw, d.radar.yours, d.radar.boxH, RD.FORCE_DISC = "radar", false, nil, nil, nil, false
+    _G.BiSTheme = _G.BiSTheme or {}
+    local kGlass = BiSTheme.Glass
+    -- without the family's kit the old window opens
+    local kOpen, opened = NS.UI and NS.UI.Open, 0
+    if NS.UI then NS.UI.Open = function() opened = opened + 1 end end
+    if BiSTheme then BiSTheme.Glass = nil end
+    ok(TB.Toggle() == nil and opened == 1 and not TB.f, "no glass in the game: the old options open instead", opened)
+    if NS.UI then NS.UI.Open = kOpen end
+    for _, n in ipairs({ "Letters", "DeckLook", "Glass" }) do
+        BiSTheme.GLASS_MINOR = n == "Glass" and nil or BiSTheme.GLASS_MINOR
+        local lok, why = pcall(assert(loadfile("Libs/BiSKit/" .. n .. ".lua")), "BiSHealing", {})
+        ok(lok, "the kit's " .. n .. " loads", tostring(why))
+    end
+    -- never in a fight
+    STATE.inCombat = true
+    ok(TB.Toggle() == false and not TB.f, "it does not open in a fight")
+    STATE.inCombat = false
+    NS.DO.tablet()
+    ok(TB.f and TB.f:IsShown() and TB.page == "frames", "/bish tablet opens it on your frames")
+    ok(math.abs(TB.W / TB.H - 1.43) < 0.01, "the family's shape")
+    local secure = 0
+    local function walk(f) if f.__secure then secure = secure + 1 end end
+    for _, p in ipairs(TB.PAGES) do
+        ok(TB.Show(p.key), "the page opens: " .. p.key)
+        for k, f in pairs(TB.f.pages) do ok(f:IsShown() == (k == p.key), "one page at a time: " .. p.key .. " / " .. k) end
+        for _, b in ipairs(TB.f.pages[p.key].list and TB.f.pages[p.key].list.rows or {}) do walk(b) end
+    end
+    ok(secure == 0, "nothing secure in it", secure)
+    ok(TB.Show("nowhere") == false, "a page there is not: nothing")
+    --- A line by its key or its name; a press on it (`i` = one of its keys).
+    local function line(page, key) for _, l in ipairs(TB.Lines(page)) do if l.key == key or l.name == key then return l end end end
+    local function press(key, i) return TB.Act(assert(line(TB.page, key), "no line " .. key .. " on " .. TB.page), i) end
+    ok(#TB.PAGES == 10, "ten pages", #TB.PAGES)
+
+    -- your frames
+    TB.Show("frames")
+    ok(TB.Look() == "class", "class colours at first", TB.Look())
+    ok(TB.SetLook("health") == "health" and YO.Get("colour") == "health", "by health")
+    ok(TB.SetLook("calm") == "calm" and YO.Get("colour") == "own", "a calm colour of its own")
+    ok(TB.SetLook("strong") == "strong", "a strong one")
+    YO.Set("colour", "own", { 0.5, 0.1, 0.5 })
+    ok(TB.Look() == "own", "a colour of yours is none of the four")
+    ok(TB.SetLook("class") == "class" and YO.Get("colour") == nil, "and back")
+    press("num") press("num=lost")
+    ok(YO.Get("num") == "lost" and line("frames", "num").says == "What is missing" and line("frames", "num=lost").on, "What is missing, and it stays open", YO.Get("num"))
+    press("num=off")
+    ok(YO.Get("num") == nil, "Off")
+    ok(line("frames", "ring") == nil, "what is rare is not shown at first")
+    press("More settings (6)")
+    press("ring")
+    ok(line("frames", "num=off") == nil, "one line open at a time")
+    press("ring=target")
+    ok(YO.Get("ring") == "target", "your target's name in gold")
+    press("ring=off") press("ring")
+    ok(line("frames", "ring=off") == nil and TB.open == nil, "a second press closes it")
+    press("hover")
+    ok(YO.Get("hover") == true, "the box under your mouse lights up")
+    press("hover")
+    ok(YO.Get("hover") == nil, "or stays")
+    -- letters: the ruler cuts by them
+    local M0 = RU.Sizes(false)
+    local n0 = M0.name
+    press("letters", 4)
+    ok(YO.Letters() == 110, "a step bigger", YO.Letters())
+    for _ = 1, 9 do press("letters", 4) end
+    ok(YO.Letters() == YO.LETTERS.most and RU.Sizes(false).name > n0, "the most, and the ruler has it", YO.Letters(), n0, RU.Sizes(false).name)
+    for _ = 1, 9 do press("letters", 3) end
+    ok(YO.Letters() == YO.LETTERS.least and RU.Sizes(true).name >= RU.LEAST, "the least, never under what can be read", YO.Letters(), RU.Sizes(true).name)
+    YO.SetLetters("rubbish")
+    ok(YO.Letters() == 100 and RU.Sizes(false).name == n0, "a word that is no number: the deck's own")
+    press("height", 4)
+    ok(RD.BoxHeight() == 110, "higher boxes", RD.BoxHeight())
+    -- in a fight the layout waits
+    STATE.inCombat = true
+    RD.pending = nil
+    ok(YO.Relay() == "after" and RD.pending == true, "in a fight the letters wait for its end")
+    STATE.inCombat = false
+    RD.pending = nil
+    -- the other colours
+    local own = { RU.LOST[1], RU.LOST[2], RU.LOST[3] }
+    local c, mine = YO.Tint("lost")
+    ok(not mine and c[1] == own[1], "lost health: the deck's own")
+    YO.SetTint("lost", { 0.5, 0.25, 0 })
+    ok(RU.LOST[1] == 0.5 and RU.LOST[2] == 0.25 and select(2, YO.Tint("lost")) == true, "yours is in the ruler's table")
+    YO.SetTint("mana", { 2, -1, 0.5 })
+    ok(RU.POWER[0][1] == 1 and RU.POWER[0][2] == 0 and RU.POWER[0][3] == 0.5, "a colour out of the range is brought in")
+    YO.SetTint("mana", { "x" })
+    ok(RU.POWER[0][3] == YO.OWN.mana[3], "half a colour is none")
+    ok(YO.SetTint("health", { 1, 1, 1 }) == nil, "red, amber and what is not in the list cannot be changed")
+    YO.Reset() TB.Paint()
+    ok(RU.LOST[1] == own[1] and RD.BoxHeight() == 100 and d.radar.yours == nil, "back to normal is all of it")
+    -- the game's wheel
+    local kF, kT, set, rgb = _G.ColorPickerFrame, _G.C_Timer, nil, { 0, 0, 0 }
+    _G.C_Timer = nil
+    ok(TB.Wheel("mana") == false, "no wheel in the game: said, no error")
+    _G.ColorPickerFrame = { SetupColorPickerAndShow = function(_, o) set = o rgb = { o.r, o.g, o.b } o.swatchFunc() end, GetColorRGB = function() return rgb[1], rgb[2], rgb[3] end }
+    ok(TB.Wheel("own") and YO.Get("colour") == nil, "opening the wheel changes nothing")
+    rgb = { 0.2, 0.8, 0.4 } set.swatchFunc()
+    ok(YO.Get("colour") == "own" and math.abs(YO.Own()[2] - 0.8) < 0.001, "turning it does")
+    set.cancelFunc()
+    ok(YO.Get("colour") == nil, "Cancel puts class colours back", tostring(YO.Get("colour")))
+    TB.Wheel("mana") rgb = { 0, 1, 1 } set.swatchFunc()
+    ok(RU.POWER[0][2] == 1, "mana follows the wheel")
+    set.cancelFunc()
+    ok(RU.POWER[0][2] == YO.OWN.mana[2] and not select(2, YO.Tint("mana")), "and goes back to the deck's own, not to a copy of it")
+    _G.ColorPickerFrame, _G.C_Timer = kF, kT
+
+    TB.Show("frames") press("colours")
+    ok(line("frames", "tint:mana").chips[1][3] == YO.OWN.mana[3] and line("frames", "tint:mana").name == "Mana", "your own colours: each with a drop of it")
+    YO.SetTint("mana", { 0, 1, 0 })
+    ok(line("frames", "colours").says == "Yours", "and whether one is yours", line("frames", "colours").says)
+    press("All as they come")
+    ok(not select(2, YO.Tint("mana")) and line("frames", "colours").says == "As it comes", "all as they come")
+    press("colours")
+
+    -- the pretend party wears what is set
+    TB.SetLook("strong")
+    local b1 = TB.f.party.boxes[1]
+    ok(math.abs(b1.hp.__color[2] - 1) < 0.01, "the pretend party wears it")
+    ok(b1.name.__text == "Gorrim", "made-up people", b1.name.__text)
+    RD.SetSw("names", false) TB.Party()
+    ok(b1.name.__text == "", "names off: off there too")
+    RD.SetSw("names", true)
+    YO.Set("num", "pct") TB.Party()
+    ok(b1.num.__text == "62%", "the number too", b1.num.__text)
+    YO.Reset() TB.Paint()
+
+    -- your clicks (the new page, 31 Dec 2026: tabs on top, seven places, the drawer)
+    local kSeed = d.bindsSeeded
+    d.binds, d.bindsSeeded = { ["alt-middle"] = "Purge" }, nil                -- (an empty mouse is filled with the class's own again)
+    TB.Show("clicks")
+    ok(#TB.Lines("clicks") == 1 and TB.got == nil and TB.mod == "" and not TB.f.stage:IsShown(), "one click set; it opens on no key, nothing pressed, over the whole width")
+    local q, kShift, kCtrl, kAlt = TB.f.pages.clicks, _G.IsShiftKeyDown, _G.IsControlKeyDown, _G.IsAltKeyDown
+    local down = {}
+    _G.IsShiftKeyDown, _G.IsControlKeyDown, _G.IsAltKeyDown = function() return down.s end, function() return down.c end, function() return down.a end
+    local kCur, kPal, kGC = FM.CursorSpell, FM.Palette, _G.GetCursorPosition
+    _G.GetCursorPosition = function() return 1, 1 end
+    FM.Palette = function(t) return t == FM.HARM_PALETTE and { { name = "Earth Shock" } } or { { name = "Healing Wave", rank = "Rank 2" }, { name = "Chain Heal", rank = "Rank 1" }, { name = "Riptide" }, { name = "Nature's Swiftness" } } end
+    TB.Paint()
+    local function row(s) for _, x in ipairs(q.rows) do if x.slot == s then return x end end end
+    local function spell(name) for _, b in ipairs(q.drawer.b) do if b:IsShown() and b.x.name == name then return b end end end
+    local function tap(b, button) b:GetScript("OnClick")(b, button or "LeftButton") end
+    --- Take `b` and let it go over `at` (a square, a tab, the drawer, nothing).
+    local function drag(b, at, seen)
+        b:GetScript("OnDragStart")(b)
+        local all = { q.drawer } for _, x in ipairs(q.rows) do all[#all + 1] = x end for _, x in ipairs(q.mods) do all[#all + 1] = x end
+        local was = {} for _, x in ipairs(all) do was[x] = x.IsMouseOver x.IsMouseOver = function(self) return self == at end end
+        if TB.ghost and TB.lifted then TB.ghost:GetScript("OnUpdate")(TB.ghost, 0) end
+        if seen then seen(function(x) at = x TB.ghost:GetScript("OnUpdate")(TB.ghost, 0) end) end
+        b:GetScript("OnDragStop")(b)
+        for _, x in ipairs(all) do x.IsMouseOver = was[x] end
+    end
+    ok(#q.rows == 7 and q.rows[1].label:GetText() == "Left click" and q.rows[7].label:GetText() == "Thumb 2", "all seven of a mouse, by name", #q.rows)
+    for _, s in ipairs(FM.SLOTS) do ok(row(s.key) ~= nil, "it is there: " .. s.key) end
+    ok(q.mods[1].word:GetText() == "No key" and q.mods[4].word:GetText() == "Alt (1)" and q.mods[1].stay and q.who[1].stay, "the tabs, and how many stand under each", q.mods[4].word:GetText())
+    ok(row("left").empty:GetText() == "Empty: targets them" and row("wheelup").empty:GetText() == "Empty", "an empty click targets, an empty wheel does nothing", row("left").empty:GetText())
+    ok(q.drawer.title:GetText():find("Drop Nature's Swiftness onto a heal: it goes off first", 1, true), "it says what can go in front of a heal", q.drawer.title:GetText())
+    ok(spell("Healing Wave") and spell("Riptide") and spell("Nature's Swiftness") and not spell("Earth Shock"), "the drawer holds your spells")
+
+    -- out of the drawer
+    drag(spell("Healing Wave"), row("left"))
+    ok(FM.Get("", "left") == "Healing Wave(Rank 2)" and row("left").b:IsShown() and row("left").b.word:GetText() == "Healing Wave" and row("left").b.rank:IsShown() and row("left").b.rank.word:GetText() == "Rank 2", "dropped on a click: it does that, with its rank", tostring(FM.Get("", "left")))
+    ok(TB.lifted == nil and not TB.ghost:IsShown() and TB.got == nil and spell("Healing Wave"), "the hand is empty again, and the drawer keeps it")
+    drag(spell("Chain Heal"), nil) ok(FM.Get("", "right") == nil and not TB.lifted, "let go over nothing: nothing")
+    drag(spell("Chain Heal"), row("right"), function() ok(row("left").b.kind == "card", "a plain heal in the hand: nothing lights up") end)
+    -- a booster: the heals light up, it goes in front, it comes off first
+    local lit, said
+    drag(spell("Nature's Swiftness"), nil, function(to)
+        lit = (row("left").b.kind == "fill" and 1 or 0) + (row("right").b.kind == "fill" and 1 or 0)
+        to(row("left")) said = TB.f.note:GetText()
+    end)
+    ok(lit == 2 and said == "Nature's Swiftness first, then Healing Wave.", "Nature's Swiftness in the hand: both heals light up, and over one it says what will be", tostring(lit) .. " / " .. tostring(said))
+    ok(FM.Get("", "left") == "Nature's Swiftness+Healing Wave(Rank 2)" and row("left").b.word:GetText() == "Nature's Swiftness, then Healing Wave" and row("left").b.pic2:IsShown(), "one click does both, and shows both", tostring(FM.Get("", "left")))
+    ok(row("left").b.kind == "card" and not TB.Joins("Nature's Swiftness", "", "left") and TB.Joins("Nature's Swiftness", "", "right"), "the light goes; a heal that has it already takes none")
+    ok(not TB.Joins("Nature's Swiftness", "", "middle") and not TB.Joins("Chain Heal", "", "left"), "an empty click and a plain heal: nothing goes in front")
+    tap(row("left").b, "RightButton") ok(FM.Get("", "left") == "Healing Wave(Rank 2)", "right-click: what went first comes off first", tostring(FM.Get("", "left")))
+    tap(row("left").b, "RightButton") ok(FM.Get("", "left") == nil and not row("left").b:IsShown(), "once more: the click is free")
+    d.binds["button4"] = "macro:Burst" d.binds["button5"] = FM.PingBind(FM.PINGS[1].key)
+    ok(not TB.Joins("Nature's Swiftness", "", "button5") and FM.Landing("", "button5", "Nature's Swiftness") == "Nature's Swiftness" and not TB.Joins("Nature's Swiftness", "", "button4") and FM.Landing("", "button4", "Nature's Swiftness") == "Nature's Swiftness", "never in front of a ping or a macro")
+    d.binds["button4"], d.binds["button5"] = nil, nil
+
+    -- from click to click
+    drag(row("right").b, row("middle")) ok(FM.Get("", "right") == nil and FM.Get("", "middle") == "Chain Heal(Rank 1)", "onto an empty one: it moves")
+    drag(spell("Healing Wave"), row("left")) drag(row("left").b, row("middle"))
+    ok(FM.Get("", "left") == "Chain Heal(Rank 1)" and FM.Get("", "middle") == "Healing Wave(Rank 2)", "onto a full one: the two change places, nothing is lost")
+    drag(spell("Nature's Swiftness"), row("wheelup")) ok(FM.Get("", "wheelup") == "Nature's Swiftness", "on an empty click it stands alone")
+    drag(row("wheelup").b, row("middle")) ok(FM.Get("", "wheelup") == nil and FM.Get("", "middle") == "Nature's Swiftness+Healing Wave(Rank 2)", "and carried onto a heal it goes in front of it")
+    drag(row("middle").b, row("middle")) ok(FM.Get("", "middle") == "Nature's Swiftness+Healing Wave(Rank 2)", "put back where it was: as it was")
+    -- over a tab: the page turns with the spell in the hand
+    drag(row("left").b, nil, function(to) to(q.mods[2]) to(row("right")) end)
+    ok(TB.mod == "shift-" and FM.Get("shift-", "right") == "Chain Heal(Rank 1)" and FM.Get("", "left") == nil, "over the Shift tab and down: it does that with Shift now", TB.mod)
+    drag(row("right").b, q.drawer) ok(FM.Get("shift-", "right") == nil and #TB.Lines("clicks") == 2, "back into the drawer: off that click")
+
+    -- without a drag: the click, then the spell
+    tap(spell("Chain Heal")) ok(FM.Get("shift-", "left") == nil and TB.f.note:GetText():find("press a click first", 1, true), "a spell pressed with no click: it says how", TB.f.note:GetText())
+    row("left"):GetScript("OnMouseUp")(row("left"))
+    ok(TB.got and TB.got[2] == "left" and row("left").empty:GetText() == "Now press a spell", "an empty click pressed: it waits for a spell", row("left").empty:GetText())
+    tap(spell("Chain Heal")) ok(FM.Get("shift-", "left") == "Chain Heal(Rank 1)" and TB.got == nil, "and has it")
+    tap(row("left").b) ok(TB.got and row("left").b.stay, "a full one pressed stays down") tap(row("left").b) ok(TB.got == nil and not row("left").b.stay, "a second press lets go")
+    ok(TB.Press("nonsense") == nil, "a button it does not know: nothing")
+    local L = TB.Lines("clicks") ok(L[2].name == "Shift + left click" or L[1].name == "Shift + left click", "and it is in the list by its name", L[1].name)
+    for _, l in ipairs(L) do if l.mod == "shift-" then TB.Act(l) end end ok(TB.got and TB.got[1] == "shift-" and TB.got[2] == "left", "a press on a line picks that click") TB.got = nil
+    -- the rank's key
+    local kRank = FM.CycleRank FM.CycleRank = function(m, s) FM.Set(m, s, "Chain Heal(Rank 3)") return "Chain Heal(Rank 3)" end
+    row("left").b.rank:GetScript("OnClick")(row("left").b.rank) ok(row("left").b.rank.word:GetText() == "Rank 3", "its rank: a press for the next", row("left").b.rank.word:GetText())
+    FM.CycleRank = kRank
+
+    -- a key held turns the page, and it stays when you let go
+    down = { a = true } q.ear:GetScript("OnEvent")(q.ear, "MODIFIER_STATE_CHANGED", "LALT", 1)
+    ok(TB.mod == "alt-" and q.mods[4].stay and row("middle").b.word:GetText() == "Purge", "Alt held: its seven", TB.mod)
+    down = {} q.ear:GetScript("OnEvent")(q.ear, "MODIFIER_STATE_CHANGED", "LALT", 0) ok(TB.mod == "alt-", "let go: it stays")
+    TB.Close() down = { s = true } ok(TB.Held() == false, "not while the window is away")
+    TB.Show("layout") ok(TB.Held() == false and TB.got == nil and TB.mod == "" and TB.f.stage:IsShown(), "nor on another page; the pretend people are back") down = {}
+    TB.Show("clicks")
+
+    -- an enemy: another seven, another drawer
+    q.who[2]:GetScript("OnClick")(q.who[2])
+    ok(TB.side == "harm:" and q.who[2].stay and not q.who[1].stay and spell("Earth Shock") and not spell("Healing Wave") and row("left").empty:GetText() == "Empty", "an enemy: its own")
+    ok(not q.drawer.title:GetText():find("Swiftness", 1, true), "and no word about heals", q.drawer.title:GetText())
+    drag(spell("Earth Shock"), row("left")) ok(FM.Get("harm:", "left") == "Earth Shock" and FM.Get("", "left") == nil and #TB.Lines("clicks") == 1, "an enemy's click is its own")
+    q.who[1]:GetScript("OnClick")(q.who[1])
+
+    -- out of the game's spellbook
+    CURSOR.kind = nil ok(TB.Drop("shift-", "left") == false, "an empty hand drops nothing")
+    FM.CursorSpell = function() return "Chain Heal" end
+    row("right"):GetScript("OnReceiveDrag")(row("right")) ok(FM.Get("", "right") == "Chain Heal" and TB.got == nil, "a spell from the spellbook dropped on a click", tostring(FM.Get("", "right")))
+    FM.CursorSpell = function() return "Healing Wave" end
+    row("right").b:GetScript("OnReceiveDrag")(row("right").b) ok(FM.Get("", "right") == "Healing Wave", "and onto one that has something")
+    -- never in a fight
+    STATE.inCombat = true
+    ok(TB.Drop("", "right") == true and FM.Get("", "right") == "Healing Wave" and TB.Empty("", "right") == false and TB.Carry("", "right", "left", "") == false and TB.LiftSpell(spell("Chain Heal")) == false and TB.Rank("", "right") == nil and FM.Get("", "right") == "Healing Wave" and not TB.lifted, "nothing is written or lifted in a fight")
+    STATE.inCombat = false FM.CursorSpell = kCur
+    -- the page shut with a spell in the hand
+    spell("Chain Heal"):GetScript("OnDragStart")(spell("Chain Heal")) q:GetScript("OnHide")(q) ok(not TB.lifted and not TB.ghost:IsShown(), "the page goes: the hand is empty")
+    -- more spells than places: the wheel, with an end
+    FM.Palette = function() local t = {} for i = 1, 25 do t[i] = { name = "S" .. i } end return t end TB.Paint()
+    for _ = 1, 30 do q.drawer:GetScript("OnMouseWheel")(q.drawer, -1) end
+    local last for _, b in ipairs(q.drawer.b) do if b:IsShown() then last = b.x.name end end
+    ok(last == TB.Choices()[#TB.Choices()].name, "down to the last one", last)
+    for _ = 1, 30 do q.drawer:GetScript("OnMouseWheel")(q.drawer, 1) end ok(q.drawer.at == 0 and q.drawer.b[1].x.name == "S1", "and up again")
+    FM.Palette = function() return {} end local kPing = FM.PingAtlas FM.PingAtlas = function() return nil end TB.Paint() ok(q.drawer.title:GetText():find("spellbook", 1, true) and not q.drawer.b[1]:IsShown(), "a class with none of ours: out of the spellbook") FM.PingAtlas = kPing
+    FM.Palette, _G.GetCursorPosition = kPal, kGC
+    d.binds = { ["alt-middle"] = "Purge" }
+    TB.Paint()
+    -- KEYS: what stands up can be pressed, what lies deep only tells you something
+    do
+        TB.Show("frames")
+        local L = TB.f.pages.frames.list
+        TB.open, TB.more, L.at = nil, {}, 0
+        TB.Paint()
+        local function at(key) for i = 1, L.n do local b = L.rows[i] if b and b:IsShown() and b.line.key == key then return b end end end
+        local b = at("num")
+        ok(b.cap:IsShown() and b.cap.word:GetText() == "Off" and b.cap.way == "down" and b.says:GetText() == "", "a line that opens carries a key with what it is now, and an arrow down", b.cap.way)
+        local function top() return b.cap.face.points[1][5] end
+        ok(top() == 0 and b.cap.light:IsShown(), "it stands up")
+        b:GetScript("OnMouseDown")(b)
+        ok(top() == -TB.PUSH and not b.cap.light:IsShown(), "a press anywhere on the line takes it down", top())
+        b:GetScript("OnMouseUp")(b)
+        ok(top() == 0, "and let go it comes up")
+        b.cap:GetScript("OnMouseDown")(b.cap) b.cap:Hide() b.cap:GetScript("OnHide")(b.cap) b.cap:Show()
+        ok(top() == 0, "gone while it was held: up again next time")
+        b.cap:GetScript("OnClick")(b.cap)
+        b = at("num")
+        ok(TB.open == "num" and b.cap.stay and top() == -TB.PUSH and b.cap.way == "up", "open: it stays down, the arrow up")
+        local o1, o2 = at("num=off"), at("num=lost")
+        ok(o1.big:IsShown() and o1.big.stay and o1.big.kind == "fill" and not o2.big.stay and o2.big.kind == "card", "one of several: the one that is on is down and lit")
+        ok(o1.tray:IsShown() and o1.lip:IsShown() and o2.tray:IsShown() and not o2.lip:IsShown() and not b.tray:IsShown(), "they lie in a tray of their own under it")
+        o2.big:GetScript("OnClick")(o2.big)
+        ok(YO.Get("num") == "lost" and at("num=lost").big.stay and not at("num=off").big.stay, "another one: the first comes up")
+        YO.Set("num", nil) TB.open = nil L.at = 0 TB.Paint()
+        b = at("dim")
+        ok(b.keys[3]:IsShown() and b.keys[4]:IsShown() and b.hole:IsShown() and b.hole.word:GetText():find("%%$") and not (b.cap and b.cap:IsShown()), "a number lies in a hole between its two keys", b.hole.word:GetText())
+        b = at("names")
+        ok(b.hold:IsShown() and not (b.cap and b.cap:IsShown()) and not (b.hole and b.hole:IsShown()), "a plain switch has only its knob")
+        ok(TB.f.note:GetText() ~= "" , "nothing pointed at: the foot says what to do")
+        -- new lines come in, the old ones do not move; off with "Animations"
+        local kRoll, came = TB.RollIn, {}
+        TB.RollIn = function(f) came[#came + 1] = f.line.key return true end
+        press("num")
+        ok(table.concat(came, " ") == "num=off num=lost num=pct", "only what is new comes in", table.concat(came, " "))
+        came = {} TB.Paint() ok(#came == 0, "once") press("num") ok(#came == 0, "closing brings nothing")
+        TB.RollIn = kRoll
+        local f = CreateFrame("Frame")
+        local kSwR = RD.Sw("roll")
+        RD.SetSw("roll", false) ok(TB.RollIn(f, 1) == false and not f.come, "Animations off: they just stand there")
+        RD.SetSw("roll", true) ok(TB.RollIn(f, 1) and TB.RollIn(f, 2) and f.come, "on: they come in")
+        RD.SetSw("roll", kSwR)
+        -- the grip: as far as it is pulled, never past the ends
+        TB.more = { frames = true } TB.Paint()
+        local most = #L.lines - L.n
+        ok(L.rail:IsShown() and most > 0, "more than fits: a groove with a grip")
+        L.at = 0 L:Slide(0, L:GetHeight()) ok(L.at == most, "pulled down: the last line", L.at, most)
+        L:Slide(most, -L:GetHeight()) ok(L.at == 0, "and up: the first", L.at)
+        L:Slide(0, (L:GetHeight() - L.thumb:GetHeight()) / 2) ok(math.abs(L.at - most / 2) <= 1, "half way: the middle", L.at)
+        local kCP = _G.GetCursorPosition
+        _G.GetCursorPosition = function() return 0, 500 end
+        L.thumb:GetScript("OnMouseDown")(L.thumb) ok(L.thumb:GetScript("OnUpdate"), "held: it follows")
+        L.thumb:GetScript("OnMouseUp")(L.thumb) ok(not L.thumb:GetScript("OnUpdate"), "let go: nothing runs")
+        _G.GetCursorPosition = kCP
+        TB.more = {} L.at = 0 TB.Show("controls") ok(not TB.f.pages.controls.list.rail:IsShown(), "a short page has none")
+        -- by day and by night a key is told from what it stands on, and from what lies deep
+        local G2, kRgb = BiSTheme.Glass, BiSTheme.Glass.rgb
+        for name, c in pairs({ night = { ground = { 0, 0, 0 }, ink = { 1, 1, 1 }, fill = { 0.04, 0.44, 0.88 } }, day = { ground = { 0.96, 0.96, 0.98 }, ink = { 0.1, 0.08, 0.15 }, fill = { 0.04, 0.44, 0.88 } } }) do
+            G2.rgb = function(n) return unpack(c[n]) end
+            local function sum(part) local r, g, b2 = TB.Shade(part) return r + g + b2 end
+            ok(sum("cap") - sum("foot") > 0.2 and sum("cap") - sum("well") > 0.2 and sum("light") >= sum("cap") and sum("shade") < sum("well") + 0.001 and sum("over") ~= sum("cap"), name .. ": up is light, deep is dark", sum("cap"), sum("foot"), sum("well"))
+            ok(sum("filllight") > sum("fill") and sum("fillfoot") < sum("fill"), name .. ": the lit one too")
+        end
+        G2.rgb = kRgb
+    end
+    _G.IsShiftKeyDown, _G.IsControlKeyDown, _G.IsAltKeyDown = kShift, kCtrl, kAlt
+
+    -- THE SETTINGS, SORTED (Arn, 29 Dec 2026): one list, each thing once, none lost
+    do
+        local CU, RI, TR, SA = NS.CU, NS.RI, NS.TR, NS.SA
+        local kAll = CU.showAll
+        local pages, keys, names, by, two = {}, {}, {}, {}, {}
+        for _, p in ipairs(TB.PAGES) do pages[p.key] = 0 end
+        for _, e in ipairs(TB.CAT) do
+            ok(pages[e.page], "a page there is: " .. e.key, e.page)
+            pages[e.page] = (pages[e.page] or 0) + 1
+            ok(not keys[e.key], "one entry of that key: " .. e.key) keys[e.key] = true
+            ok(not names[e.name], "no two of one name: " .. e.name) names[e.name] = true
+            ok(e.name:sub(1, 1):match("%u") and #e.name <= 34, "a name that fits its line: " .. e.name, #e.name)
+            ok(type(e.tip) == "string" and e.tip:find("%.$") and #e.tip <= 110 or e.key == "howmuch" or e.key == "height", "it says what it does: " .. e.key, e.tip)
+            for _, k in ipairs(e.keys or {}) do if by[k] then two[#two + 1] = k end by[k] = e end
+            ok(not e.with or TB.BY[e.with], "it goes with one there is: " .. e.key)
+        end
+        for k, n in pairs(pages) do ok(n > 0, "something stands on the page " .. k, n) end
+        ok(#two == 0, "no switch in two places", table.concat(two, " "))
+        local lost, known = {}, {}
+        for _, s in ipairs(RD.SW) do known[s.key] = true if not by[s.key] and not TB.BY[s.key] then lost[#lost + 1] = s.key end end
+        for _, q in ipairs(CU.LIST) do known[q.key] = true if not by[q.key] then lost[#lost + 1] = q.key end end
+        ok(#lost == 0, "every switch and every cue has its place", table.concat(lost, " "))
+        for k in pairs(by) do ok(known[k], "a switch there is: " .. k) end
+        -- every row of the options window: an entry, or a line of classic's
+        local rows = {}
+        for _, sec in ipairs(NS.CFG.Tables()) do for _, o in ipairs(sec.options) do rows[o.key] = o end end
+        for _, sec in ipairs(NS.CFG.Entries()) do for _, o in ipairs(sec.options or {}) do rows[o.key] = o end end
+        d.look = "classic"
+        local old, gone = {}, {}
+        for _, l in ipairs(TB.Lines("frames")) do if l.key then old[l.key:gsub("^opt:", "")] = true end end
+        for k in pairs(rows) do
+            local e = TB.ByOpt(k)
+            if k ~= "tablet" and k ~= "cells" and not (e and (e.both or rows[k].kind == "button")) and not old[k] and not TB.BY[k] then gone[#gone + 1] = k end
+        end
+        ok(#gone == 0, "no row of the options window is lost on classic", table.concat(gone, " "))
+        for _, e in ipairs(TB.CAT) do ok(not e.opt or rows[e.opt], "a row there is: " .. tostring(e.opt)) end
+        ok(line("frames", "howmuch").says == "Classic, the old frames" and line("frames", "sec:now") and line("frames", "opt:tanklook"), "classic: its own rows under Frames")
+        ok(line("bars", "This page is for the new frames.") and line("layout", "scale"), "the other pages keep what both have, or say so")
+        d.look = "radar"
+        gone = {}
+        for k in pairs(rows) do
+            if not TB.ByOpt(k) and not TB.BY[k] and not TB.GONE[k] and not ({ celltarget = 1, celltot = 1, cellmana = 1, layout = 1, pvp = 1, kickfx = 1, markers = 1, dress = 1, tanklook = 1, tanksize = 1, tanklift = 1, pets = 1 })[k]
+                and not k:find("^buff") and not k:find("^fam") then gone[#gone + 1] = k end
+        end
+        ok(#gone == 0, "a new row wants an entry (or is classic's alone: say so here)", table.concat(gone, " "))
+
+        -- what is rare: hidden, counted, there after a press
+        TB.more = {}
+        for _, p in ipairs(TB.PAGES) do
+            local few, seen, rare = TB.Lines(p.key), {}, 0
+            for _, e in ipairs(TB.CAT) do if e.page == p.key and e.rare and TB.For(e) then rare = rare + 1 ok(line(p.key, e.key) == nil, "rare: " .. e.key) end end
+            local l = few[#few]
+            if p.key ~= "clicks" then ok((l.kind == "more") == (rare > 0) and (rare == 0 or l.name == "More settings (" .. rare .. ")"), "how many more: " .. p.key, l.name) end
+            TB.Show(p.key)
+            if rare > 0 then TB.Act(l) end
+            for _, q in ipairs(TB.Lines(p.key)) do
+                if q.key then ok(not seen[q.key], "each line once: " .. q.key) seen[q.key] = true end
+                ok(q.kind ~= "switch" or type(TB.IsOn(q)) == "boolean", "on or off, nothing between: " .. tostring(q.key))
+                ok(q.kind ~= "choice" or q.says, "it says what it is now: " .. tostring(q.key))
+            end
+            for _, e in ipairs(TB.CAT) do if e.page == p.key and p.key ~= "clicks" and TB.For(e) then ok(seen[e.key], "it stands there: " .. e.key) end end
+            -- (30 Dec, Arn: "when I click more I imagine it's going to show me something at the bottoms but what it does is show stuff on the previous stuff up top")
+            if rare > 0 then
+                local all, moved = TB.Lines(p.key), nil
+                for i = 1, #few - 1 do if (all[i].key or all[i].name) ~= (few[i].key or few[i].name) then moved = all[i].name end end
+                ok(not moved and all[#few].kind == "more" and #all > #few, "More opens under itself, nothing over it moves: " .. p.key, moved)
+                for i = 1, #few do ok(not (TB.BY[all[i].key or ""] and TB.BY[all[i].key].rare), "no rare one over the key: " .. p.key, all[i].name) end
+                local list = TB.f.pages[p.key].list
+                ok(list.at <= #few - 1 and list.at + list.n > #few and list.rows[#few - list.at].line.kind == "more", "the key stays in sight, with what it opened under it: " .. p.key, list.at, #few)
+            end
+            if rare > 0 then press("Fewer settings") ok(#TB.Lines(p.key) == #few, "Fewer: as before") end
+        end
+
+        -- a switch turns what it stands for, all of it, and reads on while any is
+        TB.Show("frames")
+        local was = RD.Sw("edges")
+        press("edges") ok(RD.Sw("edges") == not was, "a press turns it")
+        STATE.inCombat = true ok(press("edges") == false and RD.Sw("edges") == not was, "not in a fight") STATE.inCombat = false
+        RD.SetSw("edges", was)
+        for _, k in ipairs({ "roll", "rollkick", "trail", "rollbars", "press", "pressbox", "pressrow", "groove", "bump" }) do RD.SetSw(k, false) end
+        ok(not TB.IsOn(line("frames", "roll")), "all off: off")
+        RD.SetSw("trail", true)
+        ok(TB.IsOn(line("frames", "roll")), "one of them on: on")
+        press("roll")
+        ok(not RD.Sw("trail") and not RD.Sw("roll"), "a press: all off")
+        press("roll")
+        ok(RD.Sw("roll") and RD.Sw("rollkick") and RD.Sw("trail") and RD.Sw("rollbars"), "and all on")
+        -- the order of people, the groups
+        TB.Show("layout")
+        local sort = RD.DeckSort()
+        press("sort") press("sort=smart") ok(RD.DeckSort() == "smart", "the order you picked") RD.SetDeckSort(sort)
+        press("groups") press("groups=true") ok(RD.Sw("cols"), "groups side by side") press("groups=false") ok(not RD.Sw("cols"), "or under each other")
+        local w0 = RD.DeckWidth()
+        RD.SetDeckWidth(300) press("width", 4) ok(RD.DeckWidth() == 310, "wider", RD.DeckWidth()) RD.SetDeckWidth(w0)
+
+        -- how much is on it: Simple is names and health, and hands back what it turned off
+        local kSw, kSim = d.radar.sw, d.radar.simple
+        d.radar.sw = { eats = true, timeline = false }
+        TB.Show("frames")
+        TB.SetHowMuch("bare")
+        ok(TB.HowMuch() == "bare" and RD.Sw("names") and not RD.Sw("resbar") and not RD.Sw("eats") and not RD.Sw("toprow") and not RD.Sw("kicks") and RD.Sw("ground"), "Simple: names and health", tostring(TB.HowMuch()))
+        TB.SetHowMuch("full")
+        ok(TB.HowMuch() == "full" and RD.Sw("eats") and RD.Sw("resbar") and not RD.Sw("timeline") and RD.Sw("kicks") and d.radar.simple == nil, "Everything: with what you had before Simple", tostring(TB.HowMuch()))
+        TB.SetHowMuch("bare") d.radar.simple = nil
+        TB.SetHowMuch("full")
+        ok(RD.Sw("resbar") and not RD.Sw("eats") and RD.Sw("timeline"), "from a Simple nobody kept anything of: on, but not what starts off")
+        TB.SetHowMuch("classic") ok(d.look == "classic" and TB.HowMuch() == "classic", "the old frames") TB.SetHowMuch("lean")
+        ok(d.look == "radar" and RD.SwPresetNow() == "lean", "and back to the new ones", d.look)
+        d.radar.sw, d.radar.simple = kSw, kSim
+        -- never on the new frames before: what classic was set to comes along
+        local kY = d.radar.yours
+        d.look, d.radar.sw, d.radar.yours = "classic", nil, nil
+        local kF, came = YO.FromClassic, 0
+        YO.FromClassic = function() came = came + 1 end
+        TB.SetHowMuch("full") ok(came == 1, "over from classic for the first time: its colours come along", came)
+        d.look = "classic" TB.SetHowMuch("full") ok(came == 1, "the second time yours stay", came)
+        YO.FromClassic, d.radar.sw, d.radar.yours = kF, kSw, kY
+
+        -- a number: one step, its two ends, nothing in the chat
+        local kDim = d.dim
+        d.dim = 0.30
+        ok(press("dim", 4) and math.abs(d.dim - 0.35) < 0.001 and line("frames", "dim").says == "35%", "+ goes one step up", d.dim)
+        ok(press("dim", 3) and math.abs(d.dim - 0.30) < 0.001, "- one down", d.dim)
+        ok(press("dim") == false and math.abs(d.dim - 0.30) < 0.001, "a press beside them: nothing")
+        for _ = 1, 30 do press("dim", 3) end ok(d.dim == 0.2, "never under its least", d.dim)
+        for _ = 1, 30 do press("dim", 4) end ok(d.dim == 0.9, "nor over its most", d.dim)
+        d.dim = kDim
+        local kChat, wrote = _G.DEFAULT_CHAT_FRAME, 0
+        _G.DEFAULT_CHAT_FRAME = { AddMessage = function() wrote = wrote + 1 end }
+        press("dim", 3) press("dim", 4)
+        ok(wrote == 0 and TB.f.note:GetText():find("%d%%") and not TB.f.note:GetText():find("|c"), "what it did stands at the foot, not in the chat", wrote, TB.f.note:GetText())
+        ok(not pcall(TB.Act, { kind = "choice", act = function() error("x") end }) and NS.hush == nil, "an error there does not mute the chat")
+        _G.DEFAULT_CHAT_FRAME = kChat
+
+        -- a cue: the name opens its looks, the knob turns it
+        TB.Show("buffs")
+        local kCues = d.radar.cues
+        d.radar.cues = nil
+        local mark
+        for _, e in ipairs(TB.CAT) do if e.look and not e.rare and TB.For(e) and not TB.On(e) then mark = mark or e end end
+        ok(mark, "a cue that is off")
+        local cue
+        for _, k in ipairs(mark.keys) do if TB.Mine(k) then cue = cue or k end end
+        local n = #TB.Lines("buffs")
+        press(mark.key)
+        ok(TB.cue == cue and #TB.Lines("buffs") == n + #CU.LooksOf(cue) and not CU.On(cue), "a press on its name opens its looks, and does not turn it on", TB.cue)
+        TB.Flip(line("buffs", mark.key))
+        ok(CU.On(cue) and TB.IsOpen(mark.key), "the knob turns it on")
+        press(mark.key .. "=word")
+        ok(CU.Look(cue) == "word" and line("buffs", mark.key .. "=word").on and TB.CueShow() == CU.Word(cue), "a look picked, and the pretend people wear it", TB.CueShow())
+        press(mark.key .. "=heal")
+        ok(TB.CueShow() == "face" and CU.PicName("rip") == "Chain Heal", "Chain Heal's picture on them")
+        press(mark.key .. "=buff")
+        ok(TB.CueShow() == "face" and CU.PicName("rip") == "Riptide", "or Riptide's")
+        press(mark.key .. "=learn")
+        ok(line("buffs", mark.key .. "=learn").tip:find("^Now: Chain Heal%.") and not line("buffs", mark.key .. "=learn").tip:find("%("), "the one that learns says what it shows now", line("buffs", mark.key .. "=learn").tip)
+        ok(TB.CueShow() == "face", "a picture instead of the word", TB.CueShow())
+        press("missing")
+        ok(TB.cue == nil and TB.CueShow() == "" and not TB.f.party.cue.face.sq:IsShown(), "another line opened: they take it off", tostring(TB.CueShow()))
+        -- the sounds, all on one page
+        TB.Show("sound")
+        local kPlay, played = CU.Play, nil
+        CU.Play = function(id) played = id return true end
+        press("debuffsound") press("debuffsound=kit:3090")
+        local same = true
+        for _, k in ipairs(CU.Shown()) do if CU.BY[k].cat == "DEBUFFS" then same = same and CU.Sound(k) == "kit:3090" end end
+        ok(same and played == "kit:3090" and line("sound", "debuffsound").says == "Thunder", "one sound for all of that kind, heard when it is picked", played, line("sound", "debuffsound").says)
+        local one
+        for _, k in ipairs(CU.Shown()) do if CU.BY[k].cat == "DEBUFFS" then one = one or k end end
+        CU.SetSound(one, "off")
+        ok(line("sound", "debuffsound").says == "Mixed", "two of them: Mixed", line("sound", "debuffsound").says)
+        press("voice") press("voice=name") ok(CU.Voice(cue) == "name" and line("sound", "voice").says == "The spell and who", "the voice too")
+        CU.Play = kPlay
+        d.radar.cues = kCues
+        RD.SetSw("buffwatch", false) if not RD.Sw("buffsound") then press("buffsound") else press("buffsound") press("buffsound") end
+        ok(RD.Sw("buffsound") and RD.Sw("buffwatch"), "a sound for your buff: then it is watched")
+
+        -- YOUR TRINKETS, Arn's drawing (31 Dec 2026): squares, the drawer under them, drag and drop
+        do
+            local keep = { TR.Owned, TR.Name, TR.Worn, TR.Where, TR.Left, TR.IsTrinket, TR.Listen, TR.Soon, d.radar.trinketPrio, _G.GetCursorPosition, TR.Held, _G.GetCursorInfo, _G.ClearCursor, UIParent.GetEffectiveScale }
+            local own = { 7, 8, 9, 10 }
+            TR.Owned, TR.Name = function() return own end, function(id) return ({ [7] = "Serenity Field", [8] = "Eye of the Beast", [9] = "Burst of Knowledge", [10] = "Carrot on a Stick", [11] = "Left At Home" })[id] end
+            TR.Worn, TR.Where = function(s) return s == 13 and 8 or nil end, function(id) if id ~= 11 then return "bag", 0, id end end
+            TR.Left, TR.IsTrinket, TR.Listen, TR.Soon = function(id) return id == 7 and 72 or 0 end, function(id) return id ~= 99 end, function() end, function() end
+            d.radar.trinketPrio = { [13] = { 7, 8 }, [14] = {} }
+            _G.GetCursorPosition, UIParent.GetEffectiveScale = function() return 100, 200 end, function() return 0.5 end
+            TB.Show("bars")
+            ok(line("bars", "trinkets").says == "2 picked" and line("bars", "trinket13") == nil, "one line for them on Action bars", line("bars", "trinkets").says)
+            TB.Act(line("bars", "trinkets"))
+            local p = TB.f.pages.trinkets
+            local top, low, dr = p.cols[1], p.cols[2], p.drawer
+            ok(TB.page == "trinkets" and p:IsShown() and not TB.f.stage:IsShown() and TB.f.back:IsShown(), "it opens their page, over the whole width")
+            local function say(col) local o = "" for _, q in ipairs(col.sq) do o = o .. (q.b:IsShown() and q.b.said or "-") .. "|" end return o end
+            local function bag() local o = "" for _, b in ipairs(dr.b) do if b:IsShown() then o = o .. b.said .. "|" end end return o end
+            ok(say(top) == "Serenity Field|Eye of the Beast|-|-|-|" and say(low) == "-|-|-|-|-|", "the squares, in order", say(top))
+            ok(bag() == "Burst|Carrot|Eye|Serenity|" and dr.b[3].dull and not dr.b[1].dull, "the drawer: all you carry, by first word, quieter with a square", bag())
+            ok(top.sq[1].b.says:GetText() == "1:12" and top.sq[2].b.says:GetText() == "on you" and top.sq[3].empty:GetText() == "Empty" and top.sq[4].empty:GetText() == "", "the time left, the one you wear, the next free square", tostring(top.sq[1].b.says:GetText()))
+            -- the hand: over = the frames the mouse is on
+            local over = {}
+            for _, f in ipairs({ top, low, dr }) do f.IsMouseOver = function() return over[f] or false end for _, q in ipairs(f.sq or {}) do q.IsMouseOver = function() return over[q] or false end end end
+            local function drag(b, ...)
+                b.__scripts.OnDragStart(b)
+                over = {} for _, f in ipairs({ ... }) do over[f] = true end
+                TB.ghost.__scripts.OnUpdate(TB.ghost)
+                local lit = TB.aimed
+                ok(TB.lifted and TB.ghost:IsShown() and b.__alpha == 0.35 and TB.ghost.points[1][4] == 200 and TB.ghost.points[1][5] == 400, "in the hand, its picture at the mouse") 
+                b.__scripts.OnDragStop(b)
+                ok(not TB.lifted and not TB.ghost:IsShown() and b.__alpha == 1 and TB.aimed == nil, "let go: nothing stays behind")
+                over = {}
+                return lit
+            end
+            local function inn(slot) return table.concat(d.radar.trinketPrio[slot], ",") end
+            local lit = drag(dr.b[1], low)
+            ok(inn(14) == "9" and lit == low.sq[1] and dr.b[1].dull, "dropped on a column: the next empty square, and that one was lit", inn(14))
+            lit = drag(dr.b[2], low, low.sq[1])
+            ok(inn(14) == "10,9" and lit == low.sq[1], "onto a square that is taken: there, the others make room", inn(14))
+            drag(top.sq[1].b, top, top.sq[2]) ok(inn(13) == "8,7", "down in its own column", inn(13))
+            drag(top.sq[2].b, top, top.sq[1]) ok(inn(13) == "7,8", "and up again", inn(13))
+            lit = drag(top.sq[1].b, top, top.sq[5]) ok(inn(13) == "8,7" and lit == top.sq[3], "an empty square far down is the next empty one: no holes", inn(13))
+            drag(top.sq[2].b, low, low.sq[2]) ok(inn(13) == "8" and inn(14) == "10,7,9", "from one column to the other: moved", inn(13) .. "/" .. inn(14))
+            drag(dr.b[4], top) ok(inn(13) == "8,7" and inn(14) == "10,7,9", "the same one out of the drawer again: on both sides", inn(13) .. "/" .. inn(14))
+            drag(dr.b[4], top, top.sq[1]) ok(inn(13) == "7,8", "and on a side where it stands: it moves there", inn(13)) drag(top.sq[1].b, top, top.sq[2])
+            drag(low.sq[2].b) ok(inn(14) == "10,7,9", "let go beside everything: nothing moves", inn(14))
+            drag(low.sq[2].b, dr) ok(inn(14) == "10,9", "dropped on the drawer: back in it", inn(14))
+            drag(top.sq[2].b, dr)
+            top.sq[1].b.__scripts.OnClick(top.sq[1].b, "LeftButton") ok(inn(13) == "8", "a click moves nothing") 
+            top.sq[1].b.__scripts.OnClick(top.sq[1].b, "RightButton") ok(inn(13) == "" and not dr.b[3].dull, "a right-click sends it back to the drawer", inn(13))
+            dr.b[1].__scripts.OnClick(dr.b[1], "RightButton") ok(bag() == "Burst|Carrot|Eye|Serenity|" and inn(14) == "10,9", "in the drawer it does nothing")
+            -- out of a bag, on the game's own cursor
+            local gone = 0
+            _G.GetCursorInfo, _G.ClearCursor = function() return "item", 7 end, function() gone = gone + 1 end
+            over = { [top] = true } top.sq[1].__scripts.OnReceiveDrag(top.sq[1]) ok(inn(13) == "7" and gone == 1, "dragged out of a bag", inn(13))
+            _G.GetCursorInfo = function() return "item", 99 end top.sq[2].__scripts.OnMouseUp(top.sq[2]) ok(inn(13) == "7" and gone == 1 and TB.f.note:GetText() == "That is no trinket.", "a sword is no trinket, and stays in your hand")
+            _G.GetCursorInfo = nil over = {}
+            -- more than fit
+            d.radar.trinketPrio = { [13] = { 7, 8, 9, 10, 11 }, [14] = {} } TB.Squares()
+            top.__scripts.OnMouseWheel(top, -1) ok(top.sq[1].num:GetText() == "2" and top.sq[4].b.says:GetText() == "not with you" and top.sq[5].empty:GetText() == "Empty", "five of them: the wheel, and one empty square is always there", top.sq[1].num:GetText())
+            top.__scripts.OnMouseWheel(top, -1) ok(top.sq[1].num:GetText() == "2", "no further")
+            d.radar.trinketPrio = { [13] = {}, [14] = {} } own = {} for i = 1, 21 do own[i] = 100 + i end TR.Name = function(id) return "N" .. id .. " of X" end
+            top.at = 0 TB.Squares() ok(#dr.b == 16 and dr.b[16]:IsShown() and dr.title:GetText():find("wheel"), "more than the drawer holds: it says so")
+            for _ = 1, 5 do dr.__scripts.OnMouseWheel(dr, -1) end ok(dr.b[1].said == "N109" and dr.b[13]:IsShown() and not dr.b[14]:IsShown(), "and rolls to the last one", dr.b[1].said)
+            own = {} TB.Squares() ok(dr.title:GetText() == "You carry no trinket.", "none: it says so")
+            -- five sets
+            do
+                local R, kS, kH, kQ, kP = d.radar, d.radar.trinketSets, TR.hold, TR.queue, TR.PaintQueue
+                TR.PaintQueue = function() end
+                own = { 7, 8, 9, 10 } TR.Name = function(id) return "N" .. id end
+                R.trinketSets = nil R.trinketPrio[13], R.trinketPrio[14] = { 7, 8 }, { 9 } TB.Squares()
+                local function keys() local o = "" for _, b in ipairs(p.sets) do o = o .. (b.kind == "fill" and "[" .. b.said .. "]" or b.dull and "-" or b.said) end return o end
+                ok(keys() == "[1]----" and R.trinketSets == nil, "the first number is what you had, and looking writes nothing", keys())
+                p.sets[3].__scripts.OnClick(p.sets[3])
+                ok(keys() == "1-[3]--" and inn(13) == "7,8" and inn(14) == "9", "a new number: a copy of what you had", keys() .. inn(13))
+                top.sq[1].b.__scripts.OnClick(top.sq[1].b, "RightButton") ok(inn(13) == "8", "changed in set 3", inn(13))
+                TR.hold, TR.queue = { [13] = 9 }, { [13] = 9 }
+                p.sets[1].__scripts.OnClick(p.sets[1]) ok(inn(13) == "7,8" and inn(14) == "9" and keys() == "[1]-3--" and next(TR.hold) == nil and next(TR.queue) == nil, "back to 1: as it was; a pick by hand does not come along", inn(13))
+                TR.Put(14, 10) p.sets[3].__scripts.OnClick(p.sets[3]) ok(inn(13) == "8" and inn(14) == "9", "and 3 as it was, each by itself", inn(13) .. "/" .. inn(14))
+                SlashCmdList.BISHEALING("trinkets 1") ok(TR.Set() == 1 and NS.DO.trinkets("1") == true and inn(14) == "9,10" and NS.DO.trinkets("1") == true and NS.DO.trinkets("9") == false and TR.Set() == 1, "/bish trinkets 1, for a macro", inn(14))
+                ok(TR.UseSet(0) == false and TR.UseSet(1.5) == false and TR.UseSet("2") == false and TR.UseSet(1) == false, "no such set, or the one you are in: nothing")
+                p.sets[3].__scripts.OnEnter(p.sets[3]) ok(TB.f.note:GetText() == "Put on set 3, with its own squares.", "it says what a press does", TB.f.note:GetText())
+                p.sets[2].__scripts.OnEnter(p.sets[2]) ok(TB.f.note:GetText():find("copy of this one"), "a new one: a copy")
+                R.trinketSets = { at = "x" } ok(TR.Set() == 1, "a broken save: the first")
+                R.trinketSets, TR.hold, TR.queue, TR.PaintQueue = kS, kH, kQ, kP
+            end
+            -- one on both lists: where it comes up first
+            do
+                local P, ready, worn, kH = d.radar.trinketPrio, {}, {}, TR.Held
+                TR.Left, TR.Worn, TR.Held = function(id) return ready[id] and 0 or 90 end, function(s) return worn[s] end, function() return nil end
+                local function both(a, b, on, w, held) ready = {} for _, id in ipairs(on) do ready[id] = true end worn = w or {} TR.Held = function(s) return held and held[s] end P[13], P[14] = a, b return tostring(TR.Choose(13)) .. "/" .. tostring(TR.Choose(14)) end
+                ok(both({ 7, 9 }, { 9, 8 }, { 7, 8, 9 }) == "7/9", "the top's first is ready: the other goes below")
+                ok(both({ 7, 9 }, { 9, 8 }, { 8, 9 }) == "nil/9", "the top's first is not: it stands higher below, so below gets it", both({ 7, 9 }, { 9, 8 }, { 8, 9 }))
+                ok(both({ 9, 7 }, { 9, 8 }, { 7, 8, 9 }) == "9/8", "first on both: the top one, and the other takes its next")
+                ok(both({ 7, 10, 9 }, { 8, 9 }, { 9 }) == "nil/9" and both({ 7, 9 }, { 8, 10, 9 }, { 9 }) == "9/nil", "whichever side it stands higher on")
+                ok(both({ 9, 7 }, { 9, 8 }, { 7, 8, 9 }, { [14] = 9 }) == "7/9", "worn below already: it stays, no changing sides")
+                ok(both({ 9, 7 }, { 9, 8 }, { 7, 8, 9 }, nil, { [13] = 9 }) == "nil/8", "put on by hand on top: below passes it over")
+            end
+            -- used: it stays on until its effect is over (Arn and Second Wind)
+            do
+                local P, kH, kWh, kL, kCd, kAu, kSp, kDe, kEq, kTm, kT, kQ, kC = d.radar.trinketPrio, TR.Held, TR.Where, TR.Left, _G.GetInventoryItemCooldown, _G.C_UnitAuras, C_Item.GetItemSpell, C_Spell.GetSpellDescription, TR.Equip, _G.C_Timer, _G.GetTime, TR.queue, STATE.inCombat
+                local clock, used, dur, says, aura, on, waits = 1000, 1000, 120, "Restores 30 mana every 1 sec for 10 sec.", nil, {}, {}
+                _G.GetTime = function() return clock end
+                _G.GetInventoryItemCooldown = function(_, slot) if slot == 13 then return used, dur, 1 end return 0, 0, 1 end
+                _G.C_UnitAuras = { GetPlayerAuraBySpellID = function(id) return id == 555 and aura or nil end }
+                C_Item.GetItemSpell, C_Spell.GetSpellDescription = function() return "X", 555 end, function() return says end
+                TR.Worn, TR.Where, TR.Left, TR.Held = function(s) return s == 13 and 7 or nil end, function(id) return id == 7 and "worn" or "bag", 13 end, function(id) return id == 7 and math.max(0, used + dur - clock) or 0 end, function() return nil end
+                TR.Equip = function(s, id) on[#on + 1] = s .. ":" .. id return true end
+                _G.C_Timer = { After = function(t, fn) waits[#waits + 1] = { t, fn } end }
+                TR.Soon = keep[8]                                      -- (the real one: this page's checks run without it)
+                STATE.inCombat = false P[13], P[14], TR.secs, TR.last, TR.soon, TR.queue = { 7, 9 }, {}, {}, nil, nil, {}
+                ok(not TR.Check("used") and #on == 0 and waits[1] and TR.why == "its effect still runs: 10 s" and waits[1][1] > 10 and waits[1][1] < 10.5, "just used: it stays, and the next look is when the effect ends", TR.why)
+                clock = 1006 ok(not TR.Check("x") and #on == 0 and TR.Running(13) == 4, "four seconds left: still on", TR.Running(13))
+                clock = 1010.2 ok(TR.Check("x") and on[1] == "13:9", "the effect over: the next one goes on", on[1])
+                clock, aura = 1012, { expirationTime = 1030 } ok(TR.Running(13) == 18, "a buff that runs longer than the text says: until it ends") aura = nil
+                clock, dur = 1001, 30 ok(TR.Running(13) == 0, "only put on, not used: nothing to wait for") dur = 120
+                TR.secs, says = {}, "Calls three friends who fight for you for 10 min." ok(TR.Running(13) == 0, "somebody it calls stays without it")
+                TR.secs, says = {}, "" ok(TR.Running(13) == 0 and not TR.secs[7], "no words yet: asked again") says = "Increases haste by 20% for the next 15 sec." ok(TR.Running(13) == 14, "and then known", TR.Running(13))
+                TR.secs, says = {}, "Heals 50 every 12 sec for 8 sec." ok(TR.Running(13) == 7, "its beat is not its end", TR.Running(13)) TR.secs, says = {}, "For the next 15 sec." TR.Running(13)
+                TR.queue, on, waits = { [13] = 9 }, {}, {} ok(TR.RunQueue() == 0 and TR.queue[13] == 9 and #on == 0 and #waits == 1, "picked in the fight: after the effect too")
+                clock = 1016 waits[1][2]() ok(on[1] == "13:9" and not TR.queue[13], "then it goes on", on[1])
+                TR.Held, TR.Where, TR.Left, _G.GetInventoryItemCooldown, _G.C_UnitAuras, C_Item.GetItemSpell, C_Spell.GetSpellDescription, TR.Equip, _G.C_Timer, _G.GetTime, TR.queue, STATE.inCombat = kH, kWh, kL, kCd, kAu, kSp, kDe, kEq, kTm, kT, kQ, kC
+                TR.secs, TR.soon, TR.last, TR.Soon = {}, nil, nil, function() end
+            end
+            -- shut with one in the hand; the clock
+            own = { 7 } TB.Squares() dr.b[1].__scripts.OnDragStart(dr.b[1]) p.__scripts.OnHide(p) ok(not TB.lifted and not TB.ghost:IsShown(), "the window shut: nothing in the hand")
+            local n, paint = 0, TB.PAINT.trinkets TB.PAINT.trinkets = function(x) n = n + 1 return paint(x) end
+            p.t = 0 for _ = 1, 25 do p.__scripts.OnUpdate(p, 0.1) end ok(n == 2, "looked at once a second", n) TB.PAINT.trinkets = paint
+            TR.Owned, TR.Name, TR.Worn, TR.Where, TR.Left, TR.IsTrinket, TR.Listen, TR.Soon, d.radar.trinketPrio, _G.GetCursorPosition, TR.Held, _G.GetCursorInfo, _G.ClearCursor, UIParent.GetEffectiveScale =
+                keep[1], keep[2], keep[3], keep[4], keep[5], keep[6], keep[7], keep[8], keep[9], keep[10], keep[11], keep[12], keep[13], keep[14]
+            TB.Show("bars")
+            ok(TB.f.stage:IsShown() and not p:IsShown(), "another page: the pretend people are back")
+        end
+
+        -- your own buffs: the list, why not, and what happens when one is missing
+        TB.Show("buffs")
+        local kRows, kPick = RI.Rows, RI.Pick
+        RI.Rows = function() return { { e = { key = "x", word = "Buff X" } } } end
+        RI.Pick = function() return nil, "4 is the most: take one out first" end
+        press("watch")
+        TB.Flip(line("buffs", "roll:x"))
+        ok(TB.f.note:GetText() == "4 is the most: take one out first.", "why not, at the foot", TB.f.note:GetText())
+        RI.Rows, RI.Pick = kRows, kPick
+        local up, big = RD.Sw("toprow"), RD.Sw("rollin")
+        press("missing")
+        for v, z in pairs({ top = { true, false }, big = { false, true }, both = { true, true }, none = { false, false } }) do
+            press("missing=" .. v)
+            ok(RD.Sw("toprow") == z[1] and RD.Sw("rollin") == z[2] and not RD.Sw("shieldalarm") and TB.BY.missing.get() == v, "when one is missing: " .. v, TB.BY.missing.get())
+        end
+        TB.more.buffs = true
+        local kOpt = RI.Get("look")
+        press("bighow") press("opt:look")
+        ok(RI.Get("look") ~= kOpt, "how it looks: the next one")
+        RI.Set("look", kOpt)
+        press("missing") press("missing=none") press("bighow") press("Show me")
+        ok(TB.f.note:GetText():find("Turn the big warning on"), "nothing to show while it is off: it says so", TB.f.note:GetText())
+        TB.more = {}
+        RD.SetSw("toprow", up) RD.SetSw("rollin", big)
+        -- heals over time and the ground: off is one of the picks
+        press("hotlook") press("hotlook=off") ok(not RD.Sw("hotrow"), "heals over time: Off")
+        press("hotlook=" .. NS.DH.LOOKS[2].key) ok(RD.Sw("hotrow") and NS.DH.Picked() == NS.DH.LOOKS[2], "a look turns them on again")
+        press("hotlook=" .. NS.DH.LOOKS[1].key)
+        TB.Show("frames")
+        press("groundhow") press("groundhow=off") ok(not RD.Sw("ground"), "no ground") press("groundhow=boxes")
+        ok(RD.Sw("ground") and NS.TP.GroundOf().key == "boxes" and line("frames", "groundhow").says == "Behind the boxes", "or only behind the boxes") press("groundhow=all")
+        -- the sound picker goes with the page
+        local hid, kP = 0, SA.pick
+        SA.pick = { Hide = function() hid = hid + 1 end }
+        TB.Show("combat") ok(hid == 1, "the sound picker goes with its page", hid)
+        TB.Close() ok(hid == 2, "and with the window", hid)
+        SA.pick = kP
+
+        -- back to normal asks first
+        TB.Show("general")
+        local kReset, resets = TB.Reset, 0
+        TB.Reset = function() resets = resets + 1 end
+        press("reset") ok(resets == 0 and line("general", "Yes, put it all back"), "Reset asks first")
+        press("Yes, put it all back") ok(resets == 1 and line("general", "Yes, put it all back") == nil, "and then does it", resets)
+        TB.Reset = kReset
+        local kAllSw = d.radar.sw
+        d.radar.sw = { cols = true, names = false, trail = false }
+        YO.Set("num", "pct") TB.SetLook("calm") NS.TP.SetGround("thin") CU.DB().look.hell = "word"
+        local watch, binds = FS and FS.Watching() or NS.FS.Watching(), d.binds
+        TB.Reset()
+        ok(not RD.Sw("cols") and RD.Sw("names") and RD.Sw("trail") and YO.Get("num") == nil and TB.Look() == "class" and NS.TP.GroundOf().key == "all" and CU.DB().look.hell == nil, "everything set here is back")
+        ok(NS.FS.Watching() == watch and d.binds == binds, "your clicks and the watched buff stay")
+        d.radar.sw = kAllSw
+        CU.showAll = kAll
+
+        -- what is linked: said as it is
+        local kOS, kLib = _G.BiSToolsAPI, _G.LibBiSComm
+        _G.BiSToolsAPI, _G.LibBiSComm = nil, nil
+        ok(line("connected", "osfood").says == "Not here" and line("connected", "channel") == nil, "without the phone: not here")
+        local on, share = true, false
+        _G.BiSToolsAPI = { major = 1 }
+        _G.LibBiSComm = { Enabled = function() return on end, SetEnabled = function(_, v) on = v end, Sharing = function() return share end, SetSharing = function(_, v) share = v end }
+        TB.Show("connected")
+        ok(line("connected", "osfood").says == "Linked", "with it: linked")
+        press("channel") press("commshare") ok(on == false and share == true, "the channel and what you share")
+        _G.BiSToolsAPI, _G.LibBiSComm = kOS, kLib
+        press("osbg") ok(TB.page == "layout" and TB.lit == "pvpmvp", "the scoreboard: to its switch", TB.page)
+
+        -- THE SEARCH: what you know it by, the old names too
+        local function best(typed) local f = TB.Find(typed)[1] return f and f.e.key end
+        for typed, key in pairs({ kick = "kicks", ["interr"] = "kicks", trinket = "trinkets", ["font"] = "letters", ["keybind"] = "mouse", ["gamepad"] = "pad", ["dispel"] = "cures", ["overheal"] = "overword",
+            ["scale"] = "scale", ["resurrect"] = "rez", ["totem order"] = "totemorder", ["LOS"] = "sight", ["export"] = "export", ["profile"] = "export", ["water shield"] = "watch", ["raid group"] = "gtag" }) do
+            ok(best(typed) == key or not TB.For(TB.BY[key]), "typed " .. typed, tostring(best(typed)))
+        end
+        for _, s in ipairs(RD.SW) do
+            local e, there = by[s.key] or TB.BY[s.key], false
+            for _, f in ipairs(e and TB.For(e) and TB.Find(s.name) or {}) do there = there or f.e == e end
+            ok(there or not TB.For(e), "found by its old name: " .. s.name)
+        end
+        ok(best("xyzzy") == nil and #TB.Find("") == 0 and #TB.Find("  - ") == 0, "nothing fits: nothing")
+        TB.Show("sound")
+        TB.f.find:SetText("tank") TB.Look4("tank")
+        ok(TB.page == "find" and #TB.f.pages.find.list.lines > 2, "typing shows what fits", TB.page)
+        TB.Look4("xyzzy") ok(TB.f.pages.find.list.lines[1].kind == "note", "nothing: it says so")
+        TB.f.find:SetText("") TB.Look4("") ok(TB.page == "sound", "emptied: back to where you were", TB.page)
+        TB.f.find:SetText("gold") TB.Look4("name in gold")
+        TB.f.find:GetScript("OnEnterPressed")(TB.f.find)
+        ok(TB.page == "frames" and TB.more.frames and TB.lit == "ring" and TB.query == "" and TB.f.find:GetText() == "", "Enter: to the first of them, lit, though it is a rare one", TB.page, TB.lit)
+        local list, there = TB.f.pages.frames.list, false
+        for i = 1, list.n do local b = list.rows[i] there = there or b and b:IsShown() and b.line.key == "ring" and b.wash:IsShown() end
+        ok(there, "and it is in sight")
+        local function sight(key) for i = 1, list.n do local b = list.rows[i] if b and b:IsShown() and b.line.key == key then return i end end end
+        press("height", 4) press("height", 3) ok(TB.lit == nil, "the next press puts the light out")
+        TB.Show("layout") list.at = 0
+        TB.Go(TB.BY.roll) ok(sight("roll"), "a line far down comes into sight", list.at)
+        local n = 0
+        for i, l in ipairs(list.lines) do if l.key == "ring" then n = i end end
+        list.at = n - list.n TB.Paint()
+        ok(sight("ring") and sight("ring") > list.n - 3, "(low on the page)", sight("ring"))
+        press("ring") ok(sight("ring") and sight("ring=target"), "opened there: what is under it comes into sight", list.at)
+        press("ring")
+        ok(#TB.Find("kick xyzzy") == 0 and #TB.Find("kick") > 0, "every word has to fit")
+        do                                                                                       -- asked from anywhere (Pages.lua, TB.Asked)
+            local had, ask = BiSTheme, loadfile("../BiSTheme/Ask.lua") or loadfile("../../kit/BiSTheme/Ask.lua")
+            BiSTheme = setmetatable({}, { __index = had }) ask()
+            local Q, there = BiSTheme.Ask, {}
+            ok(TB.Asked.Sign(), "handed in") for _, x in ipairs(Q.Index()) do if x.by == "BiSHealing" then there[x.e.key] = x.e end end
+            for _, e in ipairs(TB.CAT) do ok((there["set:" .. e.key] ~= nil) == (TB.For(e) and true or false), "every setting that is yours, no other: " .. e.key) end
+            local function top(s) local r = Q.Seek(s)[1] return r and r.x.e.key end
+            ok(there["set:hotlook"] and Q.Answer("how do i show riptide on the frames"), "how do i show riptide on the frames") local two = {} for _, r in ipairs(Q.Seek("how do i show riptide on the frames")) do two[r.x.e.key] = true end ok(two["set:hotlook"], "the heals over time are one of them")
+            ok(top("how can i make the boxes bigger") == "set:scale" or top("how can i make the boxes bigger") == "set:letters", "how can i make this bigger", top("how can i make the boxes bigger")) ok(top("how do i show pets") == "set:pets", "pets") ok(top("where do i set the keybinds for healing") == "set:mouse", "keybinds")
+            ok(#Q.Unexplained() == 0, "every short word in a name is explained (Ask.Means)", table.concat(Q.Unexplained(), " / "))
+            for k in pairs(TB.Asked.CALLED) do ok(TB.BY[k], "people's words stand on a setting that exists: " .. k) end
+            local r = Q.Row({ e = there["set:pets"], by = "BiSHealing" }, "") local was = TB.On(TB.BY.pets) r.act.fn() ok(TB.On(TB.BY.pets) == not was and r.right == (was and "off" or "on"), "pressed from anywhere: set") r.act.fn() ok(TB.On(TB.BY.pets) == was, "and back")
+            do      -- one line, several switches: UNDO puts each back to what it was (the night's look back, 30 Dec)
+                local e, keep = nil, {} for _, x in ipairs(TB.CAT) do if x.name == "Who your group heal hit" then e = x end end
+                for _, k in ipairs(e.keys) do keep[k] = RD.Sw(k) and true or false RD.SetSw(k, false) end RD.SetSw(e.keys[2], true) TB.Set(e, false) RD.SetSw(e.keys[2], true)
+                local x = there["set:" .. e.key] if x then local got = x.run("off") ok(not TB.On(e), "all off") got.back() ok(RD.Sw(e.keys[2]) and not RD.Sw(e.keys[3]) and not RD.Sw(e.keys[4]), "UNDO: only the one that was on") end
+                for k, v in pairs(keep) do RD.SetSw(k, v) end
+            end
+            local size = TB.BY.scale.get() r = Q.Row({ e = there["set:scale"], by = "BiSHealing" }, "") r.more.fn() ok(TB.BY.scale.get() > size, "a step bigger") r.less.fn() ok(math.abs(TB.BY.scale.get() - size) < 0.001, "and smaller")
+            r = Q.Row({ e = there["set:pets"], by = "BiSHealing" }, "") r.side.fn() ok(TB.page == "layout" and TB.lit == "pets", "SHOW: where it stands, lit", TB.page) TB.Show("find") TB.query = "how do i show the pets please" local f = TB.Found(TB.query)[1] ok(f and f.key == "pets", "a sentence in the window's own search", f and f.key) TB.query = "" TB.Show("layout")
+            BiSTheme = had
+        end
+        local kMine = TB.Mine
+        TB.Mine = function(k) return k ~= "timers" and kMine(k) end
+        ok(line("bars", "timers") == nil and line("bars", "totemorder") == nil, "no totem times, no order of them")
+        TB.Mine = kMine
+        for key, home in pairs({ share = "general" }) do
+            TB.Show(key)
+            local kinds, real = {}, {}
+            for i, b in ipairs(TB.f.nav) do real[i] = b.Kind b.Kind = function(_, k) kinds[i] = k end end
+            TB.Paint()
+            for i, p in ipairs(TB.PAGES) do TB.f.nav[i].Kind = real[i] ok((kinds[i] == "fill") == (p.key == home) and (TB.f.nav[i].stay or false) == (p.key == home), key .. " stands behind " .. home, p.key, kinds[i]) end
+            TB.Paint()
+            ok(TB.f.back:IsShown(), "with a way back")
+        end
+        TB.f.back:GetScript("OnClick")(TB.f.back)
+        ok(not TB.f.back:IsShown() and (TB.page == "controls" or TB.page == "general"), "Back", TB.page)
+        TB.more = {}
+        -- the wheel stops at both ends
+        TB.Show("frames") list.at = 0
+        list:GetScript("OnMouseWheel")(list, 1) ok(list.at == 0, "no further up than the top", list.at)
+        for _ = 1, 60 do list:GetScript("OnMouseWheel")(list, -1) end
+        ok(list.at == math.max(0, #list.lines - list.n), "no further down than the last line", list.at, #list.lines)
+        ok(list.rows[math.min(list.n, #list.lines)]:IsShown(), "the last line stands there")
+        do      -- a switch that is off: a faint track, its knob to be seen on it, in every colour (live 29 Dec 2026: white on white)
+            local wore, keepW, seenOff, seenOn, one = {}, _G.BiSTheme.Glass.Wear, false, false, nil
+            for i = 1, list.n do local b = list.rows[i] if not one and b and b:IsShown() and b.line.kind == "switch" and b.on then one = b.line TB.Flip(one) end end
+            _G.BiSTheme.Glass.Wear = function(x, how, name, a, ...) wore[x] = { name, a or 1 } return keepW(x, how, name, a, ...) end
+            list:Paint()
+            _G.BiSTheme.Glass.Wear = keepW
+            local bad
+            for i = 1, list.n do
+                local b = list.rows[i]
+                if b and b:IsShown() and b.line.kind == "switch" then
+                    local t, k = wore[b.track], wore[b.knob]
+                    if b.on then seenOn = true else seenOff = true if not (t and t[2] <= 0.3 and k[2] == 1 and t[1] == "ink" and k[1] == "ink") then bad = b.line.key end end
+                    if b.on and t[1] ~= "fill" then bad = b.line.key end
+                end
+            end
+            ok(seenOn and not bad, "off is faint with its knob on it, on is filled", bad)
+            ok(seenOff, "one of them was off")
+            if one then TB.Flip(one) end
+        end
+        list.at = 0
+
+        -- A LINE FOR A FRIEND: everything set here, only what we know, never the clicks
+        local kSw2, kY2, kC2, kTot, kSort2 = d.radar.sw, d.radar.yours, d.radar.cues, d.radar.bars and d.radar.bars.totems, d.radar.deckSort
+        d.radar.sw = { kicks = false, cols = true, eats = true } d.radar.cues = nil
+        TB.SetLook("strong") YO.Set("num", "pct") YO.SetTint("mana", { 0.1, 0.9, 0.2 }) RD.SetDeckSort("smart") RD.SetBoxHeight(130)
+        RU.MoveTotem(RU.TotemOrder()[4])
+        local want, sent = table.concat(RU.TotemOrder(), " "), CU.Export()
+        ok(not CU.JSON(CU.Table()):find("Purge", 1, true) and not CU.JSON(CU.Table()):find("trinket", 1, true), "no clicks and no trinkets in it")
+        d.radar.sw, d.radar.yours, d.radar.boxH, d.radar.deckSort = nil, nil, nil, nil
+        if d.radar.bars then d.radar.bars.totems = nil end
+        YO.Dye()
+        ok(RD.Sw("kicks") and TB.Look() == "class", "(all as it comes)")
+        TB.ShareShow("import") ok(TB.page == "share" and TB.f.pages.share.go:IsShown() and TB.f.pages.share.edit:GetText() == "", "the page to paste on")
+        ok(TB.Paste(sent), "taken", TB.f.note:GetText())
+        ok(not RD.Sw("kicks") and RD.Sw("cols") and RD.Sw("eats") and TB.Look() == "strong" and YO.Get("num") == "pct" and RD.DeckSort() == "smart" and RD.BoxHeight() == 130, "a friend has the same frames", TB.Look(), RD.DeckSort(), RD.BoxHeight())
+        ok(math.abs(YO.Tint("mana")[2] - 0.9) < 0.001 and select(2, YO.Tint("mana")) and not select(2, YO.Tint("rage")), "with your mana's colour")
+        ok(table.concat(RU.TotemOrder(), " ") == want, "and your totems' order", table.concat(RU.TotemOrder(), " "))
+        local n1 = TB.Take({ sw = { kicks = "yes", nonsense = true, names = false }, set = { letters = 9999, dim = 0 / 0, colour = "own", num = "junk", hover = 3, reset = true, clique = true }, order = { 1, 1, 1, 1 }, tint = { mana = { "x" } }, own = "red" })
+        ok(YO.Letters() == YO.LETTERS.most and YO.Get("num") == "pct" and not RD.Sw("names") and TB.Look() == "strong" and #RU.TotemOrder() == 4 and n1 == 2, "a broken one: only what is right in it, in its range", n1, YO.Letters())
+        YO.Set("colour", "own", { 0.5, 0.1, 0.5 })
+        local mine = TB.Share()
+        TB.SetLook("class") TB.Take(mine)
+        ok(TB.Look() == "own" and YO.Own()[1] == 0.5, "a colour of your own goes along", TB.Look())
+        TB.Take({ set = { width = 9999 } }) ok(RD.DeckWidth() == 800, "a number too big: the most there is", RD.DeckWidth())
+        RD.SetDeckWidth(w0)
+        TB.ShareShow("export")
+        local one2 = TB.f.pages.share.edit:GetText()
+        TB.SetLook("calm") TB.ShareShow("export")
+        ok(TB.f.pages.share.edit:GetText() ~= one2, "asked again: as it is now")
+        TB.SetLook("strong")
+        ok(TB.Take(nil) == 0 and TB.Take("x") == 0, "none of ours in it: nothing")
+        STATE.inCombat = true
+        ok(TB.Paste(sent) == false and select(2, TB.Take({})) == "after the fight" and TB.ShareShow("export") == false, "not in a fight")
+        STATE.inCombat = false
+        ok(TB.Paste("hello") == false and TB.f.note:GetText():find("^That did not work"), "no line of ours: it says so", TB.f.note:GetText())
+        local before = d.radar.yours
+        ok(CU.Import("BiSCues1p:" .. CU.B64(CU.JSON({ v = 1, on = { hell = true } }))) and d.radar.yours == before and TB.Look() == "strong", "a line from before today: the cues, and nothing else is touched")
+        CU.ShowString("export") ok(TB.page == "share" and TB.f.pages.share.edit:GetText():find("^BiSCues1p:") and not TB.f.pages.share.go:IsShown() and not (CU.strWin and CU.strWin:IsShown()), "/bish export: a page of this window")
+        d.radar.sw, d.radar.yours, d.radar.cues, d.radar.deckSort, d.radar.boxH = kSw2, kY2, kC2, kSort2, nil
+        if d.radar.bars then d.radar.bars.totems = kTot end
+        YO.Dye()
+
+        -- EVERY DOOR LEADS HERE, none to an older window
+        TB.Close()
+        local kCU, kFM, kCFG, old = CU.Open, FM.Toggle, NS.CFG.Toggle, 0
+        CU.Open, FM.Toggle, NS.CFG.Toggle = function() old = old + 1 end, function() old = old + 1 end, function() old = old + 1 end
+        for _, x in ipairs({ { "the button on the deck", RD.ToggleSwitches }, { "the options word and the minimap", NS.DO.options }, { "the binds", NS.DO.mouse, "clicks" },
+            { "trinkets", NS.DO.trinkets, "trinkets" }, { "the cues word", function() CU.Slash("") end, "buffs" }, { "the buffs word", function() NS.DO.rollin("") end, "buffs", "watch" } }) do
+            TB.Close() TB.page, TB.open = x[4] and "layout" or "bars", nil
+            x[2]()
+            ok(TB.f:IsShown() and TB.page == (x[3] or "bars") and TB.open == x[4] and old == 0, x[1] .. ": the one window", TB.page, tostring(TB.open), old)
+            x[2]()
+            ok(not TB.f:IsShown() and old == 0, x[1] .. " again: it closes")
+        end
+        -- another addon asks (the API): opened, never closed by it
+        TB.Close() TB.page = "bars"
+        local A, kGrid = _G.BiSHealingAPI, FG.anchor
+        FG.anchor = FG.anchor or CreateFrame("Frame")                          -- (alone, this section has no grid)
+        ok(A.OpenOptions() == true and TB.f:IsShown() and TB.page == "bars" and old == 0, "the API's options: the one window", TB.page, old)
+        ok(A.OpenOptions() == true and TB.f:IsShown(), "asked again it stays")
+        ok(A.OpenBinds() == true and TB.page == "clicks" and old == 0, "the API's binds: its page", TB.page)
+        ok(A.OpenBinds() == true and TB.f:IsShown(), "asked again it stays")
+        TB.Close()
+        STATE.inCombat = true
+        local got, why = A.OpenBinds()
+        ok(got == nil and why == "failed" and not TB.f:IsShown(), "in a fight: failed", tostring(got), why)
+        STATE.inCombat = false
+        FG.anchor = kGrid
+        TB.Show("bars") NS.DO.trinkets()
+        ok(TB.f:IsShown() and TB.page == "trinkets", "from Action bars it turns to them") TB.Show("frames") TB.Go(TB.BY.trinkets) ok(TB.page == "trinkets", "found by the search: straight to them")
+        TB.Show("combat") NS.DO.mouse()
+        ok(TB.f:IsShown() and TB.page == "clicks", "open on another page: it turns to that one")
+        TB.Close()
+        STATE.inCombat = true
+        RD.ToggleSwitches()
+        ok(not TB.f:IsShown() and old == 0, "in a fight: nothing opens, the old ones neither", old)
+        STATE.inCombat = false
+        SlashCmdList.BISHEALING("oldwindow")
+        ok(old == 1 and not TB.f:IsShown(), "/bish oldwindow: the older one", old)
+        local g = BiSTheme.Glass
+        BiSTheme.Glass = nil
+        RD.ToggleSwitches() NS.DO.mouse() NS.DO.options()
+        ok(old == 4, "without the family's kit the older windows open", old)
+        BiSTheme.Glass = g
+        CU.Open, FM.Toggle, NS.CFG.Toggle = kCU, kFM, kCFG
+        TB.Show("frames")
+    end
+    -- the probe deck's list opens every page and sets nothing
+    do
+        local kB, kY = {}, d.radar.yours
+        for k, v in pairs(d.binds) do kB[k] = v end
+        local kAnchor = FG.anchor
+        FG.anchor = FG.anchor or CreateFrame("Frame")                          -- (alone, this section has no grid)
+        local shots = _G.BiSHealingAPI.StudioShots("tablet")
+        FG.anchor = kAnchor
+        ok(type(shots) == "table" and #shots == #TB.SHOTS, "a picture of every page", tostring(shots))
+        local ids = {}
+        for _, z in ipairs(shots or {}) do
+            ok(z.Stage() == TB.f and TB.f:IsShown() and (TB.page == z.title or z.title == "find") and not ids[z.id], "it opens: " .. z.id)
+            ids[z.id] = true
+            local a, b = z.Say()
+            ok(type(a) == "string" and type(b) == "string", "and says what it found: " .. z.id, tostring(a), tostring(b))
+            -- (live, the first run: both hints of the clicks page ended in dots. 374 wide holds 50 letters of the one, 58 of the other)
+            ok(#TB.f.party.boxes == 5 and TB.f.party.boxes[5].name:GetText() ~= nil and TB.f.party.boxes[5].hp.__w ~= nil, "the whole pretend party stands: " .. z.id)
+            z.Clear()
+            ok(not TB.f:IsShown() and TB.got == nil, "and goes again: " .. z.id)
+        end
+        for _, p in ipairs(TB.PAGES) do local on for _, s in ipairs(TB.SHOTS) do on = on or s[1] == p.key end ok(on, "none is left out: " .. p.key) end
+        for k, v in pairs(d.binds) do ok(kB[k] == v, "no click was changed: " .. k) end
+        ok(d.radar.yours == kY, "no colour either")
+        STATE.inCombat = true
+        ok(TB.Shots()[1].Stage() == nil, "not in a fight")
+        STATE.inCombat = false
+        TB.Show("combat")
+    end
+    -- a fight takes it away
+    fire(TB.events, "PLAYER_REGEN_DISABLED")
+    ok(not TB.f:IsShown(), "a fight closes it")
+    TB.Toggle()
+    ok(TB.f:IsShown() and TB.Toggle() == false and not TB.f:IsShown(), "the command opens and closes")
+    if BiSTheme then BiSTheme.Glass = kGlass end
+    d.look, RU.old, d.radar.sw, d.radar.yours, d.binds, RD.FORCE_DISC, d.radar.boxH = kLook, kOld, kSwt, kYours, kBinds, kDisc, kH
+    d.bindsSeeded = kSeed
+    YO.Dye()
+    FM.Apply()
+end)()
+
+-- GALLERY: the pictures for the page, and not a trace of them afterwards (Arn, 31 Dec 2026)
+;(function()
+    local ST, TB, RU, RD, FA, FM, FG = NS.Studio, NS.TB, NS.RU, NS.RD, NS.FA, NS.FM, NS.FG
+    local d = NS.DB()
+    d.radar = d.radar or {}
+    local k = { d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, d.radar.boxH, FG.anchor, _G.AuraContainerSortMethod, d.radar.hotlook, d.binds, d.bindsSeeded, _G.AnchorUtil, FA.NewRow }
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, d.radar.boxH, d.radar.hotlook = "radar", false, nil, false, nil, nil, nil
+    d.binds = { ["left"] = "Healing Wave" }
+    FG.anchor = FG.anchor or CreateFrame("Frame")
+    _G.AuraContainerSortMethod = { ExpirationOnly = 5 }
+    _G.AnchorUtil = { FlowDirection = { Right = 1, Up = 2, Down = 3 }, FlowLayoutAxis = { Horizontal = 1 } }
+    _G.BiSTheme = _G.BiSTheme or {}
+    local kGlass = BiSTheme.Glass
+    if not kGlass then
+        for _, n in ipairs({ "Letters", "DeckLook", "Glass" }) do
+            if n == "Glass" then BiSTheme.GLASS_MINOR = nil end
+            assert(loadfile("Libs/BiSKit/" .. n .. ".lua"))("BiSHealing", {})
+        end
+    end
+    local function flat(t, at, out)
+        for key, v in pairs(t) do if type(v) == "table" then flat(v, at .. "." .. tostring(key), out) else out[at .. "." .. tostring(key)] = v end end
+        return out
+    end
+    local function moved(a)
+        local b = flat(NS.DB(), "", {})
+        for key, v in pairs(a) do if b[key] ~= v then return key .. " " .. tostring(v) .. " -> " .. tostring(b[key]) end end
+        for key in pairs(b) do if a[key] == nil then return key .. " is new" end end
+    end
+    if NS.CU then NS.CU.Stamp() end                                        -- (any deck that stands writes this once)
+    local shots, n = _G.BiSHealingAPI.StudioShots(), 0
+    for _, z in ipairs(shots) do
+        if z.set then
+            n = n + 1
+            local was, pg, real = flat(NS.DB(), "", {}), TB.page, { FM.Get, NS.TR.Owned, NS.TR.Check, NS.RI.Want, ST.FOE, ST.SW, FM.Set, TB.Icon, RD.PaintMana, RD.AttnCurve }
+            local good, f, why = pcall(z.Stage)
+            ok(good and f and f:IsShown(), "it stands: " .. z.id, tostring(f), tostring(why))
+            local hold = z.set.hold()
+            ok(hold and hold:IsShown() and (hold == RD.frame or hold == f), "what is made big is on the screen: " .. z.id)
+            ok(z.set.fit == true and z.set.art and z.set.icon == "tablet" and z.set.brand == "BiS> Healing" and (z.set.side == nil or z.set.side == "right"), "with a painting, and its words beside it: " .. z.id)
+            ok(#z.set.head <= 28 and #z.set.sub <= 110, "the words have room: " .. z.id, #z.set.head, #z.set.sub)
+            for _, bad in ipairs({ "radar", "fuel", "chaff", "bogey", "cockpit", "flight" }) do ok(not (z.set.head .. z.set.sub .. z.caption):lower():find(bad, 1, true), z.id .. ": never '" .. bad .. "'") end
+            if hold == RD.frame then                                       -- (31 Dec: "0%" and red frames round the mana buttons, the studio's character has no mana)
+                ok(RU.strip.pct:GetText() == "72%" and RD.gauge.mana:GetValue() == 72, "mana to look at: " .. z.id, RU.strip.pct:GetText(), RD.gauge.mana:GetValue())
+                for _, b in ipairs(RD.TOOLS) do ok(not (b.attn and b.attn:IsShown()), "no mana button framed in red: " .. z.id) end
+                ok(RD.AttnCurve ~= real[10] and RD.AttnCurve(0.5) == nil, "and the client has no curve to frame one by: " .. z.id)
+            end
+            if z.id == "gallery-02-raid" then                              -- (31 Dec: by group, two rows had a hole beside the words "leaves no gaps")
+                local rows = {}
+                for _, sp in ipairs(RD.spokes) do
+                    local who = sp.deckPlate and sp.deckPlate:IsShown() and sp.unit and ST.by[sp.unit]
+                    if who and who.role then rows[#rows + 1] = who.role end
+                end
+                ok(RD.deckSorted == "smart" and #rows >= 19, "the raid stands in the smart order", RD.deckSorted, #rows)
+            end
+            if z.id == "gallery-06-bars" then
+                local says = {}
+                for key, slot in pairs(RD.TRINKET_SLOTS) do says[slot] = RU.TrinketSays(RD[key]) end
+                ok(says[13] == "Enamored" and says[14] == "Burst", "both trinkets by name, never 'Empty'", says[13], says[14])
+            end
+            if z.id == "gallery-07-clicks" then
+                for cast, want in pairs({ ["Healing Wave(Rank 10)"] = 331, ["Nature's Swiftness"] = 16188, ["Nature's Swiftness+Healing Wave(Rank 10)"] = 331, Riptide = 408521 }) do
+                    local asked
+                    local kS, kG = C_Spell, GetSpellTexture
+                    C_Spell, GetSpellTexture = { GetSpellTexture = function(id) asked = id return "pic" .. tostring(id) end }, nil
+                    ok(TB.Icon(cast) == "pic" .. want and asked == want, "its picture is asked by number: " .. cast, asked)
+                    C_Spell, GetSpellTexture = kS, kG
+                end
+                for _, l in pairs(ST.BINDS) do ok(ST.BOOKS.GALLERY[FM.Split(select(3, FM.Front(l)))], "a number for every pretend click", l) end
+                ok(FM.Get("", "middle"):find("^Nature's Swiftness%+") and FM.Set("", "left", "Riptide") == nil, "pretend clicks, and a press on them keeps nothing")
+                ok(TB.f.pages.clicks.drawer.b[1]:IsShown() and TB.f.pages.clicks.drawer.b[8]:IsShown(), "eight spells in the drawer")
+            elseif z.id == "gallery-08-trinkets" then
+                ok(#NS.TR.Owned() == 6 and NS.TR.Check() == false, "six made-up trinkets, and nothing is put on")
+            elseif z.id == "gallery-10-battleground" then
+                ok(ST.Who("target").name == "Skarn", "no raid boss in a battleground", ST.Who("target").name)
+            end
+            z.Clear() z.Clear()
+            ok(ST.by == nil and not (TB.f and TB.f:IsShown()) and NS.asClass == nil and TB.page == pg, "gone again: " .. z.id)
+            if hold == RD.frame then ok(RD.gauge.mana:GetValue() ~= 72, "your own mana again: " .. z.id, RD.gauge.mana:GetValue()) end
+            local now = { FM.Get, NS.TR.Owned, NS.TR.Check, NS.RI.Want, ST.FOE, ST.SW, FM.Set, TB.Icon, RD.PaintMana, RD.AttnCurve }
+            for i = 1, #real do ok(now[i] == real[i], "the real one is back: " .. z.id .. " " .. i) end
+            ok(moved(was) == nil, "nothing saved: " .. z.id, moved(was))
+        end
+    end
+    ok(n == 11 and n == #ST.GALLERY, "eleven pictures for the page", n)
+    do                                                                     -- a cure is for your people, never for the boss
+        local f = ST.Lit("party", "two", true)
+        local foe = ST.BoxOf("target")
+        local on = false
+        for _, fr in ipairs(ST.likes) do for _, c in ipairs(foe and foe.cures or {}) do
+            local _, to = fr:GetPoint(1)
+            on = on or fr:IsShown() and to == c.box
+        end end
+        ok(f and foe and not on, "no cure lights on the boss")
+        ST.Clear()
+    end
+    if not kGlass then BiSTheme.Glass = nil end
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, d.radar.boxH, FG.anchor, _G.AuraContainerSortMethod, d.radar.hotlook, d.binds, d.bindsSeeded, _G.AnchorUtil, FA.NewRow = unpack(k, 1, 13)
+    FM.Apply()
+end)()
+
+-- HOTLOOKS: many heals over time on one box, three ways, and every class pretended (Arn, 29 Dec 2026)
+;(function()
+    local DH, ST, RU, RD, FA, FM, FG = NS.DH, NS.Studio, NS.RU, NS.RD, NS.FA, NS.FM, NS.FG
+    local d = NS.DB()
+    d.radar = d.radar or {}
+    local k = { d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, d.radar.boxH, FG.anchor, _G.AuraContainerSortMethod, d.radar.hotlook, d.binds, d.bindsSeeded }
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, d.radar.boxH, d.radar.hotlook = "radar", false, nil, false, nil, nil, nil
+    d.binds = { ["type1"] = "Healing Wave" }
+    FG.anchor = FG.anchor or CreateFrame("Frame")
+    _G.AuraContainerSortMethod = { ExpirationOnly = 5 }
+    local kUtil, kNew = _G.AnchorUtil, FA.NewRow
+    _G.AnchorUtil = { FlowDirection = { Right = 1, Up = 2, Down = 3 }, FlowLayoutAxis = { Horizontal = 1 } }
+    function FA.NewRow(parent)                                           -- (the test world's row has no group of its own)
+        local row = kNew(parent)
+        if not FA.Pretend then
+            row.SetFlowLayoutAnchorPoint, row.SetFlowLayoutGrowthDirection = function() end, function() end
+            function row:AddAuraGroup(key, filter, o) self.group = { key = key, filter = filter, o = o } o.initializeFrame(self:AddAuraSlot(key .. "x", filter, {})) end
+        end
+        return row
+    end
+    ok(#DH.LOOKS == 3 and DH.Picked().key == "next", "the next to run out, until you pick another", DH.Picked().key)
+
+    -- every class, on the real layout
+    local list = _G.BiSHealingAPI.StudioShots("classes")
+    ok(#list == 15, "nine classes, two of them in every look, a raid and the game's order", #list)
+    local before = d.radar.hotlook
+    d.marker = { keep = { 1, 2 } }
+    local inner = d.marker.keep
+    local seen = {}
+    for _, z in ipairs(list) do
+        if z.id ~= "sorted" then
+            local okS, f, why = pcall(z.Stage)
+            ok(okS and f and f:IsShown(), "stands: " .. z.id, tostring(f) .. " " .. tostring(why))
+            local class = z.id:match("^%a+"):upper()
+            ok(NS.UnitClass and select(2, NS.UnitClass("player")) == class and select(2, UnitClass("player")) ~= nil, "the addon takes you for a " .. class)
+            local said = z.Say() or ""
+            seen[z.id] = said
+            ok(z.Wrong() == nil, z.id .. ": nothing wrong", z.Wrong() and table.concat(z.Wrong(), " | "))
+            ok(said:find("^" .. class .. ","), z.id .. ": says what stands", said)
+            d.marker.keep[1], d.marker.extra = 9, 1
+            z.Clear()
+            ok(NS.asClass == nil and NS.asBook == nil and NS.asIds == nil and FA.Pretend == nil and ST.people == nil, z.id .. ": you are yourself again")
+            ok(d.marker.keep == inner and inner[1] == 1 and d.marker.extra == nil, z.id .. ": the settings as they were, in the same tables")
+        end
+    end
+    d.marker = nil
+    ok(seen.druid:find("interrupt Feral Charge %(Bear%), cures Remove Curse %+ Abolish Poison"), "a druid's interrupt and cures", seen.druid)
+    ok(seen.priest:find("interrupt Silence, cures Dispel Magic %+ Abolish Disease") and seen.priest:find("on top Inner Fire"), "a priest's, with Inner Fire on top", seen.priest)
+    ok(seen.shaman:find("interrupt Earth Shock") and seen.shaman:find("on top Water Shield"), "a shaman's", seen.shaman)
+    ok(seen.mage:find("interrupt Counterspell, cures Remove Lesser Curse"), "a mage's", seen.mage)
+    ok(seen.warlock:find("cures Devour Magic"), "a warlock's pet cures", seen.warlock)
+    ok(seen.warrior:find("^WARRIOR, next: 0 heal pictures, [12] on the enemy, interrupt Pummel, cures none"), "a warrior heals nobody and has Rend", seen.warrior)
+    ok(tonumber(seen.druid:match("(%d+) heal pictures")) >= 4 and tonumber(seen["druid-raid"]:match("(%d+) heal pictures")) > 12, "a druid's spells are on their boxes", seen["druid-raid"])
+    ok(tonumber(seen["druid-pics"]:match("(%d+) heal")) > tonumber(seen.druid:match("(%d+) heal")), "every one: more pictures than the next one alone", seen["druid-pics"])
+    STATE.inCombat = true
+    for _, z in ipairs(list) do ok(z.Stage() == nil, "in a fight: refused, " .. z.id) end
+    STATE.inCombat = false
+    ok(NS.asClass == nil, "and nobody is pretended")
+    ST.Class("PRIEST", "next")
+    ok(NS.UnitClass("player") == "PRIEST" and NS.UnitClass("party1") ~= "PRIEST", "you alone are pretended, nobody else")
+    ST.Clear()
+    do      -- the pretend class's charge row must not be found again as yours (the same spell, the same size: the same mark)
+        local TP = NS.TP
+        ok(TP.b, "(the top button was built)")
+        local mine = { { sig = "mine", covers = {} } }
+        TP.b.kept, TP.b.sig = mine, "mine"
+        ST.Class("SHAMAN", "next")
+        local made = TP.b.covers
+        ok(TP.b.kept ~= mine and made and made[1] and made[1].shown, "the pretend Water Shield has rows of its own")
+        ST.Clear()
+        ok(TP.b.kept == mine and TP.b.covers ~= made, "yours are handed back")
+        local left = false
+        for _, k2 in ipairs(TP.b.kept) do for _, c in ipairs(k2.covers or {}) do left = left or c.shown ~= nil end end
+        ok(not left, "none of the pretend ones among them")
+    end
+
+    -- out while a class stands: put back at the logout, before the game writes the settings
+    d.marker = 1
+    ST.Class("DRUID", "next")
+    d.marker = 2
+    fire(ST.classEv, "PLAYER_LOGOUT")
+    ok(d.marker == 1 and NS.asClass == nil, "logged out in the middle: your own settings are saved")
+    d.marker = nil
+    ST.Clear()
+
+    -- a look that is wrong is said
+    local kPlan = DH.Plan
+    ST.Class("DRUID", "next")
+    local sp for _, x in ipairs(RD.spokes) do if x.unit == "player" then sp = x end end
+    ok(sp and sp.dh and sp.dh.look == "next" and sp.dh.plan.dots >= 1, "you: the next one and the others small", sp and sp.dh and sp.dh.look)
+    local n = 0
+    for _, b in ipairs(sp.dh.row.shown) do n = n + 1 end
+    ok(n == 1 and #sp.dh.more.shown >= 1, "one big one", n)
+    local kH = DH.Harm
+    DH.Harm = function() return { { key = "Moonfire", ids = { [8921] = true } } } end
+    for _, x in ipairs(RD.spokes) do if x.dd then x.dd = nil end end
+    local _, bad = ST.Look()
+    ok(table.concat(bad, "|"):find("damage over time is not there"), "a missing row is a fault it names", table.concat(bad, "|"))
+    DH.Harm = kH
+    ST.Clear()
+
+    -- the real containers: what the game is asked for
+    local people = {}
+    local function real(look, class)
+        ST.Class(class or "DRUID", look)
+        FA.Pretend = nil                                                 -- (the game's own rows from here)
+        DH.Reset()
+        for _, x in ipairs(RD.spokes) do x.dh, x.dd = nil, nil end
+        for _, x in ipairs(RD.spokes) do if x.ru and x.unit then DH.Rule(x) people[x.unit] = x end end
+        return people
+    end
+    local p = real("next")
+    local h = p.player and p.player.dh
+    local slot = h and h.slots.Next
+    ok(slot and slot.filter == "HELPFUL|PLAYER" and slot.opts.sortMethod == 5, "one slot for all of them, the soonest first", slot and tostring(slot.opts.sortMethod))
+    ok(h.more and h.more.group.filter == "HELPFUL|PLAYER" and h.more.group.o.sortMethod == 5 and h.more.group.o.maxFrameCount == h.plan.dots + 1, "the others: a group in the same order, one more for the one under the big one")
+    local count = 0
+    for _ in pairs(slot.opts.candidateFilters.includeSpellIDs) do count = count + 1 end
+    ok(count >= 6 and slot.opts.candidateFilters.includeSpellIDs[25299] and slot.opts.candidateFilters.includeSpellIDs[9858], "every rank of every one", count)
+    local t = p.target and p.target.dd
+    ok(t and t.slots.Next.filter == "HARMFUL|PLAYER" and t.slots.Next.opts.candidateFilters.includeSpellIDs[9835], "your target: what you put on it")
+    ok(not (p.party1 and p.party1.dd), "only there")
+    local made = DH.made
+    DH.Rule(p.player) DH.Rule(p.target)
+    ok(DH.made == made, "looked at again: nothing new is built")
+    STATE.inCombat = true
+    local was = p.player.unit
+    p.player.unit = "party3" DH.Rule(p.player)
+    ok(p.player.dh == h and h.row.unit == "party3" and DH.made == made, "in a fight somebody else in the box: the same row, turned to them")
+    p.player.unit = was DH.Rule(p.player)
+    local kPick = DH.Picked
+    DH.Picked = function() return DH.LOOKS[2] end
+    DH.Rule(p.player)
+    ok(p.player.dh == h and DH.made == made and h.row.enabled, "in a fight another look waits: the row that stands stays")
+    DH.Picked = kPick
+    STATE.inCombat = false
+    ST.Clear()
+
+    p = real("pics")
+    h = p.player.dh
+    ok(h.look == "pics" and h.slots.Rejuvenation and h.slots.Regrowth and h.slots.WildGrowth and h.slots.Rejuvenation.opts.sortMethod == nil, "every one: a picture each at its own place")
+    do
+        local kR = DH.rules
+        DH.rules = {}
+        local small = DH.Plan({ ru = { w = 90, under = 20 } }, 3)
+        ok(small.num == 0 and small.pic < DH.SEEN and small.n == 3, "a small picture keeps its face: no number over it", small.num .. " " .. small.pic)
+        local big = DH.Plan({ ru = { w = 200, under = 40 } }, 3)
+        ok(big.pic >= DH.SEEN and big.num > 0 and big.num <= big.pic, "a big one has its seconds", big.num .. " " .. big.pic)
+        DH.rules = kR
+    end
+    ok(DH.Wide(p.player) > 0 and RU.At(p.player).x > RU.At(p.player, true).x, "DEAD stands at the left: a dead one has no heals to step aside for")
+    ST.Clear()
+    local plainBrk = RU.sizes and RU.sizes.brk
+    p = real("lines")
+    h = p.player.dh
+    ok(h.look == "lines" and h.slots.Rejuvenation.timeBar and h.slots.Rejuvenation.timeBar.__w > 60, "lines: a bar each, as wide as the box")
+    ok(RU.sizes.lanes >= 3 and RU.sizes.brk > plainBrk - 0.01, "and the gap under the health grew for them", RU.sizes.lanes)
+    ok(DH.Wide(p.player) == 0, "lines take nothing of the health's row")
+    ST.Clear()
+
+    -- a game that cannot sort, a deck with no bar row
+    _G.AuraContainerSortMethod = nil
+    ok(DH.Look() == "pics", "cannot sort: every one", DH.Look())
+    _G.AuraContainerSortMethod = { ExpirationOnly = 5 }
+    d.radar.hotlook = "lines"
+    local kFoot = RU.sizes and RU.sizes.foot
+    if kFoot then RU.sizes.foot = 0 ok(DH.Look() == "next", "no bar under the health: no lines", DH.Look()) RU.sizes.foot = kFoot end
+    d.radar.hotlook = nil
+    ok(DH.SetLook("pics") == "pics" and d.radar.hotlook == "pics" and DH.SetLook("next") == "next" and d.radar.hotlook == nil, "your pick is kept, the first one leaves nothing behind")
+    d.radar.hotlook = "nonsense" ok(DH.Picked().key == "next", "a saved word it does not know: the first") d.radar.hotlook = nil
+
+    -- the game's own order, asked with your own buffs
+    do
+        local kUA = _G.C_UnitAuras
+        local mine = { { spellId = 900001, expirationTime = GetTime() + 600, icon = 11, name = "Long" }, { spellId = 900002, expirationTime = GetTime() + 60, icon = 22, name = "Short" }, { spellId = 900003, expirationTime = 0, icon = 33, name = "Ever" } }
+        _G.C_UnitAuras = setmetatable({ GetAuraDataByIndex = function(_, i) return mine[i] end }, { __index = kUA })
+        local z = list[#list]
+        local f, why = z.Stage()
+        ok(f and f:IsShown(), "your own buffs stand for the spells", why)
+        local box = ST.BoxOf("player")
+        local s = box and box.dh and box.dh.slots.Next
+        ok(s and s.filter == "HELPFUL" and s.opts.candidateFilters.includeSpellIDs[900001] and not s.opts.candidateFilters.includeSpellIDs[900003], "those with a time, whoever cast them")
+        local function shows(icon) s.dcIcon = { GetTexture = function() return icon end } return z.Say() end
+        ok(shows(22):find("soonest is Short.*RIGHT") and z.Wrong() == nil, "the short one in front: right", z.Say())
+        ok(shows(11):find("WRONG") and #z.Wrong() == 1, "the long one: a fault")
+        ok(shows(nil):find("not readable") and z.Wrong() == nil, "hidden: it says so, and blames nobody")
+        z.Clear()
+        ok(DH.sample == nil, "and your heals are yours again")
+        mine[2] = nil
+        local none, no = z.Stage()
+        ok(none == nil and no:find("two buffs"), "one buff proves nothing: it says what it needs", no)
+        _G.C_UnitAuras = kUA
+    end
+
+    -- the interrupt with brackets in its name is not read as a rank
+    ST.Class("DRUID", "next")
+    local kc = ST.RealOf(FG, "KickCast")
+    ok(kc() == "Feral Charge (Bear)()", "its name ends in brackets: an empty rank behind it", kc())
+    ST.Clear()
+
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, d.radar.boxH, FG.anchor, _G.AuraContainerSortMethod, d.radar.hotlook, d.binds, d.bindsSeeded = unpack(k, 1, 11)
+    _G.AnchorUtil, FA.NewRow = kUtil, kNew
+    DH.Reset()
+    RD.Apply()
+end)()
+
+-- WHOM: who everybody is on, in a battleground (Arn, 29 Dec 2026)
+;(function()
+    local WH, RU, RD, FG, EN, SG = NS.WH, NS.RU, NS.RD, NS.FG, NS.EN, NS.SG
+    local d = NS.DB()
+    d.radar = d.radar or {}
+    local G = { "UnitCanAttack", "UnitGUID", "UnitName", "UnitClass", "UnitHealth", "UnitHealthMax", "UnitExists", "UnitIsDeadOrGhost", "IsInRaid", "GetNumGroupMembers", "GetRaidRosterInfo", "UnitIsUnit", "C_Timer" }
+    local kg = {} for _, n in ipairs(G) do kg[n] = _G[n] end
+    local kd = { d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.units, STATE.classes, STATE.instance, STATE.roles, d.radar.deckW }
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.roles = "radar", false, nil, false, nil, nil
+    -- ten of us, their targets by letter, the enemies' own targets on the plates
+    local on, plate, dead = {}, {}, {}
+    local FOE = { a = { "Vexmar", "PRIEST", 40 }, b = { "Skarn", "WARRIOR", 80 }, c = { "Dolgrin", "ROGUE", 60 }, f = { "Friend", "MAGE", 90, friend = true } }
+    local function who(tok) local u = tok == "target" and "player" or tok:match("^(raid%d+)target$") if u == "raid1" then u = "player" end return u and FOE[on[u] or ""], u and on[u] end
+    local hide = {}
+    local yes = function(v) if hide.foe then return secretMeta.yesno() end return v end
+    _G.UnitCanAttack = function(_, tok) if plate[tok] then return yes(true) end local f = who(tok) return yes(f ~= nil and not f.friend) end
+    _G.UnitGUID = function(tok)
+        local p = tok:match("^(nameplate%d+)target$")
+        if p then return hide.id and secretString() or plate[p] and "G-" .. plate[p] end
+        if tok:find("target") then local _, k = who(tok) if not k then return nil end return hide.id and secretString() or "E-" .. k end
+        return "G-" .. (tok == "raid1" and "player" or tok)
+    end
+    _G.UnitName = function(tok) local f = who(tok) if f then return hide.name and secretString() or f[1] end return tok end
+    _G.UnitClass = function(tok) local f = who(tok) if f then return f[2], f[2] end return "Shaman", "SHAMAN" end
+    _G.UnitHealth = function(tok) local f = who(tok) return hide.hp and secretNumber() or f and f[3] or 100 end
+    _G.UnitHealthMax = function() return hide.hp and secretNumber() or 100 end
+    _G.UnitIsDeadOrGhost = function(u) return dead[u] == true end
+    _G.UnitIsUnit = function(a, b) return a == b or (a == "raid1" and b == "player") or (b == "raid1" and a == "player") end
+    _G.IsInRaid, _G.GetNumGroupMembers = function() return true end, function() return 10 end
+    _G.GetRaidRosterInfo = function(i) if i <= 10 then return "n" .. i, 0, math.ceil(i / 5) end end
+    local ticks, stopped = 0, 0
+    _G.C_Timer = { After = function() end, NewTicker = function(_, fn)
+        local mine = fn == WH.Look and 1 or 0 ticks = ticks + mine return { Cancel = function() stopped = stopped + mine end } end }
+    STATE.units, STATE.classes = { player = true }, {}
+    for i = 1, 10 do STATE.units["raid" .. i] = true end
+    local function go(where) STATE.instance = where fire(WH.ev, "PLAYER_ENTERING_WORLD") end
+    local function box(u) for _, sp in ipairs(RD.spokes) do if sp.unit == u and not sp.pair and sp.deckPlate and sp.deckPlate:IsShown() then return sp end end end
+    local function row(u) local sp = box(u) return sp and sp.foeBar and sp.foeBar:IsShown() and sp.foeBar or nil end
+    local function gold() local n = 0 for _, sp in ipairs(RD.spokes) do if sp.foeBar and sp.foeBar:IsShown() and sp.foeBar.gold then n = n + 1 end end return n end
+
+    go(nil)
+    RD.Apply() RD.Arm()
+    ok(RU.On() and box("raid3") and not WH.on and ticks == 0 and not row("raid3"), "outside a battleground: nothing of it runs")
+    local home, over = RU.at.top, select(2, RU.StripAt(RU.sizes))
+    go("raid") ok(not WH.on, "a raid is none") go("party") ok(not WH.on and ticks == 0, "nor a dungeon")
+    on.raid2, on.raid3, on.raid4, on.raid5, on.player, on.raid6 = "a", "a", "b", "c", "a", "f"
+    go("pvp")
+    local kids = {} for _, sp in ipairs(RD.spokes) do if sp.unit then kids[#kids + 1] = tostring(sp.unit) end end
+    ok(WH.on and ticks == 1, "a battleground: it runs", table.concat(kids, " "))
+    ok(row("raid3") and row("raid3").name.__text == "Vexmar" and row("raid3").__value == 40 and row("raid3").chip:IsShown(), "who a teammate is on, with their health and class")
+    ok(row("raid4") and row("raid4").name.__text == "Skarn", "each their own")
+    ok(not row("raid6") and box("raid6").foot:IsShown(), "on a friend: their mana stays")
+    ok(not row("raid7") and box("raid7").foot:IsShown(), "on nobody: their mana stays")
+    ok(gold() == 3 and row("raid3").gold and not row("raid4").gold and WH.count == 3, "gold where most of us are", gold())
+    ok(WH.line:IsShown() and WH.line.name.__text == "Vexmar" and WH.line.n.__text == "3 on it" and WH.line.gold, "and the line says so", WH.line.n.__text)
+    ok(RU.at.top == home, "the boxes stand where they stood", home .. " " .. RU.at.top)
+    local M = RU.sizes
+    local high, gap = WH.High(M)
+    ok(select(2, RU.StripAt(M)) == over - high - gap, "the strip gave it the room")
+    ok(WH.line.__h == high * M.u and WH.line.__w == RU.at.w * M.u, "edge to edge with the boxes")
+    local foot = (-WH.line.points[1][5] + WH.line.__h) / M.u
+    ok(foot <= RU.at.top and select(4, RU.StripAt(M)) <= foot - high, "between the strip and the boxes, over neither", foot .. " " .. RU.at.top)
+    local sp3 = box("raid3")
+    ok(SG.Level(sp3.foot, 0) > sp3.foeBar.clip:GetFrameLevel(), "a debuff's sign stands over it")
+    ok(not sp3.foeBar.__secure and sp3.foeBar.__mouse == false and WH.line.__mouse == false, "nothing of it takes a click")
+
+    -- somebody changes their mind
+    on.raid3 = "b"
+    fire(WH.ev, "UNIT_TARGET", "raid3")
+    ok(row("raid3").name.__text == "Skarn" and gold() == 0 and WH.line.name.__text == "Your team is spread out" and WH.line.n.__text == "", "two and two: nobody is gold", WH.line.name.__text)
+    on.raid4 = nil on.raid3 = "a" WH.Look()
+    ok(not row("raid4") and gold() == 3, "their mana is back when they are on nobody", gold())
+    dead.raid2 = true WH.Look()
+    ok(not row("raid2") and WH.count == 2, "a dead one is on nobody", WH.count)
+    dead.raid2 = nil
+
+    on.raid7, on.raid8, on.raid9, on.raid10 = "f", "f", "f", "f" WH.Look()
+    ok(WH.count == 3 and gold() == 3, "five of us on a friend: that is no enemy", WH.count)
+    on.raid7, on.raid8, on.raid9, on.raid10 = nil, nil, nil, nil
+    -- how many are on a friend
+    plate.nameplate1, plate.nameplate2, plate.nameplate3 = "raid5", "raid5", "raid2"
+    for i = 1, 3 do fire(WH.ev, "NAME_PLATE_UNIT_ADDED", "nameplate" .. i) end
+    WH.Look()
+    local sp5 = box("raid5")
+    ok(sp5.jumpTag:IsShown() and sp5.jumpTag.num.__text == "2" and not box("raid2").jumpTag:IsShown(), "two on one friend: red. One alone: no")
+    local free = RU.At(sp5, true)
+    local a = RU.At(sp5)
+    ok(a.x >= free.x + sp5.jumpTag.__w and a.x + a.room <= sp5.ru.w * M.u * RU.CLEAR + 1, "the cue's word starts after it, and the right stays free", a.x .. " " .. a.room)
+    fire(WH.ev, "NAME_PLATE_UNIT_REMOVED", "nameplate2") WH.Look()
+    ok(not sp5.jumpTag:IsShown() and RU.At(sp5).x == free.x, "one left: gone, and the word has its place back")
+    plate.nameplate2 = "raid5" fire(WH.ev, "NAME_PLATE_UNIT_ADDED", "nameplate2") WH.Look()
+    dead.raid5 = true WH.Look() ok(not sp5.jumpTag:IsShown(), "nobody is counted on the dead") dead.raid5 = nil
+
+    -- the game hides it all
+    for _, k in ipairs({ "id", "name", "hp", "foe" }) do
+        hide[k] = true
+        local okL, why = pcall(WH.Look)
+        ok(okL, "hidden " .. k .. ": no error", tostring(why))
+        if k == "id" then ok(gold() == 0 and WH.best == nil and WH.line.name.__text == "" and not sp5.jumpTag:IsShown() and row("raid2"), "hidden ids: no gold, no count, and nothing said that we cannot know", WH.line.name.__text) end
+    end
+    ok(row("raid2") and row("raid2").name.__text ~= "Vexmar", "a hidden name goes to the label as it is")
+    hide = {} WH.Look()
+    row("raid2").name.__stuck = nil
+    for _, sp in ipairs(RD.spokes) do if sp.foeBar then sp.foeBar.name.__stuck = nil end end
+    ok(gold() == 3 and WH.count == 3, "and back", gold())
+
+    -- a pull: only plain frames move
+    STATE.inCombat = true
+    on.raid7 = "a"
+    ok(pcall(WH.Look) and row("raid7") and WH.count == 4, "in the fight it goes on")
+    go(nil) ok(not WH.on and RD.pending and not row("raid7"), "out of it in a fight: the rows go, the room when it is over")
+    STATE.inCombat = false RD.pending = nil RD.Arm()
+    ok(stopped == 1 and not WH.line:IsShown() and select(2, RU.StripAt(RU.sizes)) == over, "nothing left of it")
+
+    -- each its own switch
+    go("pvp")
+    for i = 1, 3 do fire(WH.ev, "NAME_PLATE_UNIT_ADDED", "nameplate" .. i) end
+    WH.Look()
+    RD.SetSw("foetop", false) ok(not WH.line:IsShown() and row("raid2") and select(2, RU.StripAt(RU.sizes)) == over, "without the line: its room is gone, the rows stay")
+    RD.SetSw("foerow", false) ok(not row("raid2") and box("raid2").foot:IsShown() and sp5.jumpTag:IsShown(), "without the rows: mana")
+    RD.SetSw("foejump", false) ok(not WH.on and not sp5.jumpTag:IsShown(), "without all three nothing runs")
+    RD.SetSw("foetop", true) RD.SetSw("foerow", true) RD.SetSw("foejump", true)
+    go("raid") ok(not WH.on and not RD.Sw("foeall"), "a raid still is none")
+    RD.SetSw("foeall", true) ok(WH.on and row("raid2"), "in dungeons and raids too, when you say so")
+    go(nil) ok(not WH.on, "never outside")
+    RD.SetSw("foeall", false)
+
+    -- the other look in the middle of it, and back
+    go("pvp") local ran = ticks - stopped
+    d.look = "classic" RD.Apply()
+    ok(not WH.on and ticks - stopped == ran - 1 and not row("raid2"), "classic put on: it stops with the deck")
+    go("pvp") ok(not WH.on, "a battleground on classic: not ours")
+    d.look = "radar" RD.Apply()
+    ok(WH.on and ticks - stopped == ran and row("raid2") and WH.line:IsShown(), "the deck back in the middle of a battleground: it is there")
+    go(nil)
+
+    -- what it costs, forty of them and twenty plates
+    go("pvp")
+    _G.GetNumGroupMembers = function() return 40 end
+    _G.GetRaidRosterInfo = function(i) if i <= 40 then return "n" .. i, 0, math.ceil(i / 5) end end
+    for i = 1, 40 do STATE.units["raid" .. i] = true on["raid" .. i] = ({ "a", "b", "c" })[i % 3 + 1] end
+    on.player = "a"
+    for i = 1, 20 do plate["nameplate" .. i] = "raid" .. i fire(WH.ev, "NAME_PLATE_UNIT_ADDED", "nameplate" .. i) end
+    RD.Arm() WH.Look()
+    local Cost = dofile("../_bisdev/dev/cost.lua")
+    local n = Cost.Count(WH.Look)
+    local one = Cost.Count(function() fire(WH.ev, "UNIT_TARGET", "raid9") end)
+    print(("   cost: who everybody is on, forty people and twenty plates = %d calls twice a second; one changes = %d"):format(n, one))
+    ok(n <= 450, "forty people: a look stays cheap", n) ok(one <= 24, "one person changes: hardly anything", one)
+    ok(row("raid9") and row("raid9").name.__size * RU.Per() >= RU.LEAST - 0.01, "on a raid's small boxes the letters stay readable", row("raid9") and row("raid9").name.__size)
+
+    go(nil)
+    for _, n2 in ipairs(G) do _G[n2] = kg[n2] end
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.units, STATE.classes, STATE.instance, STATE.roles, d.radar.deckW = unpack(kd, 1, 10)
+    RD.Apply()
+end)()
+
+-- TEMPO: who gets hit next and when to press (Arn, 30 Dec 2026)
+;(function()
+    local TE, WH, RU, RD, EN, FM = NS.TE, NS.WH, NS.RU, NS.RD, NS.EN, NS.FM
+    local d = NS.DB()
+    d.radar = d.radar or {}
+    local G = { "UnitCanAttack", "UnitExists", "UnitIsBossMob", "UnitThreatSituation", "UnitCastingDuration", "UnitCastingInfo", "SetPortraitTexture", "IsInRaid", "GetNumGroupMembers", "GetRaidRosterInfo", "UnitIsUnit", "GetTime", "C_Timer", "GetNetStats" }
+    local kg = {} for _, n in ipairs(G) do kg[n] = _G[n] end
+    local kd = { d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.units, STATE.classes, STATE.instance, STATE.roles, d.radar.deckW, d.tempo, d.binds, FM.timed }
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.roles, d.tempo = "radar", false, nil, false, nil, nil, nil
+    local now, on, tank, cast, veil, plates = 1000, {}, "raid2", nil, false, {}
+    _G.GetTime = function() return now end
+    _G.GetNetStats = function() return 0, 0, 0, 0 end
+    _G.UnitExists = function(u) return u == "raid4target" or u:match("^raid%d+$") ~= nil and tonumber(u:match("%d+")) <= 10 or u == "player" or plates[u] == true end
+    _G.UnitCanAttack = function(_, u) return u == "raid4target" or plates[u] == true end
+    _G.UnitIsBossMob = function(u) if veil == "boss" then return secretMeta.yesno() end return u == "raid4target" end
+    _G.UnitThreatSituation = function(u, b) if veil == "threat" then return secretNumber() end return (b == "raid4target" or plates[b]) and u == tank and 3 or 0 end
+    _G.UnitCastingDuration = function(u) return u == "raid4target" and cast or nil end
+    _G.UnitCastingInfo = function(u) if u == "raid4target" and cast then return secretString(), secretString(), secretNumber() end end
+    local faces = 0
+    _G.SetPortraitTexture = function(_, u) faces = faces + 1 assert(u == "raid4target") end
+    _G.UnitIsUnit = function(a, b) return a == b or (a == "raid1" and b == "player") or (b == "raid1" and a == "player") end
+    _G.IsInRaid, _G.GetNumGroupMembers = function() return true end, function() return 10 end
+    _G.GetRaidRosterInfo = function(i) if i <= 10 then return "n" .. i, 0, math.ceil(i / 5) end end
+    _G.C_Timer = { After = function() end, NewTicker = function() return { Cancel = function() end } end }
+    STATE.units, STATE.classes = { player = true }, { player = "SHAMAN" }
+    for i = 1, 10 do STATE.units["raid" .. i] = true end
+    local function go(kind) STATE.instance = kind fire(WH.ev, "PLAYER_ENTERING_WORLD") fire(TE.ev, "PLAYER_ENTERING_WORLD") RD.Arm() end
+    local function near(a, b) return type(a) == "number" and math.abs(a - b) < 0.011 end
+    local function run(secs) for _ = 1, math.floor(secs * 20 + 0.5) do now = now + 0.05 TE.drive.__scripts.OnUpdate(TE.drive, 0.05) end end
+    local function hit(u, what, school) fire(TE.ev, "UNIT_COMBAT", u, what or "WOUND", "", secretNumber(), school or 1) end
+
+    -- the sums
+    ok(near(TE.Mark(2.4, 1.5), 1.0 / 2.4), "a 2.4 s swing, a 1.5 s heal: press a second in", TE.Mark(2.4, 1.5))
+    ok(near(TE.Mark(2.0, 2.5), 1.6 / 2), "a heal longer than the swing: for the one after", TE.Mark(2.0, 2.5))
+    ok(near(TE.Mark(3.7, 1.5, true), 2.3 / 3.7) and TE.Mark(2, 3, true) == 0, "a spell: once, and at the very start when it is too short", TE.Mark(3.7, 1.5, true))
+    ok(TE.Mark(nil, 1.5) == nil and TE.Mark(2, nil) == nil and TE.Mark(0, 1) == nil, "nothing known: no line")
+
+    -- its room
+    go(nil) RD.Apply()
+    local _, t0, _, b0 = RU.StripAt(RU.sizes)
+    ok(not TE.stands and not (TE.bar and TE.bar:IsShown()), "out in the world: no line")
+    go("pvp") ok(not TE.stands and WH.line and WH.line:IsShown(), "a battleground: the line there is the enemy most of us are on")
+    go("raid")
+    local _, t1, _, b1 = RU.StripAt(RU.sizes)
+    ok(TE.stands and TE.bar:IsShown() and t1 < t0 and b1 < b0, "a raid: the line stands, the mana went up for it", t0, t1)
+    ok(near((t0 - t1), TE.High(RU.sizes) + RU.sizes.gap), "by its own height and one gap", t0 - t1)
+    local foot = -(TE.bar.points[1][5]) / RU.sizes.u + TE.bar.__h / RU.sizes.u
+    ok(foot <= RU.at.top and near(foot, b0), "under the mana, over the boxes", foot, RU.at.top)
+    ok(TE.bar.word.__size * RU.Per() >= RU.LEAST - 0.01, "its letters are readable", TE.bar.word.__size)
+    ok(not TE.bar.__mouse and not TE.bar.__secure and not TE.drive:IsShown(), "it takes no click, and it rests outside a fight")
+    ok(TE.bar.word.__text == "Boss's next hit" and not TE.bar.mark:IsShown(), "at rest it says what it is for, no green line")
+
+    RD.SetSw("foeall", true) RD.Arm()
+    ok(WH.line:IsShown() and not TE.stands and not TE.bar:IsShown(), "the battleground's line asked for in raids too: one line, never two on one place")
+    RD.SetSw("foeall", false) RD.Arm() ok(TE.stands and TE.bar:IsShown(), "and back")
+    do
+        local turned
+        local kc, kb = _G.CreateFrame, TE.bar
+        _G.CreateFrame = function(...) local f = kc(...) if (...) == "StatusBar" then f.SetReverseFill = function(_, v) turned = v end end return f end
+        TE.bar = nil TE.Lay() _G.CreateFrame = kc
+        ok(turned == true, "the cover shrinks to the right: the bar runs from the left")
+        TE.bar:Hide() TE.bar = kb TE.Lay()
+    end
+    -- your heal: the click you picked
+    d.binds = { left = "Chain Heal", right = "Riptide", middle = "!ping:assist" }
+    FM.timed = { ["Chain Heal"] = { secs = 1.5 }, ["Riptide"] = { secs = 0 }, ["!ping:assist"] = { secs = 1 } }
+    ok(near(TE.Heal(), 1.5) and select(2, TE.Heal()) == "Chain Heal", "left click by itself", TE.Heal())
+    ok(TE.SetClick("middle") == "middle" and TE.Heal() == nil, "a ping is no heal") ok(TE.SetClick("nonsense") == "left", "an unknown click = left")
+    TE.SetClick("right") ok(TE.Heal() == 0, "an instant: press when it lands") TE.SetClick("left")
+    ok(d.radar.tempoclick == nil, "left is not written down")
+    do
+        local ki, kb, kr = C_Spell.GetSpellInfo, FM.BookIds, FM.RankOf
+        local hide = false
+        FM.BookIds = function(n) return n == "Healing Wave" and { 331, 332, 547 } or {} end
+        FM.RankOf = function(id) return ({ [331] = "Rank 1", [332] = "Rank 2", [547] = "Rank 3" })[id] end
+        C_Spell.GetSpellInfo = function(id) return { castTime = hide and secretNumber() or ({ [331] = 1500, [332] = 2000, [547] = 2500 })[id] } end
+        d.binds.left = "Healing Wave(Rank 1)" ok(near(TE.Heal(), 1.5), "a low rank by its own cast time", TE.Heal())
+        d.binds.left = "Healing Wave" ok(near(TE.Heal(), 2.5), "no rank: your highest", TE.Heal())
+        d.binds.left = "Healing Wave(Rank 2)" TE.Heal() hide = true
+        ok(near(TE.Heal(), 2), "hidden in a fight: what it was before", TE.Heal())
+        FM.timed["Healing Wave"] = { secs = 1.7 }
+        d.binds.left = "Healing Wave(Rank 3)" ok(near(TE.Heal(), 1.7), "never told: your own last cast of it", TE.Heal())
+        FM.timed["Healing Wave"] = nil ok(TE.Heal() == nil, "nothing known at all: no line")
+        C_Spell.GetSpellInfo, FM.BookIds, FM.RankOf = ki, kb, kr
+        d.binds.left = "Chain Heal"
+    end
+    _G.GetNetStats = function() return 0, 0, 0, 100 end ok(near(TE.Heal(), 1.6), "your lag is in it") _G.GetNetStats = function() return 0, 0, 0, 0 end
+
+    -- a steady boss, found through what somebody has targeted
+    STATE.inCombat = true
+    fire(TE.ev, "PLAYER_REGEN_DISABLED") fire(TE.ev, "ENCOUNTER_START", 1084, "Onyxia")
+    ok(TE.drive:IsShown(), "a fight: it runs")
+    run(0.2)
+    ok(TE.tok == "raid4target" and TE.who == "raid2", "no boss1: found through a raid member's target, by threat", TE.tok, TE.who)
+    hit("raid2") run(2.4) hit("raid2", "DODGE") hit("raid5") run(2.4) hit("raid2", "PARRY") run(2.4) hit("raid2") run(0.1)
+    ok(near(TE.gap, 2.4) and not TE.sure and TE.bar.word.__text == "Listening" and not TE.bar.mark:IsShown(), "three gaps: a guess, but no green line yet", TE.gap)
+    for _ = 1, 4 do run(2.3) hit("raid2") run(0.1) end
+    ok(TE.sure and TE.bar.word.__text == "Next hit" and TE.bar.mark:IsShown(), "right four times: the green line stands")
+    ok(near(TE.bar.mark.points[1][4], TE.bar.w * 1.0 / 2.4), "where a 1.5 s heal lands right behind the blow", TE.bar.mark.points[1][4], TE.bar.w)
+    ok(near(TE.bar.cover.__value, 2.3), "the seconds left run in the cover", TE.bar.cover.__value)
+    run(0.9) ok(near(TE.bar.cover.__value, 1.4), "and run down", TE.bar.cover.__value)
+    ok(d.tempo == nil, "a swing writes nothing down")
+    hit("raid2", "HEAL") hit("raid2", "WOUND", 4) ok(near(now - TE.last, 1.0), "a heal and a fire hit are no swing", now - TE.last)
+    fire(TE.ev, "UNIT_COMBAT", secretString(), "WOUND", "", 1, 1) fire(TE.ev, "UNIT_COMBAT", "raid2", secretString(), "", 1, 1) fire(TE.ev, "UNIT_COMBAT", "raid2", "WOUND", "", 1, secretNumber())
+    ok(near(now - TE.last, 1.0), "a hidden name, kind or school: left alone")
+    hit("raid5") ok(near(now - TE.last, 1.0), "somebody else is hit: not her swing", now - TE.last)
+    -- a mess: whelps on the tank
+    for _, g in ipairs({ 0.4, 0.9, 0.3, 1.7, 0.6, 1.1, 0.2, 1.3 }) do run(g) hit("raid2") end run(0.1)
+    ok(not TE.sure and not TE.bar.mark:IsShown(), "whelps on the tank: it stops guessing")
+    run(6) ok(TE.bar.word.__text == "Boss's next hit", "nobody is hit for long: at rest again", TE.bar.word.__text)
+
+    -- she turns to somebody and casts
+    tank = "raid7"
+    cast = { GetRemainingDuration = function() return secretNumber() end }
+    run(0.2)
+    ok(TE.who == "raid7" and TE.cast and TE.cast.kind == "far" and TE.face and TE.face:IsShown() and TE.face.sp.unit == "raid7", "she casts: her face on whoever has her", TE.who)
+    ok(TE.bar.mark:IsShown() and near(TE.bar.mark.points[1][4], TE.bar.w * TE.Mark(4.5, 1.5, true)), "never seen before: the green line stands all the same", TE.bar.mark.points[1][4])
+    ok(NS.Secret(TE.bar.cover.__value) and NS.Secret(TE.face.run.__value) and faces == 1, "her seconds are handed on unread, her face is asked once", faces)
+    local c = TE.face.sp.ru
+    local fl = TE.face.points[1][4] / RU.sizes.u
+    ok(fl >= c.l and fl + TE.face.__w / RU.sizes.u <= c.l + c.w * 2 / 3 + 1, "never on the right third of the health", fl - c.l, c.w)
+    do
+        local slim = {} for k, v in pairs(TE.face.sp) do slim[k] = v end
+        slim.ru = {} for k, v in pairs(c) do slim.ru[k] = v end
+        slim.ru.w = 50
+        TE.Face(slim, "raid4target")
+        local x = TE.face.points[1][4] / RU.sizes.u - c.l
+        ok(x == 2 or x + TE.face.__w / RU.sizes.u <= 50 * 2 / 3 + 1, "nor on a narrow box", x)
+        TE.Face(TE.sp, "raid4target")
+    end
+    ok(not TE.face.__mouse and not TE.face.run.__mouse, "and it takes no click") 
+    run(2.8) cast = nil run(0.7) hit("raid9", "WOUND", 4) ok(TE.cast and TE.cast.stop, "in the air: somebody beside is burnt, not yet")
+    hit("raid7", "WOUND", 4)
+    ok(not TE.cast and not TE.face:IsShown(), "it landed: the face goes")
+    local bk = d.tempo and d.tempo[1084] and d.tempo[1084].far
+    ok(bk and bk.n == 1 and bk.hit == 1 and math.abs(bk.secs - 2.95) < 0.11 and math.abs(bk.fly - 0.65) < 0.11, "learned: how long it casts, how long it flies", bk and bk.secs, bk and bk.fly)
+    cast = { GetRemainingDuration = function() return secretNumber() end } run(0.2)
+    ok(near(TE.cast.secs, bk.secs) and near(TE.cast.fly, bk.fly), "the next one uses it")
+    tank = "raid3" run(0.2) ok(TE.face.sp.unit == "raid3", "she turns in the middle of it: the face follows")
+    -- a roar: hits nobody it was for
+    for _ = 1, 9 do cast = nil run(3) cast = { GetRemainingDuration = function() return secretNumber() end } run(0.2) end
+    ok(not TE.Hits("far") and not TE.face:IsShown() and not TE.bar.mark:IsShown(), "it never hits the one she looks at: no face, no line any more", bk.n, bk.hit)
+    cast = nil run(3) d.tempo = nil
+    -- hidden threat: silence
+    veil = "threat" cast = { GetRemainingDuration = function() return secretNumber() end } run(0.3)
+    ok(TE.who == nil and not TE.face:IsShown(), "threat hidden: nobody is named") veil = false
+    cast = { GetRemainingDuration = function() error("refused") end } run(0.3) ok(TE.cast ~= nil, "a cast that will not tell: no error") cast = nil run(3)
+    -- (30 Dec 2026, Gnomeregan: the game calls none of its bosses a boss, and a healer has no target)
+    local kept, kt = TE.tok, tank tank = "raid4" veil = "boss" run(0.6) ok(TE.tok == nil and TE.Boss() == "raid4target", "nobody the game calls a boss: the tank's target, by threat", kept)
+    veil = "threat" run(0.6) ok(TE.Boss() == "raid4target" and TE.tok == "raid4target", "a real boss needs no threat to be found") TE.tok = nil
+    do local kb = _G.UnitIsBossMob _G.UnitIsBossMob = function() return false end run(0.6) ok(TE.Boss() == nil, "not a boss, and on nobody we can tell: none") veil = false run(0.6) ok(TE.Boss() == "raid4target", "it is on somebody: that one")
+        local ke = _G.UnitExists _G.UnitExists = function(u) return u ~= "raid4target" and ke(u) end ok(TE.Boss() == nil, "gone at once when it is") _G.UnitExists = ke
+        tank = "raid3" run(0.6) ok(TE.Boss() == nil, "somebody looks at it, but it is on another: not named by that") _G.UnitIsBossMob = kb end
+    tank = kt run(0.6)
+
+    -- what it costs
+    local Cost = dofile("../_bisdev/dev/cost.lua")
+    run(1)
+    local look1 = Cost.Count(function() TE.Look(now) end)
+    cast = { GetRemainingDuration = function() return 1 end } run(0.2)
+    local frame = Cost.Count(function() TE.Paint(now) end)
+    print(("   cost: who gets hit next = %d calls ten times a second, %d a frame while she casts"):format(look1, frame))
+    ok(look1 <= 60, "a look stays cheap", look1) ok(frame <= 8, "a frame hardly costs anything", frame)
+    cast = nil
+
+    fire(TE.ev, "ENCOUNTER_END", 1084) STATE.inCombat = false fire(TE.ev, "PLAYER_REGEN_ENABLED")
+    ok(not TE.drive:IsShown() and not TE.face:IsShown() and TE.bar:IsShown() and TE.bar.word.__text == "Boss's next hit", "the fight is over: it rests, the line keeps its place")
+    -- the switches
+    RD.SetSw("tempo", false) RD.Arm()
+    ok(not TE.stands and not TE.bar:IsShown() and select(2, RU.StripAt(RU.sizes)) == t0, "off: its room is gone")
+    STATE.inCombat = true fire(TE.ev, "PLAYER_REGEN_DISABLED") cast = { GetRemainingDuration = function() return 1 end } run(0.2)
+    ok(TE.face:IsShown(), "without the line the face still comes") cast = nil
+    fire(TE.ev, "PLAYER_REGEN_ENABLED") STATE.inCombat = false
+    RD.SetSw("incoming", false) ok(not TE.Go(), "both off: it does not even run")
+    RD.SetSw("tempo", true) STATE.inCombat = true fire(TE.ev, "PLAYER_REGEN_DISABLED") cast = { GetRemainingDuration = function() return 1 end } run(0.2)
+    ok(TE.cast and not TE.face:IsShown(), "only the line: no face") cast = nil fire(TE.ev, "PLAYER_REGEN_ENABLED") STATE.inCombat = false
+
+    go(nil)
+    for _, n2 in ipairs(G) do _G[n2] = kg[n2] end
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.units, STATE.classes, STATE.instance, STATE.roles, d.radar.deckW, d.tempo, d.binds, FM.timed = unpack(kd, 1, 13)
+    RD.Apply()
+end)()
+
+-- SPARKS: numbers beside you, and in the bar under each person (Arn's picks of 27 Dec, built 30 Dec 2026)
+;(function()
+    local SX, RU, RD, PS, WH = NS.SX, NS.RU, NS.RD, NS.PS, NS.WH
+    local d = NS.DB()
+    d.radar = d.radar or {}
+    local G = { "UnitExists", "UnitIsUnit", "IsInRaid", "GetNumGroupMembers", "GetRaidRosterInfo", "GetTime", "C_Timer", "InCombatLockdown", "UnitGroupRolesAssigned", "UnitHealthMax", "C_CombatText", "UnitIsUnit" }
+    local kg = {} for _, n in ipairs(G) do kg[n] = _G[n] end
+    local kd = { d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.units, STATE.classes, STATE.instance, STATE.roles, d.radar.deckW, d.radar.spark, STATE.inCombat }
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.roles, d.radar.spark, STATE.instance = "radar", false, nil, false, nil, nil, nil, nil
+    local now, size, role, later = 5000, 5, "HEALER", {}
+    _G.GetTime = function() return now end
+    _G.IsInRaid = function() return size > 5 end
+    _G.GetNumGroupMembers = function() return size end
+    _G.GetRaidRosterInfo = function(i) if i <= size then return "n" .. i, 0, math.ceil(i / 5) end end
+    _G.UnitExists = function(u) return STATE.units[u] == true end
+    _G.UnitIsUnit = function(a, b) return a == b or (size > 5 and (a == "raid1" and b == "player" or b == "raid1" and a == "player" or a == "raid2" and b == "party1" or b == "raid2" and a == "party1")) end
+    _G.UnitGroupRolesAssigned = function() return role end
+    _G.UnitHealthMax = function() return 4000 end
+    _G.C_Timer = { After = function(s, fn) later[#later + 1] = { s, fn } end, NewTicker = function() return { Cancel = function() end } end }
+    local function people(n)
+        size = n
+        STATE.units, STATE.classes = { player = true }, { player = "SHAMAN" }
+        for i = 1, n do if n > 5 then STATE.units["raid" .. i] = true elseif i < 5 then STATE.units["party" .. i] = true end end
+        RD.Apply() RD.Arm()
+    end
+    local function box(u) return RD.BounceSpoke(u) end
+    local function hear(u, what, flag, amount, school) now = now + 0.05 return SX.Heard(u, what, flag or "", amount or secretNumber(), school or 1, now) end
+    local function wash() for _, sp in ipairs(RD.spokes) do if sp.spark then sp.spark:Hide() end sp.sparkDry, sp.sparkAt = nil, nil end SX.ring, SX.wait = {}, nil SX.Calm() now = now + 10 end
+    local function up(u) local w = box(u).spark return w and w:IsShown() and w or nil end
+    local function said(side) local out = {} for _, s in ipairs(SX.f and SX.f.slots[side] or {}) do if s:IsShown() then out[#out + 1] = s end end return out end
+
+    -- five people: every number shows, under whom it happened to
+    people(5)
+    ok(SX.ev.UNIT_COMBAT == true and SX.ev.casts == true, "it listens")
+    ok(hear("party2", "HEAL") == "row" and up("party2") and not up("party1"), "a heal stands under the one who got it")
+    local w = up("party2")
+    local foot = box("party2").foot
+    ok(w.__parent == foot and w.__level == foot:GetFrameLevel() + 3 and w.__level < foot:GetFrameLevel() + RD.ROW_UP - 1, "in the bar under them, below a cast, a kick and a cure", w.__level)
+    ok(not w.__mouse and not w.__secure, "it takes no click")
+    ok(w.kind == "heal" and w.text.__size * RU.Per() >= RU.LEAST - 0.01, "letters big enough to read", w.text.__size)
+    ok(hear("party2", "WOUND") == "row" and up("party2").kind == "hit", "a hit takes its place")
+    ok(hear("nameplate1", "WOUND") == false and hear("target", "HEAL") == false and hear(secretString(), "HEAL") == false, "nobody of ours, or nobody it may name: nothing")
+    ok(SX.Heard("party1", secretString(), "", 5, 1, now) == false, "a hidden kind: nothing")
+
+    -- the number is handed on, never read
+    local wrote
+    local kSet = w.text.SetFormattedText
+    w.text.SetFormattedText = function(_, f, a) wrote = { f, a } end
+    local hid = secretNumber()
+    hear("party2", "HEAL", "", hid)
+    ok(wrote and wrote[1] == "+%d" and rawequal(wrote[2], hid), "the hidden number goes into the label as it came", wrote and wrote[1])
+    w.text.SetFormattedText = function() error("refused") end
+    hear("party2", "HEAL") ok(not up("party2"), "a game that takes no hidden number: no empty bar left standing")
+    w.text.SetFormattedText = kSet
+
+    -- hit after hit, and nobody heals
+    wash()
+    hear("party1", "WOUND") hear("party1", "WOUND")
+    ok(up("party1").kind == "hit", "two hits: only numbers")
+    ok(hear("party1", "WOUND") == "dry" and up("party1").kind == "dry" and up("party1").text.__text:find("no heal"), "the third says nobody healed", up("party1").text.__text)
+    hear("party1", "HEAL") ok(up("party1").kind == "heal" and hear("party1", "WOUND") == "row", "a heal: it counts anew")
+    wash() hear("party1", "WOUND") hear("party1", "WOUND") now = now + SX.FORGET + 1
+    ok(hear("party1", "WOUND") == "row", "hits long apart are no emergency")
+
+    -- the star
+    local m = up("party1").meter
+    SX.Judge(m, false, 1200) ok(m.win:IsShown() and m.bar.__value == 1200 and m.bar.__max == 1000 and m.bar.__min == 999, "over a quarter of your health: the bar is full, the star is seen", m.bar.__max)
+    ok(m.win.__clips and m.star.points[1][2] == m.bar:GetStatusBarTexture() and m.bar.points[1][3] == "LEFT" and m.bar.__w > 1000, "the star hangs on the bar's end: empty, it is far outside its window")
+    SX.SetPick("big", "crit") SX.Judge(m, false, secretNumber()) ok(not m.win:IsShown(), "only crits: an ordinary one has none")
+    SX.Judge(m, true, secretNumber()) ok(m.win:IsShown() and m.bar.__value == m.bar.__max, "a crit always has it, whatever its size")
+    RD.SetSw("sparkstar", false) SX.Judge(m, true, 5) ok(not m.win:IsShown(), "off: none") RD.SetSw("sparkstar", true)
+    SX.SetPick("big", "quarter") ok(d.radar.spark.big == nil, "what everybody has is not written down")
+
+    -- beside you
+    wash()
+    hear("player", "WOUND", "", 300, 4)
+    ok(#said("L") == 1 and #said("R") == 0 and said("L")[1].text.__text ~= "", "a hit: at your left")
+    hear("player", "HEAL", "CRITICAL", 900)
+    ok(#said("R") == 1 and said("R")[1].k > said("L")[1].k, "a heal: at your right, a crit bigger")
+    hear("player", "WOUND", "", 310, 4) hear("player", "WOUND", "", 320, 4)
+    ok(#said("L") == 1 and said("L")[1].n == 3, "the same again and again is one line with a count", #said("L"))
+    hear("player", "WOUND", "", 310, 32) ok(#said("L") == 2, "another school: its own line")
+    wash() hear("player", "HEAL") hear("player", "HEAL", "CRITICAL") ok(#said("R") == 2 and said("R")[1].n == 1, "a crit is never lost in a count", #said("R"))
+    wash() hear("player", "WOUND", "", 310, 4) hear("player", "WOUND", "", 310, 32) hear("player", "HEAL", "CRITICAL", 900)
+    RD.SetSw("sparkpack", false) hear("player", "WOUND", "", 310, 32) ok(#said("L") == 3, "not packed: each its own line") RD.SetSw("sparkpack", true)
+    local s = said("R")[1]
+    local x = s.points[1][4] * s.__scale
+    ok(math.abs(x - 60) < 0.01, "where you asked for it, whatever its size", x)
+    SX.SetPick("far", "wide") hear("player", "HEAL", "CRITICAL", 900)
+    ok(math.abs(SX.Spot("R", 1) - 220) < 0.01 and SX.Spot("L", 1) == -220, "out at the sides") SX.SetPick("far", "near")
+    ok(not SX.f.__mouse and not SX.f.__secure, "nothing beside you takes a click")
+    local dots = 0 for _, p in ipairs(SX.f.dots) do if p.left then dots = dots + 1 end end
+    ok(dots >= SX.PER, "sparks fly", dots)
+    for _ = 1, 60 do SX.f.__scripts.OnUpdate(SX.f, 0.05) end
+    ok(not SX.f:IsShown() and #said("L") == 0, "it all goes away by itself, and nothing runs any more")
+
+    -- who sees what
+    hear("player", "DODGE") ok(#said("L") == 0, "a healer: no dodges")
+    role = "TANK" SX.Arm() hear("player", "PARRY") ok(#said("L") == 1 and said("L")[1].text.__text == SX.MissWord("PARRY"), "a tank: the parry by its name", #said("L"))
+    hear("player", "HEAL") ok(#said("R") == 0, "a tank: no heals")
+    RD.SetSw("sparkrole", false) hear("player", "HEAL") ok(#said("R") == 1, "everything, when you ask for it") RD.SetSw("sparkrole", true)
+    wash() hear("player", "WOUND", "ABSORB", 0) ok(said("L")[1] and said("L")[1].text.__text == SX.MissWord("ABSORB"), "a plain nought says why")
+    role = nil _G.UnitGroupRolesAssigned = function() return "NONE" end
+    local kSpec = NS.MySpec NS.MySpec = function() return "DRUID", 3 end SX.Arm() ok(SX.Role() == "heal", "no role given: by your talents")
+    NS.MySpec = function() return "MAGE", 1 end SX.Arm() ok(SX.Role() == "damage", "a mage fights") NS.MySpec = kSpec
+    role = "HEALER" _G.UnitGroupRolesAssigned = function() return role end SX.Arm()
+
+    -- a raid: only what lands with your cast
+    people(20)
+    wash()
+    ok(SX.Who() == "mine" and hear("raid7", "HEAL") == "kept" and not up("raid7"), "somebody else's heal: nothing under them")
+    SX.Landed(box("raid7"), nil, now) ok(up("raid7"), "your cast is told a moment after the heal: that heal was yours")
+    wash() SX.Landed(box("raid8"), nil, now) ok(hear("raid9", "HEAL") == "kept" and hear("raid8", "HEAL") == "row", "told before it: the next one on that person")
+    ok(hear("raid8", "HEAL") == "kept", "one cast, one heal")
+    wash() SX.Landed(box("raid8"), nil, now) now = now + 1 ok(hear("raid8", "HEAL") == "kept", "a second later it is somebody else's")
+    wash() hear("raid7", "HEAL") now = now + 1 SX.Landed(box("raid7"), nil, now) ok(not up("raid7"), "nor one from before")
+    wash() hear("raid4", "HEAL") hear("raid5", "HEAL") PS.Path({ box("raid4"), box("raid5") })
+    ok(up("raid4") and up("raid5") and not SX.wait, "Chain Heal: everybody on its path, and nothing more is waited for")
+    wash() PS.Path({ box("raid4") }) ok(not SX.wait and hear("raid4", "HEAL") == "kept", "a path is told late: the next heal there is not ours")
+    -- (the night's look back, 30 Dec: the first one's number is shown when the cast lands; the path must not take somebody else's heal for it)
+    do
+        wash() local shown, row = {}, SX.Row SX.Row = function(sp, ...) shown[#shown + 1] = sp.unit return row(sp, ...) end
+        PS.aims["cH"] = { sp = box("raid4"), unit = "raid4", name = "Chain Heal", at = GetTime() } hear("raid4", "HEAL") PS.Landed("cH") hear("raid4", "HEAL") hear("raid5", "HEAL") PS.Path({ box("raid4"), box("raid5") })
+        ok(#shown == 2 and shown[1] == "raid4" and shown[2] == "raid5" and SX.first == nil, "Chain Heal: the first one once, the others after it", table.concat(shown, " "))
+        PS.aims["cH"] = { sp = box("raid4"), unit = "raid4", name = "Chain Heal", at = GetTime() } wash() shown = {} PS.Landed("cH") hear("raid4", "HEAL") PS.Path({ box("raid4") }) ok(#shown <= 1, "nothing heard yet as it landed: still once", #shown)
+        SX.Row = row wash()
+    end
+    local kName = C_Spell.GetSpellName
+    C_Spell.GetSpellName = function(id) return id == 77 and "Prayer of Healing" or id == 78 and "Smite" or kName(id) end
+    wash() SX.Cast(77) hear("raid11", "HEAL") hear("raid12", "HEAL") ok(up("raid11") and up("raid12"), "a prayer: all of them")
+    wash() ok(SX.Cast(78) == false and SX.Cast(secretNumber()) == false and hear("raid11", "HEAL") == "kept", "no heal of yours: nothing")
+    C_Spell.GetSpellName = kName
+    wash() RD.SetSw("bump", false)
+    local kHeals = PS.Heals PS.Heals = function() return true end
+    PS.press, PS.pressAt = box("raid6"), now
+    ok(PS.Sent(nil, "cast-1", 1, now), "the bump off: who it goes to is still asked") hear("raid6", "HEAL") PS.Landed("cast-1") ok(up("raid6"), "and the number comes")
+    PS.Heals = kHeals RD.SetSw("bump", true)
+    ok(hear("raid3", "WOUND") == "hit" and not up("raid3"), "a raid: no number for every hit")
+    for _ = 1, 3 do hear("raid3", "WOUND") end ok(not up("raid3"), "four hits: not yet") hear("raid3", "WOUND") ok(up("raid3") and up("raid3").kind == "dry", "five and no heal: it says so")
+    wash() now = now + 1 local t = now SX.Heard("raid2", "WOUND", "", secretNumber(), 1, t)
+    ok(SX.Heard("party1", "WOUND", "", secretNumber(), 1, t) == "twice" and box("raid2").sparkDry.n == 1, "the same blow told for two words is one blow", box("raid2").sparkDry.n)
+    SX.SetPick("who", "all") ok(hear("raid7", "HEAL") == "row", "everybody's, when you ask for it") SX.SetPick("who", "auto")
+    role = "DAMAGER" SX.Arm() wash() for _ = 1, 6 do hear("raid3", "WOUND") end ok(not up("raid3"), "who does not heal is not told") role = "HEALER" SX.Arm()
+
+    -- cheap
+    local Cost = dofile("../_bisdev/dev/cost.lua")
+    local none = Cost.Count(function() for _ = 1, 100 do SX.Heard("nameplate3", "WOUND", "", 5, 1, now) end end)
+    now = now + 1 hear("raid3", "WOUND")
+    local one = Cost.Count(function() now = now + 1 SX.Heard("raid3", "WOUND", "", 5, 1, now) end)
+    wash() hear("player", "HEAL", "CRITICAL", 9)
+    local frame = Cost.Count(function() SX.Tick(0.02) end)
+    print(("   cost: sparks = %d for a hundred blows on nobody of ours, %d for one in a raid, %d a frame while they fly"):format(none, one, frame))
+    ok(none <= 400, "nobody of ours costs next to nothing", none) ok(one <= 40, "a blow in a raid", one) ok(frame <= 160, "a frame of sparks", frame)
+
+    -- a spell is ready
+    local named = secretString()
+    _G.C_CombatText = { GetCurrentEventInfo = function() return named end }
+    ok(SX.Text("SPELL_ACTIVE") and SX.lit:IsShown(), "ready: its name stands over you") SX.lit:Hide()
+    ok(not SX.Text("HEAL") and not SX.Text(secretString()) and not SX.lit:IsShown(), "anything else: nothing")
+    _G.C_CombatText = { GetCurrentEventInfo = function() end } ok(not SX.Text("SPELL_ACTIVE"), "no name: nothing")
+
+    -- the switches: each one alone, and all off = deaf
+    RD.SetSw("sparks", false) RD.SetSw("sparkrow", false) ok(SX.ev.UNIT_COMBAT == true, "only the warning on: it still listens")
+    ok(SX.ev.casts == false, "but no longer to your casts")
+    RD.SetSw("sparkdry", false) ok(SX.ev.UNIT_COMBAT == false, "all off: it hears nothing") RD.SetSw("sparklit", false) ok(SX.ev.COMBAT_TEXT_UPDATE == false, "nor this")
+    for _, k in ipairs({ "sparks", "sparkrow", "sparkdry", "sparklit" }) do RD.SetSw(k, true) end ok(SX.ev.UNIT_COMBAT == true, "and back")
+    local kl = d.look d.look = "grid" RD.Apply() ok(SX.ev.UNIT_COMBAT == false, "the other look: nothing") d.look = kl RD.Apply()
+
+    -- "Show me"
+    people(5) wash() later = {}
+    ok(SX.Show() and #later >= #SX.SHOW, "Show me: a stretch of a fight") for _, e in ipairs(later) do e[2]() end ok(#said("L") > 0 and #said("R") > 0, "and it is seen")
+    STATE.inCombat = true _G.InCombatLockdown = function() return true end ok(SX.Show() == false, "never in a fight")
+    ok(hear("party4", "HEAL") == "row" and up("party4"), "somebody's first number may come in the middle of a fight")
+
+    wash()
+    for _, n in ipairs(G) do _G[n] = kg[n] end
+    d.look, RU.old, d.radar.sw, RD.FORCE_DISC, d.radar.hidden, STATE.units, STATE.classes, STATE.instance, STATE.roles, d.radar.deckW, d.radar.spark, STATE.inCombat = unpack(kd, 1, 12)
+    SX.role = nil
+    RD.Apply()
+end)()
+
+-- LASTHUNT: the clicks live in the saved file, the settings keep what is yours, no sign-up for nothing (Arn, 31 Dec 2026)
+;(function()
+    local FK, FM, RD, TB, CU, FI, BT, d = NS.FK, NS.FM, NS.RD, NS.TB, NS.CU, NS.FI, NS.BT, NS.DB()
+    local G = { "CreateMacro", "EditMacro", "GetMacroBody", "GetMacroInfo", "GetNumMacros", "GetMacroIndexByName", "BiSHealingCharDB" }
+    local kg = {} for _, n in ipairs(G) do kg[n] = _G[n] end
+    d.radar = d.radar or {}
+    local r, c = d.radar, CU.DB()
+    local keep = { Needed = FK.Needed, Back = FK.FileBack, loaded = NS.loaded, asked = FM.asked, binds = d.binds, seeded = d.bindsSeeded, look = d.look, sw = r.sw, simple = r.simple, mix = r.mix, yours = r.yours,
+        setup = r.setup, later = r.later, new = r.swNew, on = c.on, voice = c.voice, sort = r.deckSort, old = NS.RU.old, hidden = r.hidden, fight = STATE.inCombat, pending = FK.pending }
+    local function dup(t) local o = {} for k, v in pairs(t or {}) do o[k] = v end return o end
+    STATE.inCombat, NS.RU.old, r.hidden = false, false, nil
+    _G.BiSTheme = _G.BiSTheme or {}
+    if not BiSTheme.Glass then BiSTheme.GLASS_MINOR = nil for _, n in ipairs({ "Letters", "DeckLook", "Glass" }) do assert(loadfile("Libs/BiSKit/" .. n .. ".lua"))("BiSHealing", {}) end end
+    d.look = "radar" TB.Show("frames") TB.Close()
+
+    -- THE CLICKS: no macro any more
+    local wrote, list = 0, {}
+    _G.CreateMacro = function() wrote = wrote + 1 return 121 end
+    _G.EditMacro = function(i, _, _, body) wrote = wrote + 1 list[i].body = body return i end
+    _G.GetMacroInfo = function(i) local m = list[i] if m then return m.name, 1, m.body end end
+    _G.GetMacroBody = function(i) return list[i] and list[i].body end
+    _G.GetNumMacros = function() return 0, 1 end
+    _G.GetMacroIndexByName = function(n) for i, m in pairs(list) do if m.name == n then return i end end return 0 end
+    FK.Needed, FK.FileBack = STATE.fkReal.Needed, STATE.fkReal.FileBack
+    NS.loaded, d.binds = { char = true }, {}
+    local chat, heard = _G.DEFAULT_CHAT_FRAME, {}
+    _G.DEFAULT_CHAT_FRAME = { AddMessage = function(_, t) heard[#heard + 1] = t end }
+    for _, m in ipairs(FM.MODS) do for _, s in ipairs(FM.SLOTS) do FM.Set(m.key, s.key, "A Very Long Spell Name " .. m.key .. s.key .. "(Rank 11)") end end
+    ok(wrote == 0 and #heard == 0, "a full mouse: no macro is written and nobody is told it does not fit", wrote .. " / " .. #heard)
+    local n = 0 for _ in pairs(d.binds) do n = n + 1 end
+    ok(n == 28, "the saved file holds all of them", n)
+    list[121] = { name = "BiSHealing", body = FK.Encode({ left = "Healing Wave(Rank 2)" }) }
+    local body = list[121].body
+    FM.Set("", "left", "Chain Heal") ok(wrote == 0 and list[121].body == body, "a macro from before is left as it is")
+    d.binds, FM.asked, d.bindsSeeded = {}, nil, true
+    ok(FM.Get("", "left") == nil and FM.asked, "a mouse you emptied stays empty: the old macro does not fill it", tostring(FM.Get("", "left")))
+    heard = {}
+    NS.DO.keep()
+    local said = table.concat(heard, " / ")
+    ok(said:find("saved file", 1, true) and said:find("you can delete it", 1, true), "and /bish keep says so", said)
+    _G.DEFAULT_CHAT_FRAME = chat
+    -- the file did not come back: the macro steps in, and is kept up until it does
+    NS.loaded, d.binds, FM.asked = { char = false }, {}, nil
+    ok(FK.Needed() and FM.Get("", "left") == "Healing Wave(Rank 2)", "a new computer: the clicks out of the macro", tostring(FM.Get("", "left")))
+    FM.Set("", "right", "Chain Heal") ok(wrote > 0 and list[121].body:find("Chain Heal", 1, true), "and it is written while the file is missing")
+    list, wrote, d.binds = {}, 0, {}
+    FM.Set("", "left", "Chain Heal") ok(wrote == 0 and not FK.Needed(), "somebody new: no macro is ever made")
+    for _, g in ipairs(G) do _G[g] = kg[g] end
+    FK.Needed, FK.FileBack, NS.loaded, FM.asked, d.binds, d.bindsSeeded, FK.pending = keep.Needed, keep.Back, keep.loaded, keep.asked, keep.binds, keep.seeded, keep.pending
+
+    -- YOUR OWN MIX
+    d.look, r.setup, r.mix, r.simple, r.yours = "radar", "done", nil, nil, { num = "lost" }
+    c.on, c.voice = dup(c.on), dup(c.voice)
+    r.sw = { names = true, kicks = true, cures = false, target = true, resbar = true, eats = false }
+    RD.SwApply()
+    local row = TB.BY.how or TB.BY.howmuch
+    for _, e in pairs(TB.CAT) do if e.set == TB.SetHowMuch then row = e end end
+    local function offers(k) for i, p in ipairs(row.pick()) do if p[1] == k then return i end end return nil end
+    ok(TB.HowMuch() == nil and not offers("mix") and #row.pick() == 4, "a mix of yours: nothing to go back to yet")
+    TB.SetHowMuch("classic")
+    ok(r.mix and d.look == "classic" and offers("mix") == 4 and row.pick()[5][1] == "classic", "off to the old frames: your mix is kept and offered")
+    TB.SetHowMuch("full") ok(TB.HowMuch() == "full" and RD.Sw("cures") and r.mix.sw.cures == false, "everything on: the kept one is not touched")
+    TB.SetHowMuch("mix")
+    ok(RD.Sw("cures") == false and RD.Sw("kicks") and RD.Sw("resbar") and not RD.Sw("eats") and row.get() == "mix", "your own mix: as it was, switch by switch", tostring(row.get()))
+    RD.SetSw("kicks", false) TB.SetHowMuch("mix") ok(not RD.Sw("kicks"), "pressed while you are on it: what you just changed stays")
+    TB.SetHowMuch("bare") ok(TB.HowMuch() == "bare" and r.mix.sw.kicks == false, "Simple keeps the newest one")
+    TB.Reset() ok(r.mix.sw.kicks == false, "back to normal from Simple: your mix is still there")
+    -- the heal effects' four are in everybody's save: no sign of a deck of your own
+    ok(not TB.Used({ fxvigil = true, fxwild = false }) and TB.Used({ fxvigil = true, kicks = true }) and not TB.Used(nil), "who had a deck before")
+    local came, kF = 0, NS.YO.FromClassic
+    NS.YO.FromClassic = function() came = came + 1 end
+    d.look, r.sw, r.yours = "classic", { fxvigil = true }, nil
+    TB.SetHowMuch("full") ok(came == 1, "over from classic: its colours come along", came)
+    NS.YO.FromClassic = kF
+
+    -- BARE AND LEAN FROM 1.15 stay that way
+    for _, how in ipairs({ "bare", "lean" }) do
+        d.look, r.swNew, r.sw = "radar", nil, {}
+        RD.SwPreset(how)
+        for _, k in ipairs(TB.SEEN) do r.sw[k] = nil end
+        r.sw.names = true r.sw.kicks = r.sw.kicks == true
+        ok(RD.Sw("resbar") and TB.OldDeck() == how and not RD.Sw("resbar") and not RD.Sw("eats") and RD.Sw("names"), "an old " .. how .. " deck: nothing new turns up on it", tostring(r.sw.resbar))
+        r.sw.resbar = nil ok(TB.OldDeck() == false and r.sw.resbar == nil, "looked at once")
+    end
+    r.swNew, r.sw = nil, { kicks = true, cures = true, target = false } ok(TB.OldDeck() == false and RD.Sw("resbar"), "a mix of somebody's: as it comes")
+
+    -- THE FIRST QUESTIONS ARE OVER when you go your own way
+    local kS, kP = FI.Stop, FI.asked
+    r.sw = FI.Bare() r.sw.sort = nil r.setup, FI.trial, FI.step, FI.asked = "open", FI.Bare(), 1, {}
+    TB.Show("frames") ok(r.setup == "done" and not FI.Wants() and r.later == nil and TB.HowMuch() == "bare", "the settings opened with nothing answered: Simple, and nobody asks again", tostring(TB.HowMuch()))
+    TB.Close()
+    r.setup, FI.trial, FI.step, FI.asked = "open", FI.Bare(), 2, { pow = true } FI.trial.resbar = true
+    NS.DO.look("classic") ok(r.setup == "done" and r.sw.resbar == true and d.look == "classic" and r.later == nil, "the old frames picked half way: what was answered stays, and they stay")
+    local stopped = 0
+    FI.Stop = function() stopped = stopped + 1 FI.on = nil end
+    r.setup, FI.on = "done", true ok(FI.Close() and stopped == 1, "asked for again by you: put back, nothing saved")
+    ok(FI.Close() == false and stopped == 1, "nothing stands: nothing to close")
+    FI.Stop, FI.asked, FI.trial, FI.step, FI.on, FI.waits = kS, kP, nil, nil, nil, nil
+
+    -- the line over the deck goes with the deck; a voice brings its warning
+    d.look, r.sw = "radar", { bosstimes = true }
+    ok(BT.On(), "what the boss does next: on, over the deck") r.hidden = true ok(not BT.On(), "not with the deck away") r.hidden = nil d.look = "classic" ok(not BT.On(), "nor on the old frames") d.look = "radar"
+    c.on.hell = false RD.SetSw("hellvoice", true) ok(CU.On("hell") and RD.Sw("hellvoice"), "its voice on: the warning too")
+
+    -- SIGNED UP ONLY WHEN IT CHANGES SOMETHING
+    local calls, has = {}, {}
+    local f = { IsEventRegistered = function(_, e) return has[e] or false end, RegisterEvent = function(_, e) has[e] = true calls[#calls + 1] = "+" .. e end,
+                UnregisterEvent = function(_, e) has[e] = nil calls[#calls + 1] = "-" .. e end, RegisterUnitEvent = function(_, e, u) has[e] = true calls[#calls + 1] = "+" .. e .. ":" .. u end }
+    ok(NS.Hear(f, "A", true) and not NS.Hear(f, "A", true) and NS.Hear(f, "B", true, "player") and not NS.Hear(f, "C", nil) and NS.Hear(f, "A", false) and not NS.Hear(f, "A", false), "on once, off once")
+    ok(table.concat(calls, " ") == "+A +B:player -A", "and not a call more", table.concat(calls, " "))
+    f.IsEventRegistered = nil ok(NS.Hear(f, "A", true) and has.A and NS.Hear(nil, "A", true) == false, "a game that cannot say: asked anyway")
+
+    d.look, r.sw, r.simple, r.mix, r.yours, r.setup, r.later, r.swNew, c.on, c.voice, r.deckSort, NS.RU.old, r.hidden, STATE.inCombat = keep.look, keep.sw, keep.simple, keep.mix, keep.yours, keep.setup, keep.later, keep.new, keep.on, keep.voice, keep.sort, keep.old, keep.hidden, keep.fight
+    RD.SwApply() RD.Apply()
+end)()
+
+do
+    local all = {}
+    for k, v in pairs(STATE.hung or {}) do all[#all + 1] = k .. ": " .. v end
+    table.sort(all)
+    ok(#all == 0 and (STATE.hungAsked or 0) > 100, "every picture hangs on the edge its container stands on", table.concat(all, " | ") .. " of " .. tostring(STATE.hungAsked))
+    local bare = {}
+    for k in pairs(STATE.fontless or {}) do bare[#bare + 1] = k end
+    ok(#bare == 0, "no word is written before it has a font", table.concat(bare, " | "))
+end
 
 print(fail == 0 and ("== BiS Healing ok (" .. checks .. " checks)")
       or ("!! BiS Healing: " .. fail .. " of " .. checks .. " failed"))

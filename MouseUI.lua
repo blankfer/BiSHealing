@@ -102,7 +102,7 @@ local function spellIcon(cast)
     local name = FM.Split(cast)
     if not name then return nil end
     if C_Spell and C_Spell.GetSpellTexture then
-        local ok, tex = pcall(C_Spell.GetSpellTexture, name)
+        local ok, tex = pcall(NS.SpellPic, name)
         if ok and tex then return tex end
     end
     if GetSpellTexture then
@@ -247,7 +247,7 @@ function FM.Landing(key, slotKey, spell)
     local dropped = FM.Split(spell)
     local had = FM.Get(key, slotKey)
     local _, hadHeal = FM.Boost(had)
-    if FM.BOOSTERS[dropped] and hadHeal and not FM.PingOf(hadHeal)
+    if FM.BOOSTERS[dropped] and hadHeal and not FM.PingOf(hadHeal) and not FM.MacroOf(hadHeal)
        and not FM.BOOSTERS[(FM.Split(hadHeal))] then
         return FM.WithBoost(dropped, hadHeal)
     end

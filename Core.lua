@@ -68,6 +68,7 @@ function NS.Print(msg, ...)
         local ok, made = pcall(string.format, text, ...)
         if ok then text = made end
     end
+    if NS.hush then return NS.hush(text) end                              -- (a press in the tablet: said at its foot, not in the chat as well)
     if DEFAULT_CHAT_FRAME then
         DEFAULT_CHAT_FRAME:AddMessage(PREFIX .. text)
     else
@@ -217,7 +218,8 @@ local DB = NS.DB
 -- menu and the options window. One implementation, three doors, and none of them can drift.
 NS.DO = {}
 
-function NS.DO.options()
+function NS.DO.options(old)
+    if not old and NS.TB and NS.TB.Door() ~= nil then return end                -- (the tablet: one window for everything, 29 Dec 2026)
     if NS.CFG and NS.CFG.Toggle then NS.CFG.Toggle() end
 end
 
@@ -225,6 +227,7 @@ function NS.DO.mouse()
     if NS.FM and NS.FM.CliqueOn and NS.FM.CliqueOn() then
         Print("Clique is handling clicks on the cells, so these binds are off - /bish clique to take them back")
     end
+    if NS.TB and NS.TB.Door("clicks") ~= nil then return end
     if NS.FM and NS.FM.Toggle then NS.FM.Toggle() end
 end
 
@@ -251,10 +254,27 @@ function NS.DO.clique(on)
     return d.clique
 end
 
+--- Is what the player's look puts on the screen switched on? The deck has a switch of its OWN (`radar.hidden`, 27 Dec 2026):
+--- until then hide / show / centre only ever moved the classic cells, and the deck sat there ignoring them. Not the same
+--- switch on purpose - somebody who hid the cells and then took up the deck must not lose the deck to an update.
+function NS.IsShown()
+    local db, RD = DB(), NS.RD
+    if RD and RD.Picked and RD.Picked() then return not RD.Hidden() end
+    return db.shown ~= false
+end
+
 function NS.DO.show(on)
-    local db = DB()
-    if on == nil then on = not (db.shown ~= false) end
-    db.shown = on and true or false
+    if NS.FI then NS.FI.Close() end                            -- (the first questions stand on a deck of their own: they would bring it back)
+    local db, RD = DB(), NS.RD
+    if on == nil then on = not NS.IsShown() end
+    on = on and true or false
+    if RD and RD.Picked and RD.Picked() then
+        RD.SetHidden(not on)
+        if NS.Announce then NS.Announce("BiSHealing_Shown", on) end
+        Print("the deck is %s%s", on and "shown" or "hidden", RD.On() ~= RD.Active() and " - after this fight" or "")
+        return on
+    end
+    db.shown = on
     if NS.Announce then NS.Announce("BiSHealing_Shown", db.shown) end   -- API.lua, for other addons
     if InCombatLockdown and InCombatLockdown() then
         Print("the frames change when the fight ends: the client will not move them now")
@@ -283,6 +303,12 @@ function NS.DO.center()
     if not a then return end
     if InCombatLockdown and InCombatLockdown() then
         Print("not in combat -- the cells are secure frames and the client will not move them now")
+        return
+    end
+    local RD = NS.RD
+    if RD and RD.Picked and RD.Picked() then            -- the deck is what they see: it is the deck that comes back
+        RD.Center()
+        Print("the deck is back in its place -- drag its top strip to put it somewhere else")
         return
     end
     DB().gridPos = nil              -- forget where it was dragged to, then take the default
@@ -410,6 +436,10 @@ function NS.DO.now(arg)
     if FG and FG.Layout then FG.Layout() end
     Print("BiS> now is %s%s", d.now and "|cff4fd0cfon|r" or "|cfff08cb0off|r",
         d.now and (" - " .. tostring(d.nowAt or "under")) or "")
+    -- a switch that says on while nothing shows looks broken: say where it lives
+    if d.now and NS.RD and NS.RD.Picked and NS.RD.Picked() then
+        Print("  it stands beside the classic cells - the deck has buttons of its own")
+    end
     if d.now and FN then
         local mine = FN.Mine and FN.Mine() or {}
         Print("  buttons: |cffb980ff%s|r", #mine > 0 and table.concat(mine, " ") or "none yet")
@@ -532,6 +562,7 @@ function NS.DO.buff(name)
             or ((NS.FA and NS.FA.Available and NS.FA.Available()) and "none of them is in your spellbook"
                 or "this client draws no auras for addons")))
     for _, line in ipairs(FS.BadgeReport and FS.BadgeReport() or {}) do Print("%s", line) end
+    if NS.SA and NS.SA.Report then Print("  %s", NS.SA.Report()) end     -- the deck's shield alarm (ShieldAlarm.lua)
     local missing = FS.Check()
     if type(missing) == "table" and #missing > 0 then
         Print("  missing now: " .. table.concat(missing, ", "))
@@ -749,6 +780,64 @@ end
 --- /bish tank: your chosen tank (BiS> now's Tank button), and whether the click and the X work.
 function NS.DO.tank()
     if NS.FN and NS.FN.TankWhy then NS.FN.TankWhy() end
+end
+
+--- /bish deck old | new: the deck as it was before 27 Dec 2026, or the new one. Saved; the /reload builds it clean.
+function NS.DO.deck(word)
+    local d = NS.DB()
+    d.radar = type(d.radar) == "table" and d.radar or {}
+    if word == "old" then d.radar.oldDeck = true elseif word == "new" then d.radar.oldDeck = nil
+    else Print("the %s deck.  /bish deck %s for the other one", d.radar.oldDeck and "old" or "new", d.radar.oldDeck and "new" or "old") return end
+    Print("the %s deck after a /reload", word)
+end
+
+--- Water Walking, Unending Breath and Water Breathing on the mini action bars (Gifts.lua).
+function NS.DO.give(word)
+    local RD, GF = NS.RD, NS.GF
+    if not (RD and GF) then return end
+    local on = word == "on" or (word ~= "off" and not RD.Sw("handout"))
+    if on and GF.HasBuffs() then RD.SetSw("cbtns", true) end
+    RD.SetSw("handout", on)
+    if #GF.Known() == 0 and not GF.HasBuffs() then Print("give: you know no buff for other people yet") return on end
+    Print("give is %s%s", on and "|cff4fd0cfon|r: keep pressing its button, each press goes to the next player near you without it" or "|cfff08cb0off|r",
+        InCombatLockdown and InCombatLockdown() and " (when this fight ends)" or "")
+    return on
+end
+
+--- /bish setup: the deck sets itself up again, one question at a time (First.lua). What you have stays until the last press.
+function NS.DO.setup()
+    if not NS.FI then return end
+    if not (NS.RD.Picked() and NS.RU.On()) then Print("set-up is for the deck: pick it first in the options (look: deck)") return end
+    if NS.FI.Again() then Print("above your deck. Your data stays, and nothing changes until you are done.") else Print("not now: after the fight, with the deck on the screen") end
+end
+
+--- /bish tablet: one window for everything (Tablet.lua).
+function NS.DO.tablet(page) if NS.TB then return NS.TB.Toggle(page) end end
+
+--- /bish ask: the deck's yes / no questions once more (Ask.lua).
+function NS.DO.ask()
+    if not NS.AS then return end
+    if NS.AS.Again() then Print("above your deck: yes or no") else Print("nothing to ask now: what fits you is on already (the consumes are asked inside a dungeon or raid)") end
+end
+
+--- /bish vip (your target, on or off) | list | clear: the people you want up with the tanks (RD.IsVip).
+function NS.DO.vip(word)
+    local RD = NS.RD
+    if not (RD and RD.MarkVip) then return end
+    if word == "list" then
+        local names = RD.VipNames()
+        Print("your VIPs: %s", #names > 0 and table.concat(names, ", ") or "nobody (target them, then /bish vip)")
+        return
+    elseif word == "clear" then
+        RD.ClearVips()
+        Print("no VIPs now")
+        return
+    end
+    local name, on = RD.MarkVip()
+    if not name then Print("target a friendly player first, then /bish vip puts them up with the tanks") return end
+    local later = InCombatLockdown and InCombatLockdown() and " when this fight ends" or ""
+    if on then Print("%s is a VIP: up with the tanks%s, until you leave the group", name, later)
+    else Print("%s is no VIP any more: back to their place%s", name, later) end
 end
 
 function NS.DO.holds()
@@ -1404,6 +1493,11 @@ function NS.DO.keep()
     end
     -- WHICH TAB, said out loud: the shared one in General was the whole 22 Sep bug
     local mine, shared = FK.Find()
+    if not FK.Needed() then
+        Print("your clicks are kept in the game's own saved file, as many as you like")
+        if mine or shared then Print(("the macro |cffb980ff%s|r is from before that and not used any more: you can delete it"):format(FK.MACRO)) end
+        return
+    end
     if shared then
         Print(("an old shared |cffb980ff%s|r is in General Macros (slot %d) - no longer used, safe to delete")
             :format(FK.MACRO, shared))
@@ -1626,21 +1720,36 @@ local PVP_SAID = {
 --- 11 Nov 2026, "radar" - the radar in the grid's place (Arn: "take this alpha and add it to the look of bis
 --- healing"). No argument walks the three. The cells are dressed again at once (paint only, safe in a fight); the
 --- dashboard comes and goes through RD.Apply, which waits for the fight's end when it must.
-NS.LOOK_ORDER = { "classic", "cockpit", "radar" }
+--- TWO LOOKS SINCE 27 DEC 2026: the DECK and CLASSIC; "cockpit" is classic in dark colours (`dress` remembers which of the
+--- two they wear, so going to the deck and back keeps it). The saved word for the deck stays "radar" - other addons and
+--- every save read it - and only what a player reads says deck. No argument: the other one of the two.
+function NS.LookWord(v) return v == "radar" and "deck" or v end
+function NS.Dress()
+    local v = NS.FG and NS.FG.Look and NS.FG.Look() or "classic"
+    if v == "radar" then v = DB().dress end
+    return v == "cockpit" and "cockpit" or "classic"
+end
+--- The dark colours on or off: at once on classic, remembered for it while the deck is up.
+function NS.DO.dress(on)
+    local want = on and "cockpit" or "classic"
+    if NS.FG and NS.FG.Look and NS.FG.Look() == "radar" then DB().dress = want return want end
+    return NS.DO.look(want)
+end
 function NS.DO.look(how)
+    if NS.FI then NS.FI.Close() end                            -- (as in NS.DO.show)
     local d = DB()
-    if how == "dash" or how == "dashboard" then how = "radar" end   -- its name for one evening (11 Nov 2026)
+    if how == "dash" or how == "dashboard" or how == "deck" then how = "radar" end   -- (its names: one evening, and since 27 Dec)
     if not (NS.FG and NS.FG.LOOKS and NS.FG.LOOKS[how or ""]) then
-        local cur = NS.FG and NS.FG.Look and NS.FG.Look() or "classic"
-        how = NS.LOOK_ORDER[1]
-        for i, v in ipairs(NS.LOOK_ORDER) do if v == cur then how = NS.LOOK_ORDER[i % #NS.LOOK_ORDER + 1] end end
+        how = (NS.FG and NS.FG.Look and NS.FG.Look() == "radar") and NS.Dress() or "radar"
     end
+    d.dress = how == "radar" and NS.Dress() or how
     d.look = how
+    if how == "radar" and NS.RD and NS.RD.SetHidden then NS.RD.SetHidden(false, true) end   -- picked = wanted on the screen
     if NS.FG and NS.FG.RedressAll then NS.FG.RedressAll() end
     -- the radar only when this turns it on or off (a re-apply re-lays the grid out)
     local RD = NS.RD
     if RD and RD.Apply and RD.On and RD.Active and RD.On() ~= RD.Active() then RD.Apply() end
-    Print("look: " .. how .. ((how == "radar" and InCombatLockdown and InCombatLockdown()) and "  (after this fight)" or ""))
+    Print("look: " .. NS.LookWord(how) .. ((how == "radar" and InCombatLockdown and InCombatLockdown()) and "  (after this fight)" or ""))
     return how
 end
 
@@ -1901,9 +2010,39 @@ function NS.DO.trinkets(word)
         local did = TR.Check("asked")
         Print("trinkets: %s", TR.why or "-")
         return did
+    elseif tonumber(word) then                                            -- (/bish trinkets 2: that set, from a macro too)
+        local n = tonumber(word)
+        if not TR.UseSet(n) and n ~= TR.Set() then Print("trinkets: sets go from 1 to %d", TR.SETS) return false end
+        Print("trinkets: set %d", TR.Set())
+        return true
     end
+    local done = NS.TB and NS.TB.Door("trinkets")
+    if done ~= nil then return done end
     if NS.CU and NS.CU.Open then return NS.CU.Open("trinkets") end
     return nil
+end
+
+--- /bish signs - every sign a box can show, made up, once round (27 Dec 2026; Signs.lua, SG.Show).
+function NS.DO.signs()
+    local n = NS.SG and NS.SG.Show()
+    Print(n == nil and "the signs show on the deck, out of a fight" or n == 0 and "the made-up signs are gone"
+        or "made-up signs on your boxes, one after the other. Type it again to stop.")
+    return n
+end
+
+--- /bish bosstimes [on|off|test] - WHAT THE BOSS DOES NEXT (27 Dec 2026; BossTimes.lua). No word = what it has learned.
+function NS.DO.bosstimes(word)
+    local BT, RD = NS.BT, NS.RD
+    if not (BT and RD) then return nil end
+    if word == "test" then
+        Print("a made-up boss for half a minute, over your deck")
+        return BT.Test()
+    elseif word == "on" or word == "off" then
+        RD.SetSw("bosstimes", word == "on")
+        Print(word == "on" and "what the boss does next: on" or "what the boss does next: off")
+        return word == "on"
+    end
+    return BT.Say()
 end
 
 --- /bish bosswarn [on|off|test|log] - THE BOSS'S WARNINGS ON THE DECK (11 Dec 2026; BossWarn.lua): the game's own boss
@@ -2080,6 +2219,12 @@ end
 --- /bish scale 90 - a percentage, because nobody thinks of a frame as being 0.9 big.
 function NS.DO.scale(pct)
     local n = tonumber(pct)
+    local RD = NS.RD
+    if RD and RD.Picked and RD.Picked() then            -- the deck up: its size, like the options row
+        if n then RD.SetScale(n / 100) end
+        Print(("the deck is at %d%% - /bish scale 50 to 200, out of a fight"):format(math.floor(RD.Scale() * 100 + 0.5)))
+        return RD.Scale()
+    end
     if not n then
         local d = DB()
         Print(("the grid is at %d%% - /bish scale 60 to 160"):format(math.floor((d.scale or 1) * 100 + 0.5)))
@@ -2103,7 +2248,7 @@ end
 function NS.DO.help()
     local Print = function(line) return NS.Print(withShort(line)) end
     Print("the window is /bish, or the button on your minimap. Also:")
-    Print("  |cffb980ffshow|r |cffb980ffhide|r  the cells   |cffb980ffcenter|r  put them back")
+    Print("  |cffb980ffshow|r |cffb980ffhide|r  the frames   |cffb980ffcenter|r  put them back")
     Print("  |cffb980ffmouse|r  drag spells onto a mouse    |cffb980ffrescan|r  look at the group again")
     Print("  |cffb980ffscan|r   what this client will tell me")
     Print("  |cffb980ffbyid|r   what it will tell me about someone else's auras")
@@ -2111,12 +2256,16 @@ function NS.DO.help()
     Print("  |cffb980ffcurve|r  will the client pick a brightness from a secret (a measurement)")
     Print("  |cffb980ffcontrol|r  who is feared, and may I tell anyone (a measurement)")
     Print("  |cffb980ffholds|r  what has actually held anybody since login")
+    Print("  |cffb980ffpump|r   who does the most damage, trash and bosses apart (Sort: best damage first)")
+    Print("  |cffb980ffrollin|r  a buff of yours is gone: it rolls in, big (which, how, |cffb980ffrollin try|r)")
     Print("  |cffb980ffhits|r   does anything still say somebody was hit (a measurement)")
     Print("  |cffb980ffnow|r    BiS> now - the buttons that matter right now")
     Print("  |cffb980ffwatch|r  a buff to watch on the GROUP - |cffb980ffwatch off|r to stop")
     Print("  |cffb980ffauras|r  mark every debuff, to prove the markers draw")
     Print("  |cffb980ffminimap|r  hide or show the button")
     Print("  |cffb980ffmissing|r |cffb980ffpercent|r |cffb980ffnumber off|r  the number on the cells")
+    Print("  |cffb980fftablet|r  one window for everything: your frames, your clicks, every switch")
+    Print("  |cffb980ffsetup|r  set up my deck again: one question at a time (your data stays)")
     Print("  |cffb980ffcolour|r  bars by class, or by health")
     Print("  |cffb980ffhots|r  your heals over time on the cells, on or off")
     Print("  |cffb980ffring|r  the gold ring on |cffb980ffring me|r or on |cffb980ffring target|r")
@@ -2142,6 +2291,8 @@ function NS.DO.help()
     Print("  |cffb980ffefficiency|r which heal, mana for mana   |cffb980ffheals|r the probe behind it")
     Print("  |cffb980ffbuffs|r BiS> now's buff buttons   |cffb980fftrinkets|r your trinkets' priority list")
     Print("  |cffb980ffbosswarn|r on / off / test / log  a box lights up when the boss's warning names that person")
+    Print("  |cffb980ffsigns|r shows every sign a box can carry, made up")
+    Print("  |cffb980ffbosstimes|r what each boss does and when; test shows the lines, on / off")
     Print("  |cffb980ffbossdebuff|r on / off  a boss's debuff as one big icon on the bar (dungeons and raids)")
     Print("  |cffb980ffcures|r |cffb980ffhover|r |cffb980ffflash|r |cffb980ffoverword|r |cffb980ffbetween|r  on or off")
     Print("  |cffb980ffoverword|r off / any / half / 75%   |cffb980ffoverbutton|r left / right / wheel / thumb1 / thumb2")
@@ -2172,14 +2323,15 @@ SLASH_BISHEALING3 = "/bishf"
 -- reads it, so the parser has one spelling of each command and nothing in it changed.
 -- (`buff` is NOT short for `buffs`: they are two commands - the reminder on you, and the buff buttons.)
 NS.SHORT = {
-    options = "opt", mouse = "bind", center = "ctr", rescan = "rsc", auras = "aura", minimap = "mini",
+    rollin = "roll", tablet = "tab",
+    options = "opt", setup = "set", mouse = "bind", center = "ctr", rescan = "rsc", auras = "aura", minimap = "mini",
     scale = "scl", missing = "miss", percent = "%", number = "num", colour = "clr", target = "tgt",
     targetoftarget = "tot", heals = "heal", efficiency = "hpm", range = "rng", overheal = "over",
     curve = "curv", control = "fear", holds = "hold", watch = "wtch", between = "btw",
     buffsound = "bsnd", buffs = "bufs", markers = "mark", cures = "cure", trinkets = "trin",
     hover = "hov", flash = "flsh", overword = "ovw", overbutton = "ovb", clique = "clq", layout = "lay", pyramid = "pyr", columns = "cols",
     across = "rows", saved = "db", macro = "keep",
-    pvpmode = "pvp", healabsorb = "habs", bosswarn = "warn", bossdebuff = "bdeb",
+    pvpmode = "pvp", healabsorb = "habs", bosswarn = "warn", bossdebuff = "bdeb", bosstimes = "next",
 }
 local LONG = {}
 for long, short in pairs(NS.SHORT) do LONG[short] = long end
@@ -2301,6 +2453,8 @@ SlashCmdList.BISHEALING = function(input)
     local msg = tostring(input or ""):lower():match("^%s*(.-)%s*$")
     if msg == "" or msg == "config" or msg == "options" or msg == "settings" then
         NS.DO.options()
+    elseif msg == "oldwindow" then
+        NS.DO.options(true)
     elseif msg == "show" then
         NS.DO.show(true)
     elseif msg == "hide" then
@@ -2417,6 +2571,18 @@ SlashCmdList.BISHEALING = function(input)
         NS.DO.holds()
     elseif msg == "tank" then
         NS.DO.tank()
+    elseif msg == "deck" or msg:match("^deck%s+%a+$") then
+        NS.DO.deck(msg:match("^deck%s+(%a+)$"))
+    elseif msg == "give" or msg:match("^give%s+%a+$") then
+        NS.DO.give(msg:match("^give%s+(%a+)$"))
+    elseif msg == "tablet" then
+        NS.DO.tablet()
+    elseif msg == "setup" then
+        NS.DO.setup()
+    elseif msg == "ask" then
+        NS.DO.ask()
+    elseif msg == "vip" or msg:match("^vip%s+%a+$") then
+        NS.DO.vip(msg:match("^vip%s+(%a+)$"))
     elseif msg == "now" then
         NS.DO.now()
     elseif msg:match("^now%s+%a+$") then
@@ -2425,6 +2591,12 @@ SlashCmdList.BISHEALING = function(input)
         NS.DO.buffs()
     elseif msg:match("^buffs%s+%a+") then
         NS.DO.buffs(msg:match("^buffs%s+(%a+)"), msg:match("^buffs%s+%a+%s+(%a+)$"))
+    elseif msg == "pump" or msg == "pump reset" then
+        if NS.PU then NS.PU.Say(msg:match("reset")) end
+    elseif msg == "rollin" or msg:match("^rollin%s+%a+$") or msg:match("^rollin%s+over%s") then
+        if NS.DO.rollin then NS.DO.rollin(msg:match("^rollin%s+(.+)$")) end
+    elseif msg == "beats" then
+        if NS.BE then NS.BE.Say() end
     elseif msg == "hits" then
         NS.DO.hits()
     elseif msg == "hits reset" or msg == "hits rst" then
@@ -2461,10 +2633,14 @@ SlashCmdList.BISHEALING = function(input)
         NS.DO.ring(msg:match("^ring%s+(%S+)"))
     elseif msg == "bosswarn" or msg:match("^bosswarn%s") then
         NS.DO.bosswarn(msg:match("^bosswarn%s+(%a+)"))
+    elseif msg == "signs" then
+        NS.DO.signs()
+    elseif msg == "bosstimes" or msg:match("^bosstimes%s") then
+        NS.DO.bosstimes(msg:match("^bosstimes%s+(%a+)"))
     elseif msg == "bossdebuff" or msg:match("^bossdebuff%s") then
         NS.DO.bossdebuff(msg:match("^bossdebuff%s+(%a+)"))
     elseif msg == "trinkets" or msg:match("^trinkets%s") then
-        NS.DO.trinkets(msg:match("^trinkets%s+(%a+)"))
+        NS.DO.trinkets(msg:match("^trinkets%s+(%w+)"))
     elseif msg == "hover" or msg:match("^hover%s") then
         NS.DO.hover(msg:match("^hover%s+(%a+)"))
     elseif msg == "flash" or msg:match("^flash%s") then
@@ -2520,7 +2696,7 @@ NS.loaded = { found = false }
 -- These are SEPARATE TABLES, never aliases: two globals pointing at one table is one file saved
 -- and one lost, which would look exactly like the bug we are working around.
 -- (specNow / specBinds, 26 Nov 2026: the binds per spec are this character's, like the binds - Mouse.lua FM.SpecSwap)
-local MIRROR = { "binds", "minimap", "shown", "bindsSeeded", "dbver", "savedAt", "saves", "holds", "tank", "tankSize", "tankLift", "tankLook",
+local MIRROR = { "binds", "minimap", "shown", "bindsSeeded", "dbver", "savedAt", "saves", "holds", "tank", "vips", "tankSize", "tankLift", "tankLook",
                  "specNow", "specBinds" }
 
 local function copy(v)
@@ -2670,7 +2846,9 @@ function NS.Forever10(listIn)
     else
         for k, v in pairs(NS.QUIET) do db[k] = v end
         db.selfBuffs = { none = true }                      -- no buff watched: no header word, no sound
-        db.look = db.look or "classic"                      -- new installs: classic, nothing on (Arn, 11 Nov 2026)
+        -- new installs: the deck with names and health only, and it introduces itself (First.lua; Arn, 28 Dec 2026: "the
+        -- first thing they see and that's it") - classic, nothing on, from 11 Nov until then
+        if not db.look and not (NS.FI and NS.FI.Fresh(db)) then db.look = "classic" end
         was = "new"
     end
     db.forever10 = true
@@ -2683,6 +2861,7 @@ function NS.Forever10(listIn)
     end
     if NS.FG and NS.FG.HoverAll then pcall(NS.FG.HoverAll) end
     if NS.FG and NS.FG.RedressAll and NS.FG.frames then pcall(NS.FG.RedressAll) end  -- decided late: dress again
+    if listIn and db.look == "radar" and NS.RD then pcall(NS.RD.Apply) if NS.AS then NS.AS.Soon() end end
     return was
 end
 

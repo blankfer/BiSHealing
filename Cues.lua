@@ -2,7 +2,7 @@
 
   Arn, 21 Nov 2026 ("BiS Cues" - his name), picks off the mockups page (https://claude.ai/artifact/SRPu9GtcPkqoErXpt1GtQS):
   1 the cue card yes, 2 previews C, 4 Hellfire A (the 3D fireball), 5 the explorer + its string yes, 7 "can re order in game".
-  The plan and the string's format: dev/CUES.md (the browser explorer, Explorer/BiSCues.html, reads and writes the same).
+  The plan and the string's format: dev/CUES.md. Since 29 Dec 2026 the string carries everything the settings window sets (`deck`, Pages.lua's TB.Share).
 
   - CU.LIST: every cue. A SQUARE cue (Hellfire, Life Tap) sits in the cue row under a box's name, one fixed square each,
     left to right in the cue order (CU.SquareXY) - a square stays put while its cue is quiet, so nothing jumps mid-fight.
@@ -36,35 +36,35 @@ CU.LIST = {
       tip = "A warlock trading health for mana. Only when the game shows his cast (often not in a fight)." },
     { key = "crit",  name = "Revelation",  cat = "YOUR PROCS", kind = "bar",    spell = 1323418, word = "CRIT",
       look = "word", sound = "off", say = "Crit",
-      tip = "The Revelation weapon enchant: your next spell will crit. On the synergy bar." },
+      tip = "The Revelation weapon enchant: your next spell will crit. At the top of the deck." },
     { key = "rip",   name = "Riptide",     cat = "SHAMAN",     kind = "middle", spell = "Riptide", word = "Chain Heal",
-      look = "word", sound = "off", say = "Chain Heal",
+      look = "learn", sound = "off", say = "Chain Heal",
       tip = "Whoever carries your Riptide: your Chain Heal lands harder there." },
     { key = "oath",  name = "Oath of Light", cat = "PALADIN",  kind = "middle", spell = "Holy Light", word = "Holy Light",
-      look = "word", sound = "off", say = "Holy Light",
+      look = "learn", sound = "off", say = "Holy Light",
       tip = "Whoever carries your Oath of Light: your heals land harder there." },
     { key = "vigil", name = "Light's Vigil", cat = "PALADIN",  kind = "middle", spell = "Holy Shock", word = "Holy Shock",
-      look = "word", sound = "off", say = "Holy Shock",
+      look = "learn", sound = "off", say = "Holy Shock",
       tip = "Whoever carries your Light's Vigil: that Holy Shock skips its cooldown and heals their party." },
     { key = "swift", name = "Swiftmend",   cat = "DRUID",      kind = "middle", spell = "Swiftmend", word = "Swiftmend",
-      look = "word", sound = "off", say = "Swiftmend",
+      look = "learn", sound = "off", say = "Swiftmend",
       tip = "Whoever carries your Rejuvenation or Regrowth while Swiftmend is ready." },
     -- HEAL PAST THE LINE (HealPast.lua, 24 Nov 2026 - Arn picked sketch C): every healer's, so no class
-    { key = "past",  name = "Heal past the line", cat = "DEBUFFS", kind = "line", spell = 1271761, word = "90%",
+    { key = "past",  name = "Heal past the line", cat = "DEBUFFS", start = true, kind = "line", spell = 1271761, word = "90%",
       look = "icon", sound = "off", say = "Heal past",
-      tip = "A debuff that wants them healed above a line (Grievous Garrote: 90%). The line on their bar, the gap you owe in red, the debuff's icon, the edge pulsing until they are past it." },
+      tip = "A debuff that wants them healed above a line (Grievous Garrote: 90%). The line on their bar, the gap you owe in red, the debuff's picture and PAST 90%, the edge pulsing until they are past it." },
     -- WHAT TO DO ABOUT A DEBUFF (DebuffCues.lua, 24 Nov 2026 - Arn's pick: one word across the bar, icons after the name)
-    { key = "cure",   name = "Cure it",        cat = "DEBUFFS", kind = "line", word = "CURE", look = "word", sound = "off", say = "Cure",
-      needCure = true, tip = "A debuff the guides say to dispel now, of a type YOUR cures remove: CURE across their bar." },
-    { key = "nocure", name = "Don't cure it",  cat = "DEBUFFS", kind = "line", word = "NO CURE", look = "word", sound = "off", say = "Don't cure",
-      needCure = true, tip = "A debuff that does something bad when removed (Hyjal's Lunar / Umbral Mark): NO CURE across their bar." },
-    { key = "reduce", name = "Heals weaker",   cat = "DEBUFFS", kind = "line", word = "-50%", look = "word", sound = "off", say = "Heals weaker",
-      tip = "Mortal Strike and friends: how much healing they lose (-50%) across their bar, the icon after their name." },
-    { key = "noheal", name = "No heals land",  cat = "DEBUFFS", kind = "line", word = "NO HEAL", look = "word", sound = "off", say = "No heal",
-      tip = "Direct heals do nothing on them right now (Veil of Darkness): NO HEAL across their bar." },
-    { key = "mc",     name = "Mind controlled", cat = "DEBUFFS", kind = "line", word = "MIND CONTROL", look = "word", sound = "off", say = "Mind control",
-      tip = "A friend the game now lets you attack: MIND CONTROL across their bar. Not on the target boxes or pets." },
-    { key = "armor",  name = "Tank armor",     cat = "DEBUFFS", kind = "line", spell = 16177, word = "AF", look = "icon", sound = "off", say = "Armor",
+    { key = "cure",   name = "Cure it",        cat = "DEBUFFS", start = true, kind = "line", word = "CURE", look = "word", sound = "off", say = "Cure",
+      needCure = true, tip = "A debuff of a type YOUR cures remove: the debuff's picture on their health, blue edge." },
+    { key = "nocure", name = "Don't cure it",  cat = "DEBUFFS", start = true, kind = "line", word = "NO CURE", look = "word", sound = "off", say = "Don't cure",
+      needCure = true, tip = "A debuff that does something bad when removed (Hyjal's Lunar / Umbral Mark): NO the debuff's picture on their health, blue edge." },
+    { key = "reduce", name = "Heals weaker",   cat = "DEBUFFS", start = true, kind = "line", word = "-50%", look = "word", sound = "off", say = "Heals weaker",
+      tip = "Mortal Strike and friends: its picture and how much healing they lose (-50%) on their health." },
+    { key = "noheal", name = "No heals land",  cat = "DEBUFFS", start = true, kind = "line", word = "NO HEAL", look = "word", sound = "off", say = "No heal",
+      tip = "Direct heals do nothing on them right now (Veil of Darkness): its picture and NO HEAL on their health." },
+    { key = "mc",     name = "Mind controlled", cat = "DEBUFFS", start = true, kind = "line", word = "MIND CONTROL", look = "word", sound = "off", say = "Mind control",
+      tip = "A friend the game now lets you attack: MIND CONTROL on their health. Not on the target boxes or pets." },
+    { key = "armor",  name = "Tank armor",     cat = "DEBUFFS", start = true, kind = "line", spell = 16177, word = "AF", look = "icon", sound = "off", say = "Armor",
       tip = "Ancestral Fortitude / Inspiration, whoever's crit gave it: the icon after the name - on everyone (the tanks are who it is for)." },
 }
 CU.BY = {}
@@ -76,12 +76,12 @@ for i, c in ipairs(CU.LIST) do
 end
 
 -- ONLY WHAT YOU CAN ACT ON (Arn, 21 Nov: "smartly when its the real one we wont see ones that arent our class that we
--- cant act on like oath and light vigil"): the card lists a class cue to that class only. The browser explorer shows
--- them all (anyone may set up anyone's); `/bish cues all` shows them all here too until the next reload, for testing
+-- cant act on like oath and light vigil"): the card lists a class cue to that class only. `/bish cues all`
+-- shows them all until the next reload, for testing
 -- (not the secret alpha: Arn tests with it on, and would never see the class filter work).
 function CU.MyClass()
     if not UnitClass then return nil end
-    local ok, _, token = pcall(UnitClass, "player")
+    local ok, _, token = pcall(NS.UnitClass, "player")
     if not ok or token == nil or (NS.Secret and NS.Secret(token)) then return nil end
     return token
 end
@@ -91,6 +91,7 @@ function CU.ForMe(key)
     if CU.showAll then return true end
     -- a cure cue only for someone with a cure (Arn: "all stuff that our class can do")
     if q.needCure and NS.FA and NS.FA.Cures and #NS.FA.Cures() == 0 then return false end
+    if NS.DC and NS.DC.Shut and NS.DC.Shut(key) then return false end      -- (the game locks it: a switch that does nothing)
     if not q.class then return true end
     local mine = CU.MyClass()
     return mine == nil or mine == q.class                 -- (class unknown: show it rather than hide it)
@@ -120,6 +121,99 @@ CU.LOOKS = {
     { id = "model:165570", name = "Arcane Missiles", cat = "3D", cam = 1 },  -- spells/arcane_missile_lvl1.m2
     { id = "model:165592", name = "Arcane Shot", cat = "3D", cam = 1 },      -- spells/arcaneshot_missile.m2
 }
+--[[ THE HINT'S PICTURE LEARNS (29 Dec 2026, Arn: "i want this option to show icon ... some people will want chain heal some will
+  want riptide icon dont fix it make it learn"). The four hints in the middle of a box (whoever your next heal lands harder on) wear a
+  picture on the new deck. WHICH one is what the player does while a hint is up, counted per spell at your own cast:
+    - the heal, on somebody marked      = the hint is where they aim it          -> that heal's picture
+    - the heal, on somebody else        = the hint is only a clock to them       -> the buff's picture
+    - the buff again, on somebody marked = the same                              -> the buff's picture
+  Nobody's cast that we cannot place is counted. It starts as the heal (what the words said), needs CU.HINT_MIN casts, wants
+  CU.HINT_MORE times as many before it turns, forgets old habits (halved at CU.HINT_KEEP) and never turns in a fight. A look the player
+  picks themselves always wins. ]]
+CU.HINT = {                                         -- the buff, then the heals it makes better (the first = the start)
+    rip = { "Riptide", "Chain Heal" },
+    oath = { "Oath of Light", "Holy Light", "Flash of Light", "Holy Shock" },
+    vigil = { "Light's Vigil", "Holy Shock" },
+    swift = { "Rejuvenation", "Swiftmend", also = "Regrowth" },
+}
+CU.HINT_MIN, CU.HINT_MORE, CU.HINT_KEEP = 6, 1.5, 40
+local HINT_LOOKS = {}
+--- The looks a cue offers: a hint has its two pictures by name, and the one that learns.
+function CU.LooksOf(key)
+    local h = CU.HINT[key]
+    if not h then return CU.LOOKS end
+    local l = HINT_LOOKS[key]
+    if not l then
+        l = { { id = "learn", name = "Picture, learns from you", cat = "Icon" }, { id = "heal", name = "Picture: " .. h[2], cat = "Icon" },
+              { id = "buff", name = "Picture: " .. h[1], cat = "Icon" } }
+        for _, o in ipairs(CU.LOOKS) do if o.id ~= "icon" then l[#l + 1] = o end end
+        HINT_LOOKS[key] = l
+    end
+    return l
+end
+--- The spell a hint's picture shows by what was learned; looked at again out of a fight only.
+function CU.Learned(key)
+    local h, c = CU.HINT[key], CU.DB()
+    c.pic = type(c.pic) == "table" and c.pic or {}
+    local cur = type(c.pic[key]) == "string" and c.pic[key] or h[2]
+    local n = type(c.habit) == "table" and c.habit[key]
+    if type(n) ~= "table" or InCombatLockdown and InCombatLockdown() then return cur end
+    local all, best = 0, cur
+    for _, name in ipairs(h) do
+        local v = tonumber(n[name]) or 0
+        all = all + v
+        if v > (tonumber(n[best]) or 0) then best = name end
+    end
+    if best ~= cur and all >= CU.HINT_MIN and n[best] >= CU.HINT_MORE * (tonumber(n[cur]) or 0) then c.pic[key], cur = best, best end
+    return cur
+end
+--- The spell whose picture a hint wears, or nil (its words, a model, not a hint).
+function CU.PicName(key)
+    local h = CU.HINT[key]
+    if not h then return nil end
+    local look = CU.Look(key)
+    return look == "learn" and CU.Learned(key) or look == "heal" and h[2] or look == "buff" and h[1] or nil
+end
+function CU.Count(key, name)
+    local c = CU.DB()
+    c.habit = type(c.habit) == "table" and c.habit or {}
+    local n = type(c.habit[key]) == "table" and c.habit[key] or {}
+    c.habit[key] = n
+    n[name] = (tonumber(n[name]) or 0) + 1
+    local all = 0
+    for _, v in pairs(n) do all = all + v end
+    if all > CU.HINT_KEEP then for _, x in ipairs(CU.HINT[key]) do if n[x] then n[x] = n[x] / 2 end end end
+end
+--- A spell of yours is on its way (UNIT_SPELLCAST_SENT): does it say how you use a hint? Answers the hint's key and what it counted for.
+function CU.HintCast(name, now)
+    local RD = NS.RD
+    now = now or GetTime()
+    if type(name) ~= "string" or CU.sentName == name and now - (CU.sentAt or 0) < 1 then return nil end
+    for key, h in pairs(CU.HINT) do
+        local what = h.also == name and h[1] or nil
+        for _, x in ipairs(h) do if x == name then what = x end end
+        if what and CU.On(key) then
+            local sp = RD.CastTarget(now)
+            local who = sp and sp.unit and RD.RipKey(sp.unit)
+            if who and not (sp.pair and who == sp.unit) and not RD.CueElsewhere(sp, now) then      -- (a hidden target of the target: nobody we know)
+                local up, on = RD.HintUp(key, who, now)
+                if up and (on or what ~= h[1]) then
+                    CU.sentName, CU.sentAt = name, now
+                    what = on and what or h[1]
+                    CU.Count(key, what)
+                    return key, what
+                end
+            end
+        end
+    end
+    return nil
+end
+--- What the settings say under it.
+function CU.LearnSays(key)
+    local h = CU.HINT[key]
+    return h and ("Now: " .. CU.Learned(key) .. ". You aim " .. h[2] .. " at whoever is marked: that picture. You cast it on others, or renew "
+        .. h[1] .. " on them: " .. h[1] .. ".") or nil
+end
 --- This model file's camera distance in a square.
 function CU.CamOf(file)
     for _, o in ipairs(CU.LOOKS) do
@@ -207,10 +301,16 @@ function CU.Order()
     for _, q in ipairs(CU.LIST) do if not seen[q.key] then out[#out + 1] = q.key end end
     return out
 end
-function CU.On(key) return CU.DB().on[key] == true end
+--- `start` = a cue that is on until somebody says no (the debuff signs, 27 Dec 2026: Arn's "picture first" page).
+function CU.On(key)
+    local v = CU.DB().on[key]
+    if v == nil then return CU.BY[key] ~= nil and CU.BY[key].start == true end
+    return v == true
+end
 function CU.Look(key)
     local q = CU.BY[key]
     local v = CU.DB().look[key]
+    if v == "icon" and CU.HINT[key] then return key == "rip" and "buff" or "heal" end      -- (picked before there were two)
     return type(v) == "string" and v or (q and q.look) or "icon"
 end
 function CU.Sound(key)
@@ -301,16 +401,17 @@ end
 function CU.FaceShow(f, on)
     if not f then return false end
     local look = on and CU.Look(f.key) or nil
-    if f.shown == look and f.wore == f.key then return f.faced end
-    f.shown, f.wore = look, f.key
+    local pic = look and CU.PicName(f.key) or nil             -- (a hint's picture: a spell's name)
+    if f.shown == (pic or look) and f.wore == f.key then return f.faced end
+    f.shown, f.wore = pic or look, f.key
     local model = look and CU.ModelOf(f.key) or nil
-    local icon = look == "icon"
+    local icon = look == "icon" or pic ~= nil
     f.faced = (model ~= nil) or icon
     if icon then
         local q = CU.BY[f.key]
         local get = C_Spell and C_Spell.GetSpellTexture
         local ok, tex = false, nil
-        if get and q then ok, tex = pcall(get, q.spell) end
+        if get and q then ok, tex = pcall(get, pic or q.spell) end
         if ok and plain(tex) then CU.Touch(f.icon, "SetTexture", tex) end
         CU.Touch(f.icon, "Show")
     else CU.Touch(f.icon, "Hide") end
@@ -343,7 +444,7 @@ local function known(list, id)
     return id:match("^kit:%d+$") ~= nil or id:match("^model:%d+$") ~= nil
 end
 function CU.SetLook(key, id)
-    if not CU.BY[key] or not known(CU.LOOKS, id) then return nil end
+    if not CU.BY[key] or not (known(CU.LOOKS, id) or known(CU.LooksOf(key), id)) then return nil end
     CU.DB().look[key] = id
     return CU.Apply()
 end
@@ -472,6 +573,7 @@ function CU.Wrap()
         if CU.BY[key] then CU.DB().on[key] = on and true or false return RD.SwApply() end
         if key == "hellvoice" then
             CU.DB().voice.hell = on and (CU.BY.hell.voice) or "off"
+            if on then CU.DB().on.hell = true end              -- (a voice without its warning says nothing)
             return RD.SwApply()
         end
         return setSw(key, on)
@@ -650,6 +752,7 @@ function CU.Table()
     end
     local RD = NS.RD
     if RD and RD.RaidSettings then t.raid = RD.RaidSettings() end   -- (sheet 6's switches, when they are in)
+    if NS.TB and NS.TB.Share then t.deck = NS.TB.Share() end
     return t
 end
 --- The export string: the plain form until a probe proves the client's gzip matches the browser's.
@@ -667,12 +770,12 @@ function CU.Decode(s)
         json = CU.UnB64(plainBody)
     elseif zipBody then
         local E = C_EncodingUtil
-        if not (E and E.DecodeBase64 and E.DecompressString) then return nil, "this game cannot unzip it - export the plain form in the explorer" end
+        if not (E and E.DecodeBase64 and E.DecompressString) then return nil, "this game cannot unzip it" end
         local okD, raw = pcall(E.DecodeBase64, zipBody)
         local method = Enum and Enum.CompressionMethod and Enum.CompressionMethod.Gzip
         local okZ, out = false, nil
         if okD and raw then okZ, out = pcall(E.DecompressString, raw, method) end
-        if not okZ or type(out) ~= "string" then return nil, "could not unzip it - export the plain form in the explorer" end
+        if not okZ or type(out) ~= "string" then return nil, "it could not be unzipped" end
         json = out
     else
         return nil, "not a BiS Cues string (it starts with BiSCues1)"
@@ -696,7 +799,7 @@ function CU.Import(s)
         local k = q.key
         c.on[k] = type(t.on) == "table" and t.on[k] == true or false
         local lk = type(t.look) == "table" and t.look[k]
-        c.look[k] = known(CU.LOOKS, lk) and lk or nil
+        c.look[k] = (known(CU.LOOKS, lk) or known(CU.LooksOf(k), lk)) and lk or nil
         local sd = type(t.sound) == "table" and t.sound[k]
         local vo
         if type(t.voice) == "table" then vo = t.voice[k] else sd, vo = CU.Split(sd) end    -- (a string from before the split)
@@ -706,6 +809,7 @@ function CU.Import(s)
     end
     local RD = NS.RD
     if type(t.raid) == "table" and RD and RD.SetRaidSettings then pcall(RD.SetRaidSettings, t.raid) end
+    if t.deck and NS.TB and NS.TB.Take then NS.TB.Take(t.deck) end
     CU.Apply()
     return n
 end
@@ -874,7 +978,7 @@ end
 function CU.Filtered(P)
     local qtext = (P.q and P.q:GetText() or ""):lower()
     local out = {}
-    for _, o in ipairs(P.list) do
+    for _, o in ipairs(P.kind == "look" and CU.LooksOf(CU.sel) or P.list) do
         if (P.cat == "All" or o.cat == P.cat)
             and (qtext == "" or o.name:lower():find(qtext, 1, true) or o.cat:lower():find(qtext, 1, true)) then
             out[#out + 1] = o
@@ -887,7 +991,7 @@ function CU.PaintPicker(P)
     local items = CU.Filtered(P)
     P.top = math.max(0, math.min(P.top, #items - CU.ROWS))
     local curName = cur
-    for _, o in ipairs(P.list) do if o.id == cur then curName = o.name end end
+    for _, o in ipairs(P.kind == "look" and CU.LooksOf(CU.sel) or P.list) do if o.id == cur then curName = o.name end end
     P.pick:SetText(curName)
     for i, row in ipairs(P.rows) do
         local o = items[P.top + i]
@@ -965,7 +1069,7 @@ function CU.PaintPreview()
     local tex
     if q then
         local get = C_Spell and C_Spell.GetSpellTexture
-        if get then local ok, t = pcall(get, q.spell) if ok then tex = plain(t) end end
+        if get then local ok, t = pcall(get, CU.PicName(key) or q.spell) if ok then tex = plain(t) end end
     end
     pv.sq:ClearAllPoints()
     pv.word:ClearAllPoints()
@@ -981,6 +1085,7 @@ function CU.PaintPreview()
     CU.Wear(pv.model, model)
     -- no spell of its own = the question mark, never the last cue's icon (Arn, 24 Nov: "tank armor shows hellfire spell?")
     pcall(pv.icon.SetTexture, pv.icon, tex or 134400)
+    if CU.PicName(key) then look = "icon" end
     if look == "icon" then pv.icon:Show() else pv.icon:Hide() end   -- (a model stands on its own dark square)
     if model or look == "icon" then pv.sq:Show() pv.sqBg:Show() else pv.sq:Hide() end
     if look == "word" then
@@ -1098,7 +1203,7 @@ function CU.Card()
     c.import:SetPoint("LEFT", c.export, "RIGHT", 6, 0)
     c.hint = text(pg, 9, DIM)
     c.hint:SetPoint("LEFT", c.import, "RIGHT", 8, 0)
-    c.hint:SetText("Set it up in the browser: Explorer\\BiSCues.html in the addon's folder.")
+    c.hint:SetText("One line holds how yours is set. Send it to a friend.")
     -- THE FAINT CODE (Arn, 21 Nov: "a faint code on the page so when i ss you can see back end info version number ect
     -- setting turn on"): what a screenshot needs to tell Claude - the build, the chosen cue, the order, what is on
     c.code = text(c, 8, DIM)
@@ -1151,7 +1256,8 @@ function CU.Paint()
     end
     local q = CU.BY[CU.sel]
     c.name:SetText(q.name .. "  |cff8d94b1" .. q.cat:lower() .. "|r")
-    c.note:SetText((fight() and "after this fight") or (CU.On(CU.sel) and "" or "this cue is off"))
+    local own = CU.tab == "trinkets" or CU.tab == "buffs"            -- (no cue on those pages)
+    c.note:SetText((fight() and "after this fight") or ((own or CU.On(CU.sel)) and "" or "this cue is off"))
     CU.PaintPicker(c.look)
     CU.PaintPicker(c.sound)
     for _, b in ipairs(c.voices) do
@@ -1170,7 +1276,7 @@ local VOICE_CODE = { name = "vn", spell = "v", off = "x" }
 function CU.Code()
     local key = CU.sel
     local look = CU.Look(key)
-    local lk = look == "icon" and "i" or look == "word" and "w" or ("m" .. (look:match("%d+") or "?"))
+    local lk = look == "icon" and "i" or look == "word" and "w" or CU.HINT[key] and #look < 6 and look:sub(1, 1) or ("m" .. (look:match("%d+") or "?"))
     local sd = CU.Sound(key)
     sd = (sd == "off" and "" or ("k" .. (sd:match("%d+") or "?") .. "+")) .. (VOICE_CODE[CU.Voice(key)] or "?")
     local q = CU.BY[key]
@@ -1225,7 +1331,7 @@ end
   cue tabs only (RD.SwOwned). The switches button opens it on DECK, /bish cues on CUES; it opens where you last dragged
   it, else against the deck's right edge (where the switches opened), else the middle. ]]
 CU.TABS = { { id = "deck", name = "DECK" }, { id = "cues", name = "CUES" }, { id = "debuffs", name = "DEBUFFS" },
-            { id = "trinkets", name = "TRINKETS" } }   -- (26 Nov 2026: the trinket priority list, Trinkets.lua TR.Page)
+            { id = "trinkets", name = "TRINKETS" }, { id = "buffs", name = "BUFFS" } }   -- (26 Nov 2026: the trinket priority list, Trinkets.lua TR.Page)
 CU.tab = "cues"
 
 --- The cues on the open tab, in row order (your class only, as CU.Shown).
@@ -1243,7 +1349,7 @@ function CU.BuildTabs(c)
     c.tabs = {}
     local x = 84
     for i, t in ipairs(CU.TABS) do
-        local w = 18 + #t.name * 6
+        local w = 15 + #t.name * 6
         local b = button(c, w, 16, t.name, function() CU.SetTab(t.id) end)
         b:SetPoint("TOPLEFT", c, "TOPLEFT", x, -4)
         b.id = t.id
@@ -1301,6 +1407,7 @@ function CU.SetTab(id)
     local RD = NS.RD
     CU.tab = id
     if id ~= "trinkets" and NS.TR and NS.TR.page then NS.TR.page:Hide() end
+    if id ~= "buffs" and NS.RI and NS.RI.page then NS.RI.page:Hide() end
     if id == "deck" and RD and RD.BuildSwitches then
         local p = CU.Host(RD.BuildSwitches())
         c.page:Hide()
@@ -1310,12 +1417,13 @@ function CU.SetTab(id)
         c.code:ClearAllPoints()
         c.code:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", 8, 5)
         c.code:SetPoint("BOTTOMRIGHT", c, "BOTTOMRIGHT", -8, 5)
-    elseif id == "trinkets" and NS.TR and NS.TR.Page then
+    elseif id == "trinkets" and NS.TR and NS.TR.Page or id == "buffs" and NS.RI and NS.RI.Page then
         if RD and RD.swPanel and RD.swPanel.hosted then RD.swPanel:Hide() end
         c:SetSize(CU.CARD_W, CU.CARD_H)
         c.page:Hide()
-        local tp = NS.TR.Page(c)
-        if tp then tp:Show() NS.TR.Paint() end
+        local own = id == "buffs" and NS.RI or NS.TR           -- (RollIn.lua: which buffs of yours roll in when they are gone)
+        local tp = own.Page(c)
+        if tp then tp:Show() own.Paint() end
         c.code:ClearAllPoints()
         c.code:SetPoint("BOTTOMLEFT", c, "BOTTOMLEFT", 8, 5)
         c.code:SetPoint("BOTTOMRIGHT", c, "BOTTOMRIGHT", -8, 5)
@@ -1385,6 +1493,8 @@ end
 
 --- The string's window: EXPORT shows it ready to copy, IMPORT takes a paste.
 function CU.ShowString(mode)
+    local done = NS.TB and NS.TB.ShareShow(mode)                          -- (a page of the one window; this small one without the kit)
+    if done ~= nil then return done end
     local w = CU.strWin
     if not w then
         w = CreateFrame("Frame", "BiSHealingCuesString", UIParent)
@@ -1432,7 +1542,7 @@ function CU.ShowString(mode)
         w.edit:SetFocus()
         if w.edit.HighlightText then w.edit:HighlightText() end
         w.go:Hide()
-        w.status:SetText("Paste it into the explorer page, or a friend's /bish import.")
+        w.status:SetText("A friend takes it with /bish import.")
     else
         w.title:SetText("IMPORT - paste a BiS Cues string (Ctrl+V)")
         w.edit:SetText("")
@@ -1450,7 +1560,11 @@ function CU.HookPanel()
     if not RD or CU.panelHooked or not RD.ToggleSwitches then return false end
     CU.panelHooked = true
     RD.SwOwned = function(key) return key == "hellvoice" or CU.BY[key] ~= nil end
-    RD.ToggleSwitches = function() return CU.Open("deck") end
+    RD.ToggleSwitches = function()                                        -- (one window for everything: Tablet.lua, 29 Dec 2026)
+        local done = NS.TB and NS.TB.Door()
+        if done ~= nil then return done end
+        return CU.Open("deck")
+    end
     return true
 end
 
@@ -1486,8 +1600,11 @@ function CU.Slash(rest)
     elseif cmd == "all" then
         CU.showAll = not CU.showAll
         say(CU.showAll and "BiS>Cues: showing every class's cues (until you reload)." or "BiS>Cues: only your class's cues.")
-        if CU.card and CU.card:IsShown() then CU.Paint() else CU.Toggle() end
+        local done = NS.TB and NS.TB.Door("cues")
+        if done == nil then if CU.card and CU.card:IsShown() then CU.Paint() else CU.Toggle() end end
         return CU.showAll
     end
+    local done = NS.TB and NS.TB.Door("cues")
+    if done ~= nil then return done end
     return CU.Toggle()
 end
