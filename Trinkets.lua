@@ -212,6 +212,31 @@ function TR.Put(slot, id, place, from)
     TR.Changed()
     return true
 end
+--[[ FIVE SETS (31 Dec 2026, Arn: "in the empty space above lets do a save preset 1-5 or something"): each number keeps its own squares, and keeps them by itself: what you
+change belongs to the number that is lit. One never used begins as a copy of what you had, so nothing is gone by looking at it. The list in use stays where it always was
+(trinketPrio); `trinketSets` = { at = its number, [n] = { [13] = {...}, [14] = {...} } }, written when you leave one. ]]
+TR.SETS = 5
+local function copy(p) local o = {} for _, s in ipairs(TR.SLOTS) do o[s] = {} for i, id in ipairs(type(p[s]) == "table" and p[s] or {}) do o[s][i] = id end end return o end
+local function sets() local s = NS.DB().radar and NS.DB().radar.trinketSets return type(s) == "table" and s or {} end
+function TR.Set() local n = sets().at return type(n) == "number" and n >= 1 and n <= TR.SETS and n or 1 end
+--- Has this number squares of its own?
+function TR.HasSet(n) return n == TR.Set() and TR.Any() or type(sets()[n]) == "table" and (#(sets()[n][13] or {}) + #(sets()[n][14] or {})) > 0 end
+function TR.UseSet(n)
+    if type(n) ~= "number" or n ~= math.floor(n) or n < 1 or n > TR.SETS then return false end
+    local at, p = TR.Set(), db()
+    if n == at then return false end
+    local s = sets()
+    NS.DB().radar.trinketSets = s
+    s[at], s.at = copy(p), n
+    if type(s[n]) == "table" then
+        local to = copy(s[n])
+        for _, slot in ipairs(TR.SLOTS) do p[slot] = to[slot] end
+    end
+    TR.hold, TR.queue = {}, {}                                            -- (a pick by hand was for the set before)
+    TR.PaintQueue()
+    TR.Changed()
+    return true
+end
 --- Every one you carry, by name: the drawer.
 function TR.Drawer()
     local out, name = TR.Owned(), {}
@@ -584,6 +609,25 @@ function TR.MenuFoot(col, M, w, y, high)
         f.list.ground = f.list:CreateTexture(nil, "BACKGROUND")
         f.list.ground:SetAllPoints(f.list)
         f.list:SetScript("OnClick", function() TR.CloseFly("your list") NS.DO.trinkets() end)
+        -- the five sets (31 Dec 2026, Arn: "holding shift should have the preset buttons too"): in a fight the set changes, its trinkets go on after it
+        f.sets = {}
+        for n = 1, TR.SETS do
+            local b = CreateFrame("Button", nil, f)
+            b.ground = b:CreateTexture(nil, "BACKGROUND")
+            b.ground:SetAllPoints(b)
+            b.word = b:CreateFontString(nil, "OVERLAY")
+            b.word:SetPoint("CENTER", b, "CENTER", 0, 0)
+            b:SetScript("OnClick", function() if TR.UseSet(n) then TR.OpenFly(col.chip) end end)      -- (its own order: laid out again, and it stays open)
+            b:SetScript("OnEnter", function(self)
+                if not GameTooltip then return end
+                NS.RD.TipAt(self)
+                GameTooltip:AddLine("Trinket set " .. n)
+                GameTooltip:AddLine(n == TR.Set() and "In use now." or not TR.HasSet(n) and "New: starts as a copy of this one." or fight() and "Click: its trinkets go on after the fight." or "Click: its trinkets go on.", 0.6, 0.85, 1, true)
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+            f.sets[n] = b
+        end
         col.foot = f
     end
     local u, key = M.u, math.ceil(#"My list" * M.name * 0.56) + 14
@@ -598,6 +642,22 @@ function TR.MenuFoot(col, M, w, y, high)
     f.list.word:SetText("My list")
     f.list.word:SetTextColor(RU.INK[1], RU.INK[2], RU.INK[3], 1)
     RU.Key(f.list, M)
+    local keys, gap = TR.SETS * high + (TR.SETS - 1) * 2 + 6, 2
+    local fits = keys + key <= w
+    for n, b in ipairs(f.sets) do
+        local on = n == TR.Set()
+        b:SetShown(fits)
+        b:ClearAllPoints()
+        b:SetPoint("TOPRIGHT", f, "TOPRIGHT", -(key + 6 + (TR.SETS - n) * (high + gap)) * u, 0)
+        b:SetSize(high * u, high * u)
+        RU.Fill(b.ground, on and RU.POWER[0] or RU.GROUND)
+        RU.Letters(b.word, M, M.name)
+        b.word:SetText(tostring(n))
+        local ink = (on or TR.HasSet(n)) and RU.INK or RU.SOFT
+        b.word:SetTextColor(ink[1], ink[2], ink[3], 1)
+        RU.Key(b, M)
+    end
+    if fits then key = key + keys end
     RU.Letters(f.says, M, math.max(RU.LEAST, M.name - 2))
     f.says:ClearAllPoints()
     f.says:SetPoint("LEFT", f, "LEFT", 4 * u, 0)
@@ -606,6 +666,7 @@ function TR.MenuFoot(col, M, w, y, high)
     if col.slot == 14 then here, there = there, here end
     local long, short = fight() and "Goes on after the fight" or ("Click: %s slot, right-click: %s"):format(here, there), fight() and "After the fight" or "To the " .. here .. " slot"
     local room = (w - key - 8) * u
+    f.says:SetShown(room >= #short * RU.LEAST * 0.5 * u)                   -- (no room for a word: the keys say enough)
     RU.Cut(f.says, #long * RU.LEAST * 0.5 * u <= room and long or short, room)
     f:Show()
 end

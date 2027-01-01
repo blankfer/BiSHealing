@@ -892,6 +892,20 @@ function TB.BUILD.trinkets(p, w)
         col:SetScript("OnMouseWheel", function(_, d) col.at = col.at - d TB.Squares() end)
         p.cols[c] = col
     end
+    p.sets = {}
+    for n = 1, NS.TR.SETS do
+        local b = TB.Key(p, { word = tostring(n), w = 32, h = 28, fn = function() NS.TR.UseSet(n) end })
+        if n == 1 then
+            p.setword = text(p, 14, "dim", 0, 0, 30, { how = "LEFT", text = "Set" })
+            p.setword:ClearAllPoints() p.setword:SetPoint("LEFT", TB.f.find, "RIGHT", 18, 0)
+            b:SetPoint("LEFT", p.setword, "RIGHT", 2, -1)
+        else b:SetPoint("LEFT", p.sets[n - 1], "RIGHT", 5, 0) end
+        tells(b, function()
+            if n == NS.TR.Set() then return "Set " .. n .. ", the one in use. What you change here stays in it." end
+            return NS.TR.HasSet(n) and "Put on set " .. n .. ", with its own squares." or "Set " .. n .. " is new: it starts as a copy of this one."
+        end)
+        p.sets[n] = b
+    end
     local d = well(CreateFrame("Frame", nil, p), 10)
     p.drawer = d
     d:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -S.drawer + 22) d:SetSize(w, 28 + S.down * S.high)
@@ -914,6 +928,7 @@ function TB.BUILD.trinkets(p, w)
 end
 function TB.PAINT.trinkets(p)
     local TR, S = NS.TR, TB.SQUARES
+    for n, b in ipairs(p.sets) do b:Kind(n == TR.Set() and "fill" or "card", not TR.HasSet(n)) b:Stay(n == TR.Set()) end
     for _, col in ipairs(p.cols) do
         local list, worn = TR.List(col.slot), TR.Worn(col.slot)
         col.at = math.max(0, math.min(col.at, #list + 1 - S.rows))         -- (one empty square is always in reach)
@@ -943,7 +958,8 @@ function TB.PAINT.trinkets(p)
         b:SetShown(id and true or false)
         if id then 
             dress(b, id, RD.TrinketWord(TR.Name(id), true))
-            b:Kind("card", TR.InList(13, id) or TR.InList(14, id))         -- (one that has a square already: quieter)
+            local has = (TR.InList(13, id) or TR.InList(14, id)) and true or false
+            b:Kind("card", has) b.pic:SetAlpha(has and 0.4 or 1)           -- (one that has a square already: quieter)
         end
     end
 end

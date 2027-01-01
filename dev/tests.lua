@@ -26356,6 +26356,29 @@ end)()
                     STATE.inCombat = false
                     -- your list
                     open(b) col.foot.list:GetScript("OnClick")(col.foot.list) ok(listed == 1 and not col:IsShown(), "the key at its foot opens your list")
+                    -- the five sets in its last line (31 Dec 2026)
+                    do
+                        local R, kP, kS, kU, kT = NS.DB().radar, NS.DB().radar.trinketPrio, NS.DB().radar.trinketSets, TR.List, GameTooltip
+                        R.trinketPrio, R.trinketSets, TR.hold, TR.queue = { [13] = { 12, 11 }, [14] = {} }, nil, {}, {}
+                        TR.List = function(s) return R.trinketPrio[s] end
+                        open(b) local f = col.foot
+                        local say, last = "", nil
+                        for n, q in ipairs(f.sets) do
+                            say = say .. (q:IsShown() and q.word.__text or "-")
+                            ok(q.__w == q.__h and math.abs(q.points[1][4] * M.k - math.floor(q.points[1][4] * M.k + 0.5)) < 0.01 and (not last or q.points[1][4] - last >= q.__w), "set " .. n .. ": its own place, on whole pixels") last = q.points[1][4]
+                        end
+                        ok(say == "12345" and last <= -f.list.__w - 1, "five keys left of My list", say)
+                        ok(f.sets[1].ground.__color and f.sets[2].ground.__color and f.sets[1].ground.__color[3] ~= f.sets[2].ground.__color[3], "the one in use is lit")
+                        f.sets[2]:GetScript("OnClick")(f.sets[2]) ok(TR.Set() == 2 and col:IsShown() and R.trinketPrio[13][1] == 12, "a click: that set, and it stays open")
+                        R.trinketPrio[13] = { 11 } f.sets[1]:GetScript("OnClick")(f.sets[1]) ok(TR.Set() == 1 and R.trinketPrio[13][1] == 12 and order(col):find("^12 11"), "back: its order stands first", order(col))
+                        f.sets[2]:GetScript("OnClick")(f.sets[2]) ok(order(col):find("^11 "), "and the other's", order(col))
+                        STATE.inCombat = true f.sets[1]:GetScript("OnClick")(f.sets[1]) ok(TR.Set() == 1 and col:IsShown() and f.says.__text:find("fter the fight", 1, true) and #on == 2, "in a fight the set changes, nothing goes on") STATE.inCombat = false
+                        ok(TR.flyHover == nil, "letting go of Shift over a number puts nothing on")
+                        do local cut, room = RU.Cut RU.Cut = function(s, w, r) if s == f.says then room = r end return cut(s, w, r) end open(b) RU.Cut = cut
+                            local left = col.__w + f.sets[1].points[1][4] - f.sets[1].__w ok(room and 4 * M.u + room <= left + 0.01, "the words end before the first number", room) end
+                        TR.MenuFoot(col, M, 60, 10, 22) ok(not f.sets[1]:IsShown() and not f.says:IsShown() and f.list:IsShown(), "no room: only My list")
+                        R.trinketPrio, R.trinketSets, TR.List, TR.hold, TR.queue = kP, kS, kU, {}, {}
+                    end
                     -- little room, no room, the other look
                     open(b) local tall = col.b[1].__h
                     local rows = math.ceil(7 / cols) + 1
@@ -27183,6 +27206,27 @@ end)()
             top.at = 0 TB.Squares() ok(#dr.b == 16 and dr.b[16]:IsShown() and dr.title:GetText():find("wheel"), "more than the drawer holds: it says so")
             for _ = 1, 5 do dr.__scripts.OnMouseWheel(dr, -1) end ok(dr.b[1].said == "N109" and dr.b[13]:IsShown() and not dr.b[14]:IsShown(), "and rolls to the last one", dr.b[1].said)
             own = {} TB.Squares() ok(dr.title:GetText() == "You carry no trinket.", "none: it says so")
+            -- five sets
+            do
+                local R, kS, kH, kQ, kP = d.radar, d.radar.trinketSets, TR.hold, TR.queue, TR.PaintQueue
+                TR.PaintQueue = function() end
+                own = { 7, 8, 9, 10 } TR.Name = function(id) return "N" .. id end
+                R.trinketSets = nil R.trinketPrio[13], R.trinketPrio[14] = { 7, 8 }, { 9 } TB.Squares()
+                local function keys() local o = "" for _, b in ipairs(p.sets) do o = o .. (b.kind == "fill" and "[" .. b.said .. "]" or b.dull and "-" or b.said) end return o end
+                ok(keys() == "[1]----" and R.trinketSets == nil, "the first number is what you had, and looking writes nothing", keys())
+                p.sets[3].__scripts.OnClick(p.sets[3])
+                ok(keys() == "1-[3]--" and inn(13) == "7,8" and inn(14) == "9", "a new number: a copy of what you had", keys() .. inn(13))
+                top.sq[1].b.__scripts.OnClick(top.sq[1].b, "RightButton") ok(inn(13) == "8", "changed in set 3", inn(13))
+                TR.hold, TR.queue = { [13] = 9 }, { [13] = 9 }
+                p.sets[1].__scripts.OnClick(p.sets[1]) ok(inn(13) == "7,8" and inn(14) == "9" and keys() == "[1]-3--" and next(TR.hold) == nil and next(TR.queue) == nil, "back to 1: as it was; a pick by hand does not come along", inn(13))
+                TR.Put(14, 10) p.sets[3].__scripts.OnClick(p.sets[3]) ok(inn(13) == "8" and inn(14) == "9", "and 3 as it was, each by itself", inn(13) .. "/" .. inn(14))
+                SlashCmdList.BISHEALING("trinkets 1") ok(TR.Set() == 1 and NS.DO.trinkets("1") == true and inn(14) == "9,10" and NS.DO.trinkets("1") == true and NS.DO.trinkets("9") == false and TR.Set() == 1, "/bish trinkets 1, for a macro", inn(14))
+                ok(TR.UseSet(0) == false and TR.UseSet(1.5) == false and TR.UseSet("2") == false and TR.UseSet(1) == false, "no such set, or the one you are in: nothing")
+                p.sets[3].__scripts.OnEnter(p.sets[3]) ok(TB.f.note:GetText() == "Put on set 3, with its own squares.", "it says what a press does", TB.f.note:GetText())
+                p.sets[2].__scripts.OnEnter(p.sets[2]) ok(TB.f.note:GetText():find("copy of this one"), "a new one: a copy")
+                R.trinketSets = { at = "x" } ok(TR.Set() == 1, "a broken save: the first")
+                R.trinketSets, TR.hold, TR.queue, TR.PaintQueue = kS, kH, kQ, kP
+            end
             -- one on both lists: where it comes up first
             do
                 local P, ready, worn, kH = d.radar.trinketPrio, {}, {}, TR.Held

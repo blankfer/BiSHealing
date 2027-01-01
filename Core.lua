@@ -2003,6 +2003,11 @@ function NS.DO.trinkets(word)
         local did = TR.Check("asked")
         Print("trinkets: %s", TR.why or "-")
         return did
+    elseif tonumber(word) then                                            -- (/bish trinkets 2: that set, from a macro too)
+        local n = tonumber(word)
+        if not TR.UseSet(n) and n ~= TR.Set() then Print("trinkets: sets go from 1 to %d", TR.SETS) return false end
+        Print("trinkets: set %d", TR.Set())
+        return true
     end
     local done = NS.TB and NS.TB.Door("trinkets")
     if done ~= nil then return done end
@@ -2628,7 +2633,7 @@ SlashCmdList.BISHEALING = function(input)
     elseif msg == "bossdebuff" or msg:match("^bossdebuff%s") then
         NS.DO.bossdebuff(msg:match("^bossdebuff%s+(%a+)"))
     elseif msg == "trinkets" or msg:match("^trinkets%s") then
-        NS.DO.trinkets(msg:match("^trinkets%s+(%a+)"))
+        NS.DO.trinkets(msg:match("^trinkets%s+(%w+)"))
     elseif msg == "hover" or msg:match("^hover%s") then
         NS.DO.hover(msg:match("^hover%s+(%a+)"))
     elseif msg == "flash" or msg:match("^flash%s") then
