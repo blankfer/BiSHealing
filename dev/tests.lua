@@ -27632,6 +27632,14 @@ end)()
                 for _, b in ipairs(RD.TOOLS) do ok(not (b.attn and b.attn:IsShown()), "no mana button framed in red: " .. z.id) end
                 ok(RD.AttnCurve ~= real[10] and RD.AttnCurve(0.5) == nil, "and the client has no curve to frame one by: " .. z.id)
             end
+            if z.id == "gallery-02-raid" then                              -- (31 Dec: by group, two rows had a hole beside the words "leaves no gaps")
+                local rows = {}
+                for _, sp in ipairs(RD.spokes) do
+                    local who = sp.deckPlate and sp.deckPlate:IsShown() and sp.unit and ST.by[sp.unit]
+                    if who and who.role then rows[#rows + 1] = who.role end
+                end
+                ok(RD.deckSorted == "smart" and #rows >= 19, "the raid stands in the smart order", RD.deckSorted, #rows)
+            end
             if z.id == "gallery-06-bars" then
                 local says = {}
                 for key, slot in pairs(RD.TRINKET_SLOTS) do says[slot] = RU.TrinketSays(RD[key]) end

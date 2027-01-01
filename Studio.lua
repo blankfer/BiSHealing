@@ -277,7 +277,7 @@ local function pretendGroup(kind, look, extra, own)
     for k, v in pairs(extra or {}) do sw[k] = v end              -- one shot's own switches (the kicks' cast bars, the bolt)
     ST.sw = sw
     swap(FG, "Look", function() return look end)
-    if not own then swap(RD, "DeckSort", function() return "tanks" end) end      -- the tanks on top, whatever this character sorts by
+    if not own then swap(RD, "DeckSort", function() return ST.sort or "tanks" end) end      -- the tanks on top, whatever this character sorts by
     local realSw = realOf(RD, "Sw")
     swap(RD, "Sw", function(key) if sw[key] ~= nil then return sw[key] end return realSw(key) end)
     swap(RD, "Roster", function()

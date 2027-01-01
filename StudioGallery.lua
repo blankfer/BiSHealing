@@ -110,7 +110,7 @@ ST.GALLERY = {
       onDeck(function() return ST.Deck("party", { resbar = true }) end) },
     { "02-raid", "camp", "Names you can read", "Tanks first, healers last. Twenty or forty, it stays in order and leaves no gaps.",
       "The deck in a raid of twenty: tanks on top, every name readable, and a red edge on whoever is about to die.",
-      onDeck(function() return ST.Deck("raid", { resbar = true }) end), "right" },
+      onDeck(function() ST.Swap(ST, "sort", "smart") return ST.Deck("raid", { resbar = true, tanktgt = true }) end), "right" },
     { "03-cure", "fire", "It lights, you press", "Somebody needs a cure, a cast needs stopping: the bar under them turns into the button.",
       "When somebody can be cured, or the one they fight is casting, the whole bar under them becomes the button for it.",
       onDeck(function() return ST.Lit("party", "one", true) end) },
