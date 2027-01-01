@@ -10445,6 +10445,7 @@ do
     local f = assert(io.open("Bindings.xml"))
     local xml = f:read("*a") f:close()
     ok(xml:find(RL.BINDING, 1, true) and xml:find("BiS&gt;Keybinds", 1, true), "Bindings.xml puts it under BiS>Keybinds")
+    ok(select(2, xml:gsub('header="', "")) == 1, "its heading is named once: the client warns about a second one at every login")
     key:GetScript("PreClick")(key)
     ok(key:GetAttribute("unit") == "party3" and key:GetAttribute("*spell1") == "Ancestral Spirit", "press 1: the priest",
        key:GetAttribute("unit"))
@@ -28262,6 +28263,12 @@ end)()
     local function wash() for _, sp in ipairs(RD.spokes) do if sp.spark then sp.spark:Hide() end sp.sparkDry, sp.sparkAt = nil, nil end SX.ring, SX.wait = {}, nil SX.Calm() now = now + 10 end
     local function up(u) local w = box(u).spark return w and w:IsShown() and w or nil end
     local function said(side) local out = {} for _, s in ipairs(SX.f and SX.f.slots[side] or {}) do if s:IsShown() then out[#out + 1] = s end end return out end
+
+    -- nobody asked for them: off, and it hears nothing (1 Jan 2027: a player had them without turning them on)
+    people(5)
+    for _, k in ipairs({ "sparks", "sparkrow", "sparkdry", "sparklit" }) do ok(RD.Sw(k) == false, k .. " starts off") end
+    ok(SX.ev.UNIT_COMBAT ~= true and SX.ev.casts ~= true and SX.ev.COMBAT_TEXT_UPDATE ~= true, "off: it hears nothing")
+    for _, k in ipairs({ "sparks", "sparkrow", "sparkdry", "sparklit" }) do RD.SetSw(k, true) end
 
     -- five people: every number shows, under whom it happened to
     people(5)
