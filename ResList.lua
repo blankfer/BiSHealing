@@ -258,9 +258,9 @@ end
 -- Two doors: the deck's RES button, and BiSHealingResNext - a hidden button for a key in BiS>Keybinds (Bindings.xml) that
 -- works in either look, the deck shown or not. HOLDING the key: whether the game repeats a held CLICK binding on Forever is
 -- UNVERIFIED (its "hold to keep casting" is an action-bar thing) - pressing again always works.
-RL.BINDING = "CLICK BiSHealingResNext:LeftButton"
-_G["BINDING_NAME_" .. RL.BINDING] = "Res the next one"
-_G.BINDING_NAME_BISHEALING_VIP = "Your target is a VIP (up with the tanks)"
+RL.BINDING = "Res the next one"
+RL.KEYS = { { key = RL.BINDING, old = "CLICK BiSHealingResNext:LeftButton", click = "BiSHealingResNext" },
+    { key = "Your target is a VIP (up with the tanks)", old = "BISHEALING_VIP" } }     -- (the names before 1 Jan 2027)
 _G.BINDING_HEADER_BISHEALING = _G.BINDING_HEADER_BISHEALING or "BiS> Healing"
 
 --- Aim a res button at the best one now. Out of a fight only. Answers the unit, or nil (then the press does nothing).
@@ -286,6 +286,8 @@ function RL.MakeKey()
     return b
 end
 RL.MakeKey()
+function RL.TellKeys() if BiSTheme and BiSTheme.Keys then BiSTheme.Keys("BiSHealing", RL.KEYS) return true end end
+RL.TellKeys()
 
 -- the deck's RES button picks again at the press too (its tick re-aims every 2 s; a press cannot wait for it)
 local function hookRes()

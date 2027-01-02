@@ -1566,7 +1566,7 @@ function FN.SeedTankPlates()
     local ok, list = pcall(all)
     if not ok or type(list) ~= "table" then return end
     for _, p in ipairs(list) do
-        local okU, u = pcall(function() return p.namePlateUnitToken or (p.UnitFrame and p.UnitFrame.unit) end)
+        local okU, u = pcall(function() return p.unitToken or p.namePlateUnitToken or (p.UnitFrame and p.UnitFrame.unit) end)
         if okU and type(u) == "string" and not (NS.Secret and NS.Secret(u)) then FN.tankPlates[u] = true end
     end
 end

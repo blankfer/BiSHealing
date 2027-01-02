@@ -113,7 +113,7 @@ function GF.Count(fam)
     local ok, list = pcall(C_NamePlate and C_NamePlate.GetNamePlates or function() end)
     for i, p in ipairs(ok and type(list) == "table" and list or {}) do
         if i > GF.PLATES then break end
-        local okU, u = pcall(function() return p.namePlateUnitToken or (p.UnitFrame and p.UnitFrame.unit) end)
+        local okU, u = pcall(function() return p.unitToken or p.namePlateUnitToken or (p.UnitFrame and p.UnitFrame.unit) end)
         u = okU and NS.Plain(u) or nil
         if type(u) == "string" and yes(UnitIsPlayer, u) and not mine(u) then
             plates = plates + 1

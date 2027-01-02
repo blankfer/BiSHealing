@@ -1,7 +1,11 @@
 <Bindings>
-	<Binding name="CLICK BiSHealingResNext:LeftButton" header="BISHEALING" category="BiS&gt;Keybinds">
+	<!-- a key's name IS its readable text (a name as a Lua global taints the game's page); the old names stay, hidden -->
+	<Binding name="Res the next one" header="BISHEALING" category="BiS&gt;Keybinds">
 	</Binding>
-	<Binding name="BISHEALING_VIP" category="BiS&gt;Keybinds">
+	<Binding name="Your target is a VIP (up with the tanks)" category="BiS&gt;Keybinds">
+		if SlashCmdList.BISHEALING then SlashCmdList.BISHEALING("vip") end
+	</Binding>
+	<Binding name="BISHEALING_VIP" hidden="true">
 		if SlashCmdList.BISHEALING then SlashCmdList.BISHEALING("vip") end
 	</Binding>
 </Bindings>

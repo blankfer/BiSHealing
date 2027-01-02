@@ -12,12 +12,13 @@
 ## X-Curse-Project-ID: 1703250
 ## X-CurseForge-GameVersionType: Burning Crusade
 
-# BiSKit 7: look minimap glass letters talk rez - written by BiSTheme/dev/kit.py put, never by hand
+# BiSKit 8: look minimap glass letters talk rez - written by BiSTheme/dev/kit.py put, never by hand
 Libs\BiSKit\Console.lua
 Libs\BiSKit\Options.lua
 Libs\BiSKit\Minimap.lua
 Libs\BiSKit\Settings.lua
 Libs\BiSKit\Ask.lua
+Libs\BiSKit\Hub.lua
 Libs\BiSKit\Letters.lua
 Libs\BiSKit\LettersFiles.lua
 Libs\BiSKit\DeckLook.lua

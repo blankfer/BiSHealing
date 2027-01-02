@@ -71,22 +71,29 @@ end
 -- ------------------------------------------------------------------ what each class keeps on itself
 --- { key, word = what it says, any = the spells (one of them is enough), fam = a buff somebody else may give you (Buffs.lua's
 --- ids), ids = the same by hand, hand = a weapon's own buff: 0 main hand, 1 off hand }
+--- For its button at the bottom (ClassRow.lua): stays = a second press would take it off, calm = never a red edge, len = how long
+--- a weapon's buff lasts, items = it comes out of a bottle (CR.POISONS), `first` of them before the others.
+--- Names, ids and lengths looked up on Wowhead's Forever pages, 1 Jan 2027. `link`, Soul Link: what you wear has an id of its own.
 RI.FAM = {
     SHAMAN = { { key = "water", any = { "Water Shield" }, one = "shield", charges = true }, { key = "lightning", any = { "Lightning Shield" }, one = "shield", charges = true },
-               { key = "imbue", word = "Weapon Buff", hand = 0, any = { "Windfury Weapon", "Flametongue Weapon", "Rockbiter Weapon", "Frostbrand Weapon", "Earthliving Weapon" } } },
+               { key = "imbue", word = "Weapon Buff", hand = 0, any = { "Windfury Weapon", "Flametongue Weapon", "Rockbiter Weapon", "Frostbrand Weapon", "Earthliving Weapon" }, len = 3600 } },
     PRIEST = { { key = "inner", any = { "Inner Fire" }, charges = true }, { key = "fort", word = "Fortitude", fam = "fort" }, { key = "spirit", word = "Spirit", fam = "spirit" },
-               { key = "form", any = { "Shadowform" } }, { key = "shadow", word = "Shadow Protection", fam = "shadow" } },
-    DRUID = { { key = "mark", word = "Mark of the Wild", fam = "mark" }, { key = "omen", any = { "Omen of Clarity" } }, { key = "thorns", fam = "thorns" } },
-    PALADIN = { { key = "seal", word = "Seal", any = { "Seal of Wisdom", "Seal of Light", "Seal of Righteousness", "Seal of the Crusader", "Seal of Justice", "Seal of Command" } },
-                { key = "aura", word = "Aura", any = { "Devotion Aura", "Retribution Aura", "Concentration Aura", "Sanctity Aura", "Shadow Resistance Aura", "Frost Resistance Aura", "Fire Resistance Aura" } },
-                { key = "wisdom", word = "Wisdom", any = { "Blessing of Wisdom" }, ids = { 19742, 19850, 19852, 19853, 19854, 25290, 25894, 25918 } },
+               { key = "form", any = { "Shadowform" }, stays = true }, { key = "shadow", word = "Shadow Protection", fam = "shadow" } },
+    DRUID = { { key = "mark", word = "Mark of the Wild", fam = "mark" }, { key = "omen", any = { "Omen of Clarity" } }, { key = "thorns", fam = "thorns" },
+              { key = "form", any = { "Moonkin Form" }, stays = true } },
+    PALADIN = { { key = "seal", word = "Seal", any = { "Seal of Wisdom", "Seal of Light", "Seal of Righteousness", "Seal of the Crusader", "Seal of Justice", "Seal of Command", "Seal of Fury" } },
+                { key = "aura", word = "Aura", any = { "Devotion Aura", "Retribution Aura", "Concentration Aura", "Sanctity Aura", "Shadow Resistance Aura", "Frost Resistance Aura", "Fire Resistance Aura" }, stays = true },
+                { key = "wisdom", word = "Wisdom", any = { "Blessing of Wisdom" }, ids = { 19742, 19850, 19852, 19853, 19854, 25290, 25894, 25918 }, one = "blessing" },
+                { key = "might", word = "Might", any = { "Blessing of Might" }, ids = { 19740, 19834, 19835, 19836, 19837, 19838, 25291, 25782, 25916 }, one = "blessing" },      -- (one blessing of yours on a person)
+                { key = "kings", word = "Kings", any = { "Blessing of Kings" }, ids = { 20217, 25898 }, one = "blessing" },
                 { key = "fury", any = { "Righteous Fury" } } },
     MAGE = { { key = "armor", word = "Armor", any = { "Mage Armor", "Ice Armor", "Frost Armor", "Molten Armor" } }, { key = "int", word = "Intellect", fam = "int" } },
-    WARLOCK = { { key = "armor", word = "Armor", any = { "Demon Armor", "Demon Skin", "Fel Armor" } } },
-    HUNTER = { { key = "aspect", word = "Aspect", any = { "Aspect of the Hawk", "Aspect of the Monkey", "Aspect of the Cheetah", "Aspect of the Pack", "Aspect of the Wild", "Aspect of the Beast", "Aspect of the Viper" } },
-               { key = "trueshot", any = { "Trueshot Aura" }, ids = { 19506, 20905, 20906 } } },
-    WARRIOR = { { key = "shout", word = "Battle Shout", any = { "Battle Shout" }, ids = { 6673, 5242, 6192, 11549, 11550, 11551, 25289 } } },
-    ROGUE = { { key = "poison", word = "Poison", hand = 0, any = { "Poisons" } }, { key = "poison2", word = "Offhand Poison", hand = 1, any = { "Poisons" } } },
+    WARLOCK = { { key = "armor", word = "Armor", any = { "Demon Armor", "Demon Skin", "Fel Armor" } }, { key = "link", any = { "Soul Link" }, ids = { 19028, 25228 }, stays = true } },
+    HUNTER = { { key = "aspect", word = "Aspect", any = { "Aspect of the Hawk", "Aspect of the Monkey", "Aspect of the Cheetah", "Aspect of the Pack", "Aspect of the Wild", "Aspect of the Beast", "Aspect of the Viper" }, stays = true },
+               { key = "trueshot", any = { "Trueshot Aura" }, ids = { 1299346, 1299348, 19506, 20905, 20906 } } },
+    WARRIOR = { { key = "shout", word = "Battle Shout", any = { "Battle Shout" }, ids = { 6673, 5242, 6192, 11549, 11550, 11551, 25289 }, calm = true } },                         -- (calm = three minutes long and it costs rage: its button never goes red)
+    ROGUE = { { key = "poison", word = "Poison", hand = 0, any = { "Poisons" }, items = true, first = "Instant Poison", len = 1800 },
+              { key = "poison2", word = "Offhand Poison", hand = 1, any = { "Poisons" }, items = true, first = "Deadly Poison", len = 1800 } },
 }
 RI.SEEN = 12                                -- buffs of your own it remembers besides these
 
@@ -136,6 +143,8 @@ function RI.All()
     end
     return out
 end
+--- Has one of them charges? Only those can be a button on top of the deck (TopRow.lua).
+function RI.Charges() for _, e in ipairs(RI.All()) do if e.charges then return true end end return false end
 --- Your own buffs on you now that it did not know: kept, to tick. Out of a fight, when the page opens.
 function RI.Look()
     local get, db = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex, RI.DB()
@@ -198,6 +207,7 @@ function RI.Pick(key, on)
     elseif not on and i then table.remove(list, i) end
     RI.DB().list = list
     RI.Build()
+    if RD.Sw("cbtns") and RD.Active and RD.Active() then RD.Arm() end      -- (its button comes, goes or changes place: ClassRow.lua)
     return true
 end
 --- Up or down in the plan.
@@ -209,6 +219,7 @@ function RI.Move(key, by)
     list[i], list[to] = list[to], list[i]
     RI.DB().list = list
     RI.Build()
+    if RD.Sw("cbtns") and RD.Active and RD.Active() then RD.Arm() end      -- (its button comes, goes or changes place: ClassRow.lua)
     return true
 end
 

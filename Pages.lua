@@ -299,21 +299,36 @@ put{ key = "watch", opt = "buffwatch", keys = { "buffwatch" }, both = true, name
         end
         if #rows == 0 then out[#out + 1] = { kind = "note", name = "No buff of your own in your spellbook yet." } end
     end }
-put{ key = "missing", keys = { "toprow", "rollin", "shieldalarm" }, both = true, name = "When one is missing", also = "reminder alarm gone",
-    tip = "The button shows time and charges, and casts it. It is for a buff with charges.",
-    pick = { { "top", "Button on top" }, { "big", "Big warning", "In the way on purpose, until you cast it." }, { "both", "Both" }, { "none", "Nothing" } },
+put{ key = "missing", keys = { "toprow", "selfrow", "rollin", "shieldalarm" }, both = true, name = "When one is missing", also = "reminder alarm gone",
+    tip = "With charges: a button on top. The others: one at the bottom, red edge when it is gone. Both cast it.",
+    pick = function()                                        -- (1 Jan 2027: a warlock had "Button on top" picked, and nothing a button could stand for)
+        local big, none = { "big", "Big warning", "In the way on purpose, until you cast it." }, { "none", "Nothing" }
+        if not RI.Charges() then
+            return { { "low", "Button at the bottom", "With the buffs you give, on the mini action bars. Red edge when it is gone." }, big, { "both", "Both" }, none }
+        end
+        return { { "top", "Button on top", #NS.CR.Self() > 0 and "The ones without charges: at the bottom, on the mini action bars." or nil }, big, { "both", "Both" }, none }
+    end,
     get = function()
+        if not RI.Charges() then
+            local low, big = RD.Sw("cbtns") and RD.Sw("selfrow"), RD.Sw("rollin") or RD.Sw("shieldalarm")
+            return low and (big and "both" or "low") or big and "big" or "none"
+        end
         local up, big = RD.Sw("toprow"), RD.Sw("rollin") or RD.Sw("shieldalarm")
         return up and (big and "both" or "top") or big and "big" or "none"
     end,
     set = function(v)
-        RD.SetSw("toprow", v == "top" or v == "both")
+        local press = v == "top" or v == "low" or v == "both"
+        if RI.Charges() then RD.SetSw("toprow", press) end      -- (else it is not asked here: the switch is another character's too)
+        if not RI.Charges() or #NS.CR.Self() > 0 then           -- (Inner Fire on top, Shadowform at the bottom)
+            RD.SetSw("selfrow", press)
+            if press and not RD.Sw("cbtns") then RD.SetSw("cbtns", true) end
+        end
         RD.SetSw("rollin", v == "big" or v == "both")
         RD.SetSw("shieldalarm", false)
         if v ~= "none" and not RD.Sw("buffwatch") then RD.SetSw("buffwatch", true) end
         RI.Build() RI.Listen()
     end }
-put{ keys = { "toptall" }, sub = true, rare = true, name = "Bigger button on top", tip = "Easier to hit in a fight.", also = "taller" }
+put{ keys = { "toptall" }, when = RI.Charges, sub = true, rare = true, name = "Bigger button on top", tip = "Easier to hit in a fight.", also = "taller" }
 put{ key = "bighow", both = true, own = true, sub = true, rare = true, name = "How the big warning looks", also = "flash bar words picture", tip = "Bar, words or picture. Stand still or keep flashing.",
     says = function() return RD.Sw("rollin") and "Set" or "It is off" end,
     lines = function(out)
