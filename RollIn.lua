@@ -136,6 +136,8 @@ function RI.All()
     end
     return out
 end
+--- Has one of them charges? Only those can be a button on top of the deck (TopRow.lua).
+function RI.Charges() for _, e in ipairs(RI.All()) do if e.charges then return true end end return false end
 --- Your own buffs on you now that it did not know: kept, to tick. Out of a fight, when the page opens.
 function RI.Look()
     local get, db = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex, RI.DB()

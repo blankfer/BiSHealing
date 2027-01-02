@@ -27320,6 +27320,18 @@ end)()
             press("missing=" .. v)
             ok(RD.Sw("toprow") == z[1] and RD.Sw("rollin") == z[2] and not RD.Sw("shieldalarm") and TB.BY.missing.get() == v, "when one is missing: " .. v, TB.BY.missing.get())
         end
+        do      -- NO BUFF WITH CHARGES (1 Jan 2027, a warlock: the page said "Button on top", there can be none, and the armor was gone without a word)
+            local kAll = RI.All
+            RI.All = function() return { { key = "armor", word = "Armor", any = { "Demon Skin" } } } end
+            RD.SetSw("toprow", true) RD.SetSw("rollin", false)
+            TB.Show("buffs")
+            ok(not line("buffs", "missing=top") and not line("buffs", "missing=both") and line("buffs", "missing=big") and line("buffs", "missing=none"), "no charges: a button on top is not offered")
+            ok(TB.BY.missing.get() == "none" and line("buffs", "missing").says == "Nothing", "and it says what happens: nothing", line("buffs", "missing").says)
+            press("missing=big") ok(RD.Sw("rollin") and RD.Sw("toprow") and TB.BY.missing.get() == "big", "the big warning goes on; the button of your shaman is not touched")
+            press("missing=none") ok(not RD.Sw("rollin") and RD.Sw("toprow"), "and off")
+            TB.more.buffs = true ok(not line("buffs", "toptall"), "no size for a button that is not there") TB.more.buffs = nil
+            RI.All = kAll TB.Show("buffs") ok(line("buffs", "missing=top"), "with charges: offered")
+        end
         TB.more.buffs = true
         local kOpt = RI.Get("look")
         press("bighow") press("opt:look")
