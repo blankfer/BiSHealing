@@ -18,6 +18,8 @@
   YOUR OWN BUFFS WITHOUT CHARGES (1 Jan 2027, Arn, of a warlock whose armor was gone without a word: "we can put them in the
   bottom like the mark of the wild for the druid"): an armor, an aspect, an aura, Omen of Clarity ... whatever of them is
   ticked in "Buffs to watch" (RollIn.lua knows each class's). On you only; red edge when it is gone, amber at 10%.
+  ON YOUR WEAPON (1 Jan 2027, "what we did for the warlock lets do for the other classes"): a shaman's weapon spell, and a rogue's
+  poison out of the bags, one button a hand. Without a poison in the bags there is no button: it could do nothing.
   SHIFT HELD OVER A BUTTON (like Shift over CALL, CallPeek.lua): a plain panel drops under it - a buff's single and raid
   versions (with your reagent count), who it is for with their time left; the seals you know. Out of a fight a click on a
   choice makes it the button's left-click (saved per character, db().radar.classPick). Nothing in the panel is secure.
@@ -55,7 +57,15 @@ CR.TIMERS = {
 }
 CR.BUFFS = { "mark", "thorns", "fort", "spirit", "shadow", "int" }         -- Buffs.lua's families, in the row's order
 CR.SEALS = { "Seal of Wisdom", "Seal of Light", "Seal of Righteousness", "Seal of the Crusader", "Seal of Justice",
-             "Seal of Command" }
+             "Seal of Command", "Seal of Fury" }
+-- a rogue's poisons: the name, then { item, the level it needs }, the best first (Wowhead's Forever item pages, 1 Jan 2027)
+CR.POISONS = {
+    { "Instant Poison", { 8928, 60 }, { 8927, 52 }, { 8926, 44 }, { 6950, 36 }, { 6949, 28 }, { 6947, 20 } },
+    { "Deadly Poison", { 20844, 60 }, { 8985, 54 }, { 8984, 46 }, { 2893, 38 }, { 2892, 30 } },
+    { "Wound Poison", { 10922, 56 }, { 10921, 48 }, { 10920, 40 }, { 10918, 32 } },
+    { "Crippling Poison", { 3776, 50 }, { 3775, 20 } },
+    { "Mind-numbing Poison", { 9186, 52 }, { 6951, 38 }, { 5237, 24 } },
+}
 -- Oath of Light (a Forever Holy talent): one tank at a time. Read by the cast's own id and whatever the book gives
 -- (UNVERIFIED: the buff's id may differ from the cast's). Its length from the aura, else the cue's 5 min (RD.CUE_DEFS).
 CR.OATH = { key = "oath", word = "Oath", name = "Oath of Light", who = "tank", ids = { 1328548 }, learn = { 1 }, dur = 300 }
@@ -78,7 +88,7 @@ table.insert(RD.SW, at, { key = "cbtns", group = "CLASS ROW", name = "Class butt
 table.insert(RD.SW, at + 1, { key = "ctimers", group = "CLASS ROW", name = "Class timers", off = true,
     tip = "Your big cooldowns in long boxes either side of the class buttons, with the game's countdown: Innervate, Tranquility, Nature's Swiftness, Barkskin, Rebirth, Fear Ward, Power Infusion, Inner Focus, Lay on Hands, Divine Favor, Divine Intervention. Click one to cast it." })
 table.insert(RD.SW, at + 2, { key = "selfrow", group = "CLASS ROW", name = "Your own buffs too", layout = true,
-    tip = "Beside the buffs you give: your own that have no charges (an armor, an aspect, an aura). Red edge when it is gone, a click casts it. Which ones: Buffs to watch." })
+    tip = "Beside the buffs you give: your own that have no charges (an armor, an aspect, an aura, what you put on your weapon). Red edge when it is gone, a click casts it. Which ones: Buffs to watch." })
 RD.SW_OFF = RD.SW_OFF or {}
 RD.SW_OFF.cbtns, RD.SW_OFF.ctimers = true, true
 local forMe = RD.SwForMe
@@ -143,25 +153,88 @@ function CR.Buttons()
     return out
 end
 --- Your own buffs on that list that get a button here: { { kind = "self", key, fam, list = the spells of it you know, entry }, ... }. Not one with charges (on top of the
---- deck: TopRow.lua), one you also give (it has its button), a seal (the same) or a weapon's own buff (no cast of yours that a button could hold).
+--- deck: TopRow.lua), one you also give (it has its button; switched off there, it gets one here), a seal (the same) or a passive (nothing to cast).
+--- A poison: `list` = the kinds you carry, `items` = the bottle of each.
 function CR.Self()
     local RI, out = NS.RI, {}
     if not (RI and RI.Plan) then return out end
     for _, e in ipairs(RI.Plan()) do
-        if not (e.charges or e.fam or e.hand or e.key == "seal") then
-            local list = {}
-            for _, n in ipairs(e.any or {}) do if knows(n) then list[#list + 1] = n end end
+        local given = e.fam and FU.Family(e.fam)
+        if not (e.charges or e.key == "seal" or given and FU.FamilyOn(given)) then
+            local list, items = {}, nil
+            if e.items then list, items = CR.Carried(e)
+            else for _, n in ipairs(given and { given.name } or e.any or {}) do if NS.FS.Knows(n) then list[#list + 1] = n end end end
             if list[1] then
                 local key = "self_" .. e.key:gsub("%W", "")
                 local ids = {}
                 for id in pairs(RI.Ids(e)) do ids[#ids + 1] = id end
-                local def = { kind = "self", key = key, entry = e, list = list }
+                local def = { kind = "self", key = key, entry = e, list = list, items = items }
                 def.fam = { key = key, word = RI.Word(e), who = "self", ids = ids, learn = {}, name = CR.PickOf(key, list) }
+                def.icon = items and CR.Bottle(items[def.fam.name]) or nil
                 out[#out + 1] = def
             end
         end
     end
     return out
+end
+function CR.Bottle(id) return ask(C_Item and C_Item.GetItemIconByID or GetItemIcon, id) end
+function CR.Count(id) return ask(C_Item and C_Item.GetItemCount or GetItemCount, id) or 0 end
+--- The poisons in your bags you can use at your level, that hand's first one first: { name, ... }, { [name] = item }.
+function CR.Carried(e)
+    local list, items, lvl = {}, {}, ask(UnitLevel, "player") or 60
+    for _, p in ipairs(CR.POISONS) do
+        for i = 2, #p do
+            if not items[p[1]] and p[i][2] <= lvl and CR.Count(p[i][1]) > 0 then
+                items[p[1]] = p[i][1]
+                table.insert(list, p[1] == e.first and 1 or #list + 1, p[1])
+            end
+        end
+    end
+    return list, items
+end
+--- The poisons that have a button here, by the hand they go on, in the consumes row's words (Eats.lua leaves them out): { weapon = { [item] = true }, offhand = ... }.
+function CR.Poisons()
+    local out = {}
+    if not (RD.Sw("cbtns") and RD.Sw("selfrow") and RD.Sw("buffwatch")) then return out end
+    for _, def in ipairs(CR.Self()) do
+        if def.items then
+            local ids = {}
+            for _, p in ipairs(CR.POISONS) do for i = 2, #p do ids[p[i][1]] = true end end
+            out[def.entry.hand == 1 and "offhand" or "weapon"] = ids
+        end
+    end
+    return out
+end
+--- What is on that weapon: seconds left and the whole length; 0 = nothing; nil = the game does not say. It names three kinds: for good (an enchant), for a while (an oil, a stone)
+--- and an imbue (a shaman's own; a poison goes on beside a stone, so most likely too - UNVERIFIED). So with only an oil or a stone there we do not know,
+--- until an imbue was seen once.
+function CR.OnWeapon(e)
+    local get, K = C_Item and C_Item.GetWeaponEnchantInfo, Enum and Enum.ItemEnchantType or {}
+    if not get or ask(GetInventoryItemID, "player", 16 + e.hand) == nil then return nil end
+    local ok, left = pcall(function()
+        local list, other = get(e.hand), nil
+        if NS.Secret(list) or type(list) ~= "table" then return nil end
+        for _, x in pairs(list) do
+            local has, kind, ms = plain(x.hasEnchant), plain(x.enchantType), plain(x.timeLeft)
+            if has == nil then return nil end
+            if has then
+                if type(kind) ~= "number" or type(ms) ~= "number" then return nil end
+                if kind == (K.Imbue or 3) then
+                    CR.imbued = true
+                    return ms > 0 and ms / 1000 or math.huge
+                elseif kind ~= (K.Permanent or 1) then other = true end
+            end
+        end
+        if other and not CR.imbued then return nil end
+        return 0
+    end)
+    if not ok or left == nil then return nil end
+    return left, e.len
+end
+--- One of yours: seconds left, the whole length; nil = the game does not say.
+function CR.Left(def)
+    if def.entry.hand then return CR.OnWeapon(def.entry) end
+    return FU.Left("player", def.fam)
 end
 --- The seals you know, in CR.SEALS's order.
 function CR.Seals()
@@ -295,21 +368,23 @@ function CR.AimSelf(b)
     local def = b.def
     local name = CR.PickOf(def.key, def.list)
     def.fam.name = name
-    local m = "/cast [@player] " .. ((def.entry.stays or def.entry.key:find("^spell:")) and "!" or "") .. name
+    local hand, item = def.entry.hand, def.items and def.items[name]
+    local m = item and "/use item:" .. item .. "\n/use " .. 16 + hand or hand and "/cast " .. name
+              or "/cast [@player] " .. ((def.entry.stays or def.entry.key:find("^spell:")) and "!" or "") .. name
     if m ~= b.m1 then
         b:SetAttribute("*type1", "macro")
         b:SetAttribute("*macrotext1", m)
         b.m1 = m
     end
     if b.m2 then b:SetAttribute("shift-type1", nil) b:SetAttribute("shift-macrotext1", nil) b.m2 = nil end
-    local left, len = FU.Left("player", def.fam)             -- (nil = the game would not say: never "gone")
+    local left, len = CR.Left(def)                           -- (nil = the game would not say: never "gone")
     local judge
     if left and left < math.huge and not def.entry.calm then
         local share = type(len) == "number" and len > 0 and left / len or left <= 0 and 0 or 1
         judge = (left <= 0 or share <= FU.RED_LEFT) and "red" or share <= FU.AMBER_LEFT and "amber" or nil
     end
     b.unit, b.rank, b.left, b.shift, b.judge = left and left <= 0 and "player" or nil, nil, name, nil, judge
-    local t = tex(name)
+    local t = item and CR.Bottle(item) or tex(name)
     if t ~= b.picTex then b.pic:SetTexture(t) b.picTex = t end
     b.face:SetAlpha((judge or b.unit) and 1 or (RD.Faded and RD.Faded() or 0.2))
     if RD.AttnSet then RD.AttnSet(b, judge) end
@@ -334,7 +409,16 @@ function CR.Tip(b)
         return
     end
     if def.kind == "self" then
-        local left = not combat() and FU.Left("player", def.fam) or nil
+        local left = not combat() and CR.Left(def) or nil
+        if def.entry.hand then
+            local where = def.entry.hand == 1 and "your off hand weapon" or "your weapon"
+            GameTooltip:AddLine((combat() and "For " .. where .. ". In a fight this does not say if it is on." or left == nil and "For " .. where .. ". The game does not say if it is on." or left <= 0 and "Nothing is on " .. where .. "."
+                or left == math.huge and "It is on " .. where .. "." or CR.Clock(left) .. " left on " .. where .. ".") .. "  Click: put it on.", 1, 1, 1, true)
+            if def.items then GameTooltip:AddLine(("You carry %d."):format(CR.Count(def.items[b.left])), 1, 1, 1, true) end
+            if def.list[2] then GameTooltip:AddLine("Hold Shift: choose another one.", 0.6, 0.6, 0.6, true) end
+            GameTooltip:Show()
+            return
+        end
         GameTooltip:AddLine((left == nil and "On you. In a fight the game hides if it is up." or left <= 0 and "It is gone." or left == math.huge and "It is on you." or CR.Clock(left) .. " left.") .. "  Click: cast it.", 1, 1, 1, true)
         if def.list[2] then GameTooltip:AddLine("Hold Shift: choose another one.", 0.6, 0.6, 0.6, true) end
         GameTooltip:Show()
@@ -658,7 +742,7 @@ function CR.MenuLines(b)
     if def.kind == "self" then
         if not def.list[2] then return out end               -- (one spell: nothing to choose)
         local now = CR.PickOf(def.key, def.list)
-        for _, s in ipairs(def.list) do out[#out + 1] = { tex(s), s, s == now and "chosen" or "", pick = { def.key, s }, on = s == now } end
+        for _, s in ipairs(def.list) do out[#out + 1] = { def.items and CR.Bottle(def.items[s]) or tex(s), s, s == now and "chosen" or "", pick = { def.key, s }, on = s == now } end
         return out
     end
     local fam = def.fam
@@ -733,7 +817,20 @@ function CR.MenuEnter(b) pcall(CR.Show, b) end
 CR.events = CreateFrame("Frame")
 CR.EVENTS = { "MODIFIER_STATE_CHANGED", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED" }
 function CR.On() return RD.Sw("cbtns") or RD.Sw("ctimers") end
+--- What is on your weapon says so itself; a poison also hangs on your bags. Heard only while one of them is ticked and has its place here.
+function CR.Hands()
+    local hand, bag = false, false
+    if RD.Sw("cbtns") and RD.Sw("selfrow") and RD.Sw("buffwatch") and NS.RI then
+        for _, e in ipairs(NS.RI.Plan()) do if e.hand then hand, bag = true, bag or e.items end end
+    end
+    return hand, bag
+end
 function CR.Listen()
+    local hand, bag = CR.Hands()
+    CR.hands = hand
+    NS.Hear(CR.events, "WEAPON_ENCHANT_CHANGED", hand)
+    NS.Hear(CR.events, "WEAPON_SLOT_CHANGED", hand)
+    NS.Hear(CR.events, "BAG_UPDATE_DELAYED", bag)
     local on = CR.On() and true or false
     if on == CR.listening then return on end
     CR.listening = on
@@ -755,8 +852,26 @@ CR.events:SetScript("OnEvent", function(_, e, key, down)
         CR.Seed()
         CR.Aim()
         CR.PaintTimers()
-    end
+        if CR.hands then CR.Again() end
+    elseif e == "WEAPON_ENCHANT_CHANGED" or e == "WEAPON_SLOT_CHANGED" or e == "BAG_UPDATE_DELAYED" then CR.Again() end
 end)
+--- Your weapon or your bags changed: one look, a moment later. A first poison (or the last one gone) lays the deck out again.
+function CR.Again()
+    if CR.soon or combat() then return false end
+    CR.soon = true
+    local function go()
+        CR.soon = nil
+        if combat() or not RD.Sw("cbtns") then return end
+        local RU = NS.RU
+        if RU and RU.On() then if RU.BarsCheck() ~= "waits" then CR.Aim() end return end      -- (the mini action bars know which buttons they laid out)
+        local want, shown, same = CR.Buttons(), 0, true
+        for _, def in ipairs(want) do local b = CR.btn[def.key] if b and b:IsShown() then b.def = def else same = false end end
+        for _, b in pairs(CR.btn) do if b:IsShown() and b.def and b.def.kind ~= "give" then shown = shown + 1 end end
+        if same and shown == #want then CR.Aim() elseif RD.Active and RD.Active() then RD.Arm() end
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(CR.WAIT, go) else go() end
+    return true
+end
 
 --- A buff may have changed (Buffs.lua's events and beat): the buttons looked at once, a moment later. Out of a fight, and
 --- only while a button shows.

@@ -16638,6 +16638,146 @@ do
             RI.DB().list, RD.Sw = list, sw0
         end
 
+        -- AND EVERY OTHER CLASS (1 Jan 2027: "what we did for the warlock lets do for the other classes"): each ticked buff without charges has one button, and nothing is there twice
+        do
+            local RI, EA, TP = NS.RI, NS.EA, NS.TP
+            local fam, list, sw0, arm, active, read = RI.FAM.SHAMAN, RI.DB().list, RD.Sw, RD.Arm, RD.Active, EA.Read
+            local had = { wi = C_Item.GetWeaponEnchantInfo, icon = C_Item.GetItemIconByID, inv = _G.GetInventoryItemID, pas = C_Spell.IsSpellPassive, lvl = _G.UnitLevel, timer = rawget(_G, "C_Timer"), tip = _G.GameTooltip }
+            local ON, LVL = { [0] = {}, [1] = {} }, 60
+            C_Item.GetWeaponEnchantInfo = function(hand) return ON[hand] end
+            C_Item.GetItemIconByID = function(id) return 100000 + id end
+            _G.GetInventoryItemID = function(_, slot) return (slot == 16 or slot == 17) and 5 or nil end
+            _G.UnitLevel = function() return LVL end
+            C_Spell.IsSpellPassive = function(id) local b = BOOK[id - 1000] return b ~= nil and b.name == "Omen of Clarity" end      -- (this book's ids: 1000 + the place)
+            rawset(_G, "C_Timer", nil)
+            RD.Sw = function(k) if k == "buffwatch" then return true end return sw0(k) end
+            local function be(class, book, ticked)
+                for s = 120, 131 do BOOK[s] = nil end
+                for i, name in ipairs(book) do BOOK[119 + i] = { name = name, rank = "Rank 1" } end
+                RI.FAM.SHAMAN = class == "SHAMAN" and fam or RI.FAM[class]
+                RI.DB().list = ticked
+                NS.FM.BookChanged() FU.Forget() NS.FS.passiveById, WEAR.player, ON[0], ON[1], CR.imbued = {}, {}, {}, {}, nil
+                RD.DeckClassRow(W, 100)
+            end
+            local function keys() local o = {} for _, d2 in ipairs(CR.Buttons()) do o[#o + 1] = d2.key end table.sort(o) return table.concat(o, " ") end
+            local IMBUE, OIL, SPELL = 3, 2, 1
+            local function put(hand, kind, left) ON[hand] = { { hasEnchant = true, enchantType = kind, timeLeft = left * 1000, charges = 0, enchantID = 1, enchantIconID = 1 } } end
+            BAGS[8926], BAGS[6947], BAGS[2892], BAGS[3775] = 7, 3, 4, 2
+            local CASES = {
+                { "SHAMAN", { "Water Shield", "Lightning Shield", "Windfury Weapon", "Rockbiter Weapon" }, { "water", "imbue" }, "self_imbue", { self_imbue = "/cast Windfury Weapon" } },
+                { "PRIEST", { "Inner Fire", "Power Word: Fortitude", "Shadowform", "Shadow Protection" }, { "inner", "fort", "form", "shadow" }, "fort self_form self_shadow",
+                  { self_form = "/cast [@player] !Shadowform", self_shadow = "/cast [@player] Shadow Protection" } },
+                { "DRUID", { "Mark of the Wild", "Thorns", "Moonkin Form", "Omen of Clarity" }, { "mark", "thorns", "form", "omen" }, "mark self_form thorns", { self_form = "/cast [@player] !Moonkin Form" } },
+                { "PALADIN", { "Seal of Fury", "Devotion Aura", "Blessing of Might", "Righteous Fury" }, { "seal", "aura", "might", "fury" }, "seal self_aura self_fury self_might",
+                  { self_aura = "/cast [@player] !Devotion Aura", self_might = "/cast [@player] Blessing of Might", self_fury = "/cast [@player] Righteous Fury" } },
+                { "MAGE", { "Frost Armor", "Ice Armor", "Mage Armor", "Arcane Intellect" }, { "armor", "int" }, "int self_armor", { self_armor = "/cast [@player] Mage Armor" } },
+                { "WARLOCK", { "Demon Skin", "Demon Armor", "Soul Link" }, { "armor", "link" }, "self_armor self_link", { self_armor = "/cast [@player] Demon Armor", self_link = "/cast [@player] !Soul Link" } },
+                { "HUNTER", { "Aspect of the Monkey", "Aspect of the Hawk", "Trueshot Aura" }, { "aspect", "trueshot" }, "self_aspect self_trueshot",
+                  { self_aspect = "/cast [@player] !Aspect of the Hawk", self_trueshot = "/cast [@player] Trueshot Aura" } },
+                { "WARRIOR", { "Battle Shout" }, { "shout" }, "self_shout", { self_shout = "/cast [@player] Battle Shout" } },
+                { "ROGUE", { "Poisons" }, { "poison", "poison2" }, "self_poison self_poison2", { self_poison = "/use item:8926\n/use 16", self_poison2 = "/use item:2892\n/use 17" } },
+            }
+            for _, c in ipairs(CASES) do
+                local class = c[1]
+                be(class, { "Attack" }, c[3])
+                ok(#CR.Self() == 0 and keys() == "", class .. ", nothing learned yet: nothing of its own at the bottom", keys())
+                be(class, c[2], c[3])
+                ok(keys() == c[4], class .. ": one button for each, none for what has charges or needs no cast", keys())
+                local seen, twice = {}, nil
+                for _, d2 in ipairs(CR.Buttons()) do for _, s in ipairs(d2.list or { d2.fam and d2.fam.name or CR.Pick(d2.key) }) do if seen[s] and not d2.items then twice = s end seen[s] = true end end
+                for _, e in ipairs(RI.Plan()) do if e.charges and seen[RI.Spell(e)] then twice = RI.Spell(e) end end
+                ok(not twice, class .. ": nothing stands twice", twice)
+                for key, m in pairs(c[5]) do
+                    local b = CR.btn[key]
+                    ok(b and b:IsShown() and b:GetAttribute("*macrotext1") == m and b.picTex ~= nil, class .. ": " .. key .. " casts it", b and b:GetAttribute("*macrotext1"))
+                    local e, calm = b.def.entry, b.def.entry.calm
+                    ok(b.judge == (not calm and "red" or nil) and b.unit == "player", class .. ": " .. key .. " gone: " .. (calm and "bright, no edge" or "red"), b.judge)
+                    if e.hand then put(e.hand, IMBUE, 1700) else WEAR.player[next(RI.Ids(e))] = GetTime() + 1700 end
+                    FU.Forget() CR.Aim()
+                    ok(b.judge == nil and b.unit == nil, class .. ": " .. key .. " on: no edge", b.judge)
+                end
+            end
+            be("DRUID", { "Omen of Clarity" }, { "omen" })
+            ok(#CR.Self() == 0, "a passive has nothing to cast: no button")
+            be("PALADIN", { "Blessing of Wisdom", "Blessing of Might", "Blessing of Kings" }, { "wisdom" })
+            RI.Pick("kings", true) ok(keys() == "self_kings", "one blessing of yours on you: ticking another one puts the first out", keys())
+            be("PALADIN", { "Seal of Wisdom", "Seal of Fury" }, { "seal" })
+            ok(keys() == "seal" and CR.Pick("seal") == "Seal of Wisdom" and #CR.MenuLines(CR.btn.seal) == 2, "the seal has the button it always had; Seal of Fury is in its menu")
+            BOOK[120] = nil BOOK[121] = { name = "Trueshot Aura", rank = "Rank 1" }
+            local want = RI.Ids(RI.FAM.HUNTER[2]) ok(want[1299346] and want[1299348] and want[19506], "Trueshot Aura: the two new low ranks count")
+
+            -- a buff you give has its button there; switched off there and ticked here, one of your own
+            be("PRIEST", { "Shadow Protection" }, { "shadow" })
+            local df = NS.DB() local kf = df.buffFam df.buffFam = { shadow = true }
+            ok(keys() == "shadow", "given to others: that button, not a second one", keys()) df.buffFam = kf
+
+            -- ON THE WEAPON: what the game says, and nothing else
+            be("SHAMAN", { "Windfury Weapon", "Rockbiter Weapon" }, { "imbue" })
+            local w = CR.btn.self_imbue
+            local function look() CR.Aim() return w.judge end
+            put(0, IMBUE, 300) ok(look() == "amber", "its last tenth: amber", w.judge)
+            CR.imbued = nil put(0, OIL, 1500) ok(look() == nil and w.unit == nil, "only an oil there, and no imbue ever seen: it does not know, so no edge", w.judge)
+            put(0, IMBUE, 3000) look() put(0, OIL, 1500) ok(look() == "red", "an imbue was seen: an oil alone is not one", w.judge)
+            ON[0] = { { hasEnchant = true, enchantType = OIL, timeLeft = 9000 }, { hasEnchant = true, enchantType = IMBUE, timeLeft = 3000000 } } ok(look() == nil, "both on: no edge", w.judge)
+            put(0, SPELL, 0) ok(look() == "red", "an enchanter's work is not it", w.judge)
+            ON[0] = { { hasEnchant = secret(), enchantType = secret(), timeLeft = secret() } } ok(look() == nil and w.unit == nil, "hidden: never called gone", w.judge)
+            ON[0] = secret() ok(look() == nil and w.unit == nil, "all of it hidden: the same", w.judge)
+            ON[0] = {} C_Item.GetWeaponEnchantInfo = function() error("no") end ok(look() == nil, "the game refuses: no edge")
+            C_Item.GetWeaponEnchantInfo = nil ok(look() == nil, "a game without the question: no edge")
+            C_Item.GetWeaponEnchantInfo = function(hand) return ON[hand] end
+            _G.GetInventoryItemID = function() return nil end ok(look() == nil, "no weapon in the hand: nothing to put it on, no edge")
+            _G.GetInventoryItemID = function(_, slot) return (slot == 16 or slot == 17) and 5 or nil end
+            ok(#CR.MenuLines(w) == 2, "the other ones on Shift") CR.SetPick("self_imbue", "Rockbiter Weapon")
+            ok(w:GetAttribute("*macrotext1") == "/cast Rockbiter Weapon", "chosen: that one", w:GetAttribute("*macrotext1")) CR.SetPick("self_imbue", nil)
+            local hear = CR.events
+            ok(hear:IsEventRegistered("WEAPON_ENCHANT_CHANGED") and hear:IsEventRegistered("WEAPON_SLOT_CHANGED") and not hear:IsEventRegistered("BAG_UPDATE_DELAYED"), "the weapon is listened to, a shaman's bags are not")
+            put(0, IMBUE, 3000) hear:GetScript("OnEvent")(hear, "WEAPON_ENCHANT_CHANGED") ok(w.judge == nil, "it went on: seen at once") ON[0] = {} hear:GetScript("OnEvent")(hear, "WEAPON_ENCHANT_CHANGED") ok(w.judge == "red", "it ran out: red")
+            put(0, IMBUE, 3000) STATE.inCombat = true hear:GetScript("OnEvent")(hear, "WEAPON_ENCHANT_CHANGED") ok(w.judge == "red" and not CR.soon, "in a fight: nothing is touched")
+            STATE.inCombat = false hear:GetScript("OnEvent")(hear, "PLAYER_REGEN_ENABLED") ok(w.judge == nil, "after it: looked at")
+
+            -- A ROGUE'S BOTTLES
+            be("ROGUE", { "Poisons" }, { "poison", "poison2" })
+            local p, p2 = CR.btn.self_poison, CR.btn.self_poison2
+            ok(hear:IsEventRegistered("BAG_UPDATE_DELAYED"), "a poison hangs on your bags: listened to")
+            ok(p.picTex == 108926 and #CR.MenuLines(p) == 3 and CR.MenuLines(p)[1][1] == 108926, "the picture of the bottle; the three kinds in the bags on Shift", #CR.MenuLines(p))
+            local said = {}
+            _G.GameTooltip = setmetatable({ AddLine = function(_, t) said[#said + 1] = t end }, { __index = function() return function() end end })
+            CR.Tip(p2) ok(table.concat(said, "|"):find("Nothing is on your off hand weapon.", 1, true) and table.concat(said, "|"):find("You carry 4.", 1, true), "the words: which weapon, how many you carry", table.concat(said, "|"))
+            _G.GameTooltip = had.tip
+            LVL = 27 CR.Again() ok(p:GetAttribute("*macrotext1") == "/use item:6947\n/use 16" and p2:GetAttribute("*macrotext1") == "/use item:6947\n/use 17", "level 27: only what you can use", p2:GetAttribute("*macrotext1")) LVL = 60
+            local laid = 0
+            RD.Arm, RD.Active = function() laid = laid + 1 end, function() return true end
+            hear:GetScript("OnEvent")(hear, "BAG_UPDATE_DELAYED") ok(laid == 0 and p:GetAttribute("*macrotext1") == "/use item:8926\n/use 16", "the bags changed, the buttons did not: no new layout")
+            EA.Read = function() return { { key = "a", kind = "weapon", ids = { 8926 } }, { key = "b", kind = "offhand", ids = { 2892 } }, { key = "c", kind = "bag", ids = { 17026 } } }, "phone" end
+            EA.Forget() ok(#EA.Rows() == 1 and EA.Rows()[1].id == 17026, "the consumes row leaves the poisons to these buttons", #EA.Rows())
+            RI.DB().list = { "poison" } EA.Forget() ok(#EA.Rows() == 2, "only one hand has a button: the other poison stays there", #EA.Rows())
+            RD.SetSw("selfrow", false) EA.Forget() ok(#EA.Rows() == 3, "no buttons: all of them") RD.SetSw("selfrow", true) laid = 0
+            RI.DB().list = { "poison", "poison2" }
+            BAGS[8926], BAGS[6947], BAGS[2892], BAGS[3775] = nil, nil, nil, nil
+            ok(#CR.Self() == 0, "no poison in the bags: no button, it could do nothing")
+            hear:GetScript("OnEvent")(hear, "BAG_UPDATE_DELAYED") ok(laid == 1, "the last one is gone: laid out again", laid)
+            do      -- the mini action bars keep their own list: they are asked, and a button that stayed is looked at
+                local RU, aims = NS.RU, 0
+                local on, check, aim = RU.On, RU.BarsCheck, CR.Aim
+                RU.On, CR.Aim = function() return true end, function() aims = aims + 1 end
+                RU.BarsCheck = function() return "waits" end CR.Again() local w0 = aims
+                RU.BarsCheck = function() return "same" end CR.Again()
+                ok(w0 == 0 and aims == 1 and laid == 1, "on the mini action bars: they decide about a new layout", aims)
+                RU.On, RU.BarsCheck, CR.Aim = on, check, aim
+            end
+            EA.Read = read EA.Forget()
+            RD.Arm, RD.Active = arm, active
+
+            be("MAGE", { "Mage Armor" }, { "armor" })
+            ok(not hear:IsEventRegistered("WEAPON_ENCHANT_CHANGED") and not hear:IsEventRegistered("BAG_UPDATE_DELAYED"), "a class with nothing on its weapon: not listened to")
+            C_Item.GetWeaponEnchantInfo, C_Item.GetItemIconByID, _G.GetInventoryItemID, C_Spell.IsSpellPassive, _G.UnitLevel = had.wi, had.icon, had.inv, had.pas, had.lvl
+            rawset(_G, "C_Timer", had.timer)
+            RI.FAM.SHAMAN, RI.DB().list, RD.Sw, CR.imbued, NS.FS.passiveById = fam, list, sw0, nil, {}
+            for s = 120, 131 do BOOK[s] = nil end
+            BOOK[128] = { name = "Seal of Wisdom", rank = "Rank 3" } BOOK[130] = { name = "Lay on Hands", rank = "Rank 3" }
+            NS.FM.BookChanged() FU.Forget() RD.DeckClassRow(W, 100)
+        end
+
         -- off again: the row goes, nothing heard
         RD.SetSw("cbtns", false) RD.SetSw("ctimers", false)
         ok(RD.DeckClassRow(W, 100) == 0 and not sl:IsShown() and not CR.box["Lay on Hands"]:IsShown() and not CR.listening,
@@ -27369,6 +27509,14 @@ end)()
             RD.SetSw("selfrow", true) RD.SetSw("cbtns", cb and true or false)
             TB.more.buffs = true ok(not line("buffs", "toptall"), "no size for a button that is not there") TB.more.buffs = nil
             RI.All = kAll TB.Show("buffs") ok(line("buffs", "missing=top"), "with charges: offered")
+            local kSelf, tp = NS.CR.Self, RD.Sw("toprow")       -- (a priest: Inner Fire on top, Shadowform at the bottom)
+            NS.CR.Self = function() return { { kind = "self", key = "self_form", entry = { key = "form" }, list = { "Shadowform" }, fam = { name = "Shadowform" } } } end
+            RD.SetSw("cbtns", false) RD.SetSw("selfrow", false)
+            press("missing=top") ok(RD.Sw("toprow") and RD.Sw("selfrow") and RD.Sw("cbtns") and TB.BY.missing.get() == "top", "both kinds: a button for each")
+            press("missing=none") ok(not RD.Sw("toprow") and not RD.Sw("selfrow") and RD.Sw("cbtns"), "nothing: neither of them")
+            NS.CR.Self = function() return {} end
+            press("missing=top") ok(RD.Sw("toprow") and not RD.Sw("selfrow"), "charges only: the other switch is not touched")
+            NS.CR.Self = kSelf RD.SetSw("selfrow", true) RD.SetSw("cbtns", cb and true or false) RD.SetSw("toprow", tp)
         end
         TB.more.buffs = true
         local kOpt = RI.Get("look")

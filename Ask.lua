@@ -44,7 +44,7 @@ local function timers()
 end
 local function buffs()
     local out = {}
-    for _, d in ipairs(CR.Buttons()) do out[#out + 1] = spellTex(d.fam and d.fam.name or CR.Pick(d.key)) end
+    for _, d in ipairs(CR.Buttons()) do out[#out + 1] = d.icon or spellTex(d.fam and d.fam.name or CR.Pick(d.key)) end
     return out
 end
 local function eats()

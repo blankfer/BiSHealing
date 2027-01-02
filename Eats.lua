@@ -131,6 +131,7 @@ function EA.Rows()
     if combat() then return EA.list, EA.from end
     local held = {}
     if RD.Sw("tools") then for _, k in ipairs({ "potion", "fuel", "rations" }) do if RD[k] and RD[k].item then held[RD[k].item] = true end end end
+    local mine = NS.CR and NS.CR.Poisons() or {}              -- (a rogue's poison has its button: ClassRow.lua)
     local rows, from = EA.Read()
     local out, had, met = {}, {}, {}
     for _, e in ipairs(EA.list) do had[e.key] = e end
@@ -141,7 +142,7 @@ function EA.Rows()
         e.id = nil
         local taken
         for _, id in ipairs(e.ids) do
-            if held[id] then taken = true end
+            if held[id] or mine[e.kind] and mine[e.kind][id] then taken = true end
             if not e.id and EA.Count(id) > 0 then e.id = id end
         end
         if taken then return end
