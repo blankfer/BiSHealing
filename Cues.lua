@@ -451,16 +451,19 @@ end
 function CU.SetSound(key, id)
     if not CU.BY[key] or not known(CU.SOUNDS, id) then return nil end
     CU.DB().sound[key] = id
+    if NS.HR then NS.HR.FromCue(key) end
     return CU.Apply()
 end
 function CU.SetVoice(key, id)
     if not CU.BY[key] or not known(CU.VOICES, id) then return nil end
     CU.DB().voice[key] = id
+    if NS.HR then NS.HR.FromCue(key) end
     return CU.Apply()
 end
 function CU.Default(key)
     local c = CU.DB()
     c.look[key], c.sound[key], c.voice[key] = nil, nil, nil
+    if NS.HR then NS.HR.FromCue(key) end
     return CU.Apply()
 end
 --- Move a cue one place up (-1) or down (+1) among the cues the card lists: its square moves with it (a cue another
@@ -521,11 +524,13 @@ function CU.Say(key, unit, force)
     local q = CU.BY[key]
     if not q or (not force and not CU.On(key)) then return false end
     local s, v = CU.Sound(key), CU.Voice(key)
-    if s == "off" and v == "off" then return false end
+    local hand = not force and NS.HR and NS.HR.Folded()       -- (the page of sounds: what stands there is heard, and nothing else)
+    if not hand and s == "off" and v == "off" then return false end
     local t = GetTime and GetTime() or 0
     local k = key .. ":" .. tostring(unit or "")
     if not force and CU.spoke[k] and t - CU.spoke[k] < CU.EVERY then return false end
     CU.spoke[k] = t
+    if hand then return NS.HR.Words(key, unit) end
     local played = CU.Play(s)
     local spoke = CU.Speak(q, v, unit)
     return played or spoke
@@ -546,6 +551,10 @@ function CU.Speak(q, v, unit)
 end
 --- "Hellfire, Tin": the first name in normal case (an all-caps name is spelled out letter by letter by the voice).
 function CU.Named(words, unit)
+    local name = CU.First(unit)
+    return name and words .. ", " .. name or words
+end
+function CU.First(unit)
     local name
     if type(unit) == "string" and GetUnitName then
         local ok, n = pcall(GetUnitName, unit, false)
@@ -554,8 +563,7 @@ function CU.Named(words, unit)
     elseif type(unit) == "string" and unit ~= "" and not unit:match("^%l+%d*$") then
         name = unit                                       -- (the card's TRY hands a plain name)
     end
-    if type(name) == "string" and name ~= "" then return words .. ", " .. name end
-    return words
+    return type(name) == "string" and name ~= "" and name or nil
 end
 
 -- THE DECK'S SWITCHES read and write here (one truth). Wrapped once Radar.lua is in.
@@ -574,6 +582,7 @@ function CU.Wrap()
         if key == "hellvoice" then
             CU.DB().voice.hell = on and (CU.BY.hell.voice) or "off"
             if on then CU.DB().on.hell = true end              -- (a voice without its warning says nothing)
+            if NS.HR then NS.HR.FromCue("hell") end
             return RD.SwApply()
         end
         return setSw(key, on)
@@ -810,6 +819,7 @@ function CU.Import(s)
     local RD = NS.RD
     if type(t.raid) == "table" and RD and RD.SetRaidSettings then pcall(RD.SetRaidSettings, t.raid) end
     if t.deck and NS.TB and NS.TB.Take then NS.TB.Take(t.deck) end
+    if NS.HR then for _, q in ipairs(CU.LIST) do NS.HR.FromCue(q.key) end end
     CU.Apply()
     return n
 end

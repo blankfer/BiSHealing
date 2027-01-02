@@ -1635,6 +1635,64 @@ function ST.Classes()
     put("sorted", "The soonest first, by the game", ST.Sorted)
     return out
 end
+--- The page of sounds, for the probe (2 Jan 2027): every clip tried on the game (let go of at once: a tick, no noise), every name read, then the page
+--- with pretend picks. Nothing of yours is touched: HR.DB and the handing over are swapped while it stands.
+function ST.Sounds()
+    local HR, SP, TB = NS.HR, NS.SP, NS.TB
+    local out, was = {}, { SP.sel, SP.tab, SP.shelf, SP.q, TB.page }
+    local function put(id, title, wait, stage, say)
+        out[#out + 1] = { id = id, title = title, wait = wait, Say = say, Stage = stage,
+            Clear = function()
+                if ST.tries then ST.tries:SetScript("OnUpdate", nil) end
+                TB.Close() unswap()
+                SP.sel, SP.tab, SP.shelf, SP.q, TB.page = was[1], was[2], was[3], was[4], was[5]
+            end }
+    end
+    local function page(sel, tab, shelf, q)
+        if fight() then return nil, "in a fight" end
+        local db = { v = 1, folded = 1, order = {}, by = {} }
+        swap(HR, "DB", function() return db end) swap(HR, "Arm", function() return 0 end) swap(HR, "Listen", function() end)
+        for i, id in ipairs({ 1949, 139, 12294, 8936 }) do
+            local e = HR.Spell(id)
+            if e then db.order[#db.order + 1] = e.name db.by[e.name] = { id = id, ids = e.ids, kind = e.kind, when = "on", who = "all", words = i == 2 and { "name", "spell" } or { "name" }, clip = i > 1 and 569222 or nil } end
+        end
+        db.order[#db.order + 1] = "#gone" db.by["#gone"] = { moment = "gone", when = "on", who = "all", words = {} }
+        SP.sel, SP.tab, SP.shelf, SP.q = sel == "#gone" and sel or sel and (HR.Spell(sel) or {}).name, tab, shelf or "Popular", q or ""
+        if not TB.Show("sound") then return nil, "no glass in the game" end
+        return TB.f
+    end
+    local function cut() local ok, c = pcall(TB.Cut, TB.f) return ok and (#c > 0 and "cut: " .. table.concat(c, " | ") or "no word cut") or "could not look" end
+    local n, no = 0, {}
+    put("clips", "Every clip tried on the game", 4, function()
+        local all = HR.Clips()
+        n, no = 0, {}
+        ST.tries = ST.tries or CreateFrame("Frame", nil, UIParent)
+        ST.tries:SetScript("OnUpdate", function(f)
+            for _ = 1, 8 do
+                n = n + 1
+                local c = all[n]
+                if not c then n = #all f:SetScript("OnUpdate", nil) return end
+                local ok, plays, h = pcall(PlaySoundFile, c[3], "Master")
+                if not (ok and plays) then no[#no + 1] = c[2] .. " " .. c[3] elseif h and StopSound then pcall(StopSound, h) end
+            end
+        end)
+        return ST.tries
+    end, function() return ("%d clips tried, %d the game does not play"):format(n, #no), #no > 0 and table.concat(no, ", ", 1, math.min(#no, 30)) or nil end)
+    local ms, short
+    put("names", "Every name of a buff or debuff", 0.3, function()
+        HR.by, HR.list, HR.at, HR.full = nil, nil, nil, nil
+        local t = debugprofilestop and debugprofilestop()
+        HR.Fill(true)
+        ms = t and debugprofilestop() - t or nil short = 0
+        for _, id in ipairs(HR.nums) do local a = HR.Short(id) if not a then short = short + 1 end end
+        return UIParent
+    end, function() return ("%d numbers, %d names, %d without one, %.0f ms in one go"):format(#HR.nums, #HR.list, short or 0, ms or 0) end)
+    for _, z in ipairs({ { "page", "The page: a clip and words", 139, "sounds" }, { "page-buffs", "What stands on you", 1949, "buffs" }, { "page-typed", "Typed: shield", 12294, "buffs", nil, "shield" }, { "page-moments", "The moments", "#gone", "moments" },
+                         { "page-bags", "Your bags", 139, "bags" }, { "page-shelf", "Another shelf", 139, "sounds", "Creatures" }, { "page-new", "Nothing on it yet", nil, "buffs" } }) do
+        put(z[1], z[2], 1, function() return page(z[3], z[4], z[5], z[6]) end, function() return cut() end)
+    end
+    return out
+end
 --- The probe deck's list: like ST.Shots, with Say() = the lines to note down.
 function ST.Probes()
     local out = {}

@@ -569,8 +569,26 @@ local function opened(page, key, more)
     end
 end
 for _, z in ipairs({ { "frames" }, { "frames", "colour" }, { "frames", "colours", true }, { "layout" }, { "controls" }, { "bars" }, { "bars", nil, true }, { "bars", "trinknames" }, { "buffs" }, { "buffs", "watch" }, { "buffs", "rip" }, { "buffs", nil, true },
-                     { "combat" }, { "combat", nil, true }, { "sound" }, { "sound", "cuesound" }, { "connected" }, { "general" }, { "general", "reset" } }) do
+                     { "combat" }, { "combat", nil, true }, { "sound" }, { "connected" }, { "general" }, { "general", "reset" } }) do
     SC[#SC + 1] = { "tab-" .. z[1] .. (z[2] and "-" .. z[2] or "") .. (z[3] and "-more" or ""), opened(z[1], z[2], z[3]), 2 }
+end
+-- the page of sounds (2 Jan): something on the box, each drawer
+for _, z in ipairs({ { "sounds", "sounds" }, { "sounds-more", "sounds", "Creatures" }, { "sounds-buffs", "buffs" }, { "sounds-typed", "buffs", nil, "re" }, { "sounds-moments", "moments" }, { "sounds-bags", "bags" } }) do
+    SC[#SC + 1] = { z[1], function()
+        local N = { [1949] = "Hellfire", [139] = "Renew", [774] = "Rejuvenation", [8936] = "Regrowth", [12294] = "Mortal Strike", [118] = "Polymorph", [17] = "Power Word: Shield", [1022] = "Blessing of Protection", [10060] = "Power Infusion",
+            [29166] = "Innervate", [2825] = "Bloodlust", [974] = "Earth Shield", [16177] = "Ancestral Fortitude", [1044] = "Blessing of Freedom", [5782] = "Fear", [853] = "Hammer of Justice", [15487] = "Silence", [1714] = "Curse of Tongues",
+            [348] = "Immolate", [589] = "Shadow Word: Pain", [2094] = "Blind", [7386] = "Sunder Armor", [17626] = "Flask of the Titans", [17628] = "Supreme Power" }
+        C_Spell = setmetatable({ GetSpellName = function(id) return N[id] end, GetSpellTexture = function() return 134400 end }, { __index = C_Spell })
+        NSX.HR.BuffOfItem = function(id) return id > 0 and 17628 or nil end
+        NSX.SP.Bags = function() return { { t = "item", v = 1, word = "Flask of Supreme Power", pic = 134400 }, { t = "item", v = 2, word = "Talisman of Ephemeral Power", pic = 134400 } } end
+        tablet("sound", function() NSX.DB().radar.heard = { v = 1, folded = 1 } end)
+        local HR, SP = NSX.HR, NSX.SP
+        for _, id in ipairs({ 1949, 139, 12294 }) do HR.Add(HR.Spell(id)) end
+        HR.Add(HR.MOMENT.gone) HR.Add(HR.MOMENT.next)
+        HR.Put("Renew", "clip", 569222) HR.Put("Renew", "name") HR.Put("Renew", "spell")
+        SP.sel, SP.tab, SP.shelf, SP.q = "Renew", z[2], z[3] or "Popular", z[4] or ""
+        NSX.TB.Paint()
+    end, 2 }
 end
 SC[#SC + 1] = { "tab-find", function() tablet("frames") NSX.TB.f.find:SetText("mana") NSX.TB.Look4("mana") end, 2 }
 SC[#SC + 1] = { "tab-share", function() tablet("frames") NSX.TB.ShareShow("export") end, 2 }

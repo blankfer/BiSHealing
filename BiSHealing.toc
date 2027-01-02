@@ -61,6 +61,9 @@ Burn.lua
 Reveal.lua
 # BiS Cues: one card for every cue - its look, its sound, its place in the cue row; the import string
 Cues.lua
+AuraBook.lua
+SoundBook.lua
+Heard.lua
 Trinkets.lua
 # the known debuffs: what a healer does about each (heal past, don't dispel, dispel, heals weaker), as data
 Debuffs.lua
@@ -133,6 +136,7 @@ First.lua
 Tablet.lua
 # its other pages: cues, debuffs, your own buffs, trinkets and the rest of the options (29 Dec)
 Pages.lua
+SoundPage.lua
 # the pictures for the page, with the painting behind them (/studio only gallery): what stands on each of them.
 StudioGallery.lua
 # last before the UI-only files: BiSHealingAPI, for other addons (playbook 5a)

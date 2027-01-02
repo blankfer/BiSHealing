@@ -116,6 +116,10 @@
 --       -> the same shape with Wrong(): the deck as every class has it, its spells pretend. Wrong() answers a list of
 --          faults, or nil.
 --
+-- SINCE VERSION 10 (2 Jan 2027):
+--   BiSHealingAPI.StudioShots("sounds") -> the same shape: every clip tried on the game, every name read, the page of sounds.
+--   BiSHealingAPI.BuffOf(item)   -> the buff or debuff an item leaves: its name, its spell number, "buff" or "debuff"; nil = none.
+--
 -- EVENTS (since version 1). Each callback is pcalled: a listener's error stays its own.
 --   "BiSHealing_BindsChanged"  fn(event) - the player changed a bind (dropped, cleared, stepped a
 --                              rank). Ask Binds() for the new ones.
@@ -125,7 +129,7 @@
 local _, NS = ...
 NS = NS or {}
 
-local API = { major = 1, version = 9 }
+local API = { major = 1, version = 10 }
 BiSHealingAPI = API
 
 local EVENTS = { BiSHealing_BindsChanged = true, BiSHealing_TankChanged = true, BiSHealing_Shown = true }
@@ -326,7 +330,16 @@ function API.StudioShots(kind)
     if kind == "probe" then return NS.Studio.Probes() end
     if kind == "tablet" then return NS.TB and NS.TB.Shots() end
     if kind == "classes" then return NS.Studio.Classes() end
+    if kind == "sounds" then return NS.Studio.Sounds() end
     return NS.Studio.Shots()
+end
+
+--- (version 10, 2 Jan 2027) An item -> the buff or debuff it leaves: its name, its spell number, "buff" or "debuff". A trinket that sets
+--- one off by itself counts. nil = it leaves none, or there is no such item.
+function API.BuffOf(item)
+    local ok, e = pcall(function() return NS.HR.OfItem(tonumber(item) or type(item) == "string" and item:match("item:(%d+)")) end)
+    if not (ok and e) then return nil end
+    return e.name, e.id, e.kind
 end
 
 function API.Tank()

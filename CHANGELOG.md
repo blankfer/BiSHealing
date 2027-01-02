@@ -1,5 +1,14 @@
 # BiS Healing
 
+## Unreleased
+
+- **Power Word: Sense.** How do you want to be told? The Sound page became this. Pull any buff or debuff onto the box, then pull a sound onto it: a clip out of nearly 300, the name of who has it, the spell. There is a search through every buff and debuff in the game, and an item works too: a trinket or a flask knows which buff it gives
+- **In a fight as well.** The game itself plays the clip, so it can sound when the game hides the buff from addons. The page says for each one what you hear in a fight
+- **One page for all sounds.** Your best next heal, a buff of yours that is gone, three Chain Heal crits, Mortal Strike on somebody: they stand beside the buffs now. What you had picked comes over by itself
+- **A button for your own buffs, for every class.** With the buffs you give, on the mini action bars: armor, aspects, auras, poisons. A red edge when one is gone
+- **Each class keeps its own ticks.** What you tick for your paladin no longer takes your warlock's away
+- **No false red.** When the game hides a buff it is not called missing, and the red goes as soon as you cast it again. Oath of Light counts a full hour
+
 ## 2.0.1
 
 - **The numbers that pop start off now.** That's the hits and heals beside you, the number under each person, "Hit, and no heal yet" and "A spell is ready, big". They were on for everybody in 2.0.0. If you liked them, turn them on in the settings under Combat.
