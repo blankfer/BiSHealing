@@ -393,6 +393,18 @@ local function lit(cures, kick, n)
         end
     end
 end
+-- a warlock whose armor is gone, and the same with it on (ClassRow.lua, your own buffs)
+local function own(left)
+    shaman()
+    local FU, e = NSX.FU, { key = "armor", word = "Armor", any = NSX.RI.FAM.WARLOCK[1].any }
+    NSX.CR.Self = function() return { { kind = "self", key = "self_armor", entry = e, list = { "Demon Armor", "Demon Skin" }, fam = { key = "self_armor", word = "Armor", who = "self", ids = {}, learn = {}, name = "Demon Armor" } } } end
+    FU.Left = function() return left, 1800 end
+    RD.SetSw("cbtns", true)
+    RD.Arm()
+    NSX.CR.Aim()
+end
+SC[#SC + 1] = { "ownbuff-gone", function() own(0) end, 3 }
+SC[#SC + 1] = { "ownbuff-on", function() own(1500) end, 3 }
 -- the probe deck's scenes (Studio.lua ST.PROBES), as the game is asked for them
 for _, z in ipairs(NSX.Studio.PROBES) do
     SC[#SC + 1] = { "p-" .. z.id, function() shaman() NSX.FG.anchor = NSX.FG.anchor or CreateFrame("Frame") print(z.Stage()) NSX.RO.Tick(z.id:find("^roll") and 0 or 1) if z.id:find("^roll") then NSX.RO.Tick(z.id == "roll-half" and 1.5 or 0.4) end end, 2 }
