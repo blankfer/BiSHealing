@@ -64,8 +64,17 @@ function RD.Sw(key)
         local d = NS.DB and NS.DB()
         local mine = type(d) == "table" and type(d.radar) == "table" and type(d.radar.sw) == "table" and d.radar.sw or {}
         if mine.rollin == nil then return mine.shieldalarm == true end
+    elseif key == "selfrow" then                             -- (a button for your own buffs: each class its own yes or no)
+        local yes = RI.Mine().selfrow
+        if yes ~= nil then return yes end
     end
     return sw(key)
+end
+local setSw = RD.SetSw
+function RD.SetSw(key, on)
+    if key ~= "selfrow" then return setSw(key, on) end
+    RI.Mine(true).selfrow = on and true or false
+    return RD.SwApply()
 end
 
 -- ------------------------------------------------------------------ what each class keeps on itself
@@ -102,6 +111,20 @@ function RI.DB()
     if type(d.radar) ~= "table" then d.radar = {} end
     if type(d.radar.rollin) ~= "table" then d.radar.rollin = {} end
     return d.radar.rollin
+end
+--- WHAT EACH CLASS KEEPS FOR ITSELF (2 Jan 2027: the saved file is one for all your characters, so a paladin's ticks took a
+--- warlock's away): `by[class]` = { list = the ticks in order, selfrow = true / false, toprow = false (TopRow.lua) }. nil = never touched.
+function RI.Mine(write)
+    local db, c = RI.DB(), class() or "?"
+    if type(db.by) ~= "table" then
+        if not write then return {} end
+        db.by = {}
+    end
+    if type(db.by[c]) ~= "table" then
+        if not write then return {} end
+        db.by[c] = {}
+    end
+    return db.by[c]
 end
 local function family(e) return e.fam and NS.FU and NS.FU.Family and NS.FU.Family(e.fam) or nil end
 local function spells(e) local f = family(e) return e.any or f and { f.name } or {} end
@@ -168,13 +191,24 @@ function RI.Start()
     for _, e in ipairs(all) do for _, s in ipairs(spells(e)) do if s == name then return { e.key } end end end
     return all[1] and { all[1].key } or {}
 end
+--- The ticks of your class. None yet: what the one list for everybody had for it (until 2 Jan 2027; it stays in the file as it was),
+--- and if that names nothing of your class, what it starts with.
+local function ticked()
+    local list = RI.Mine().list
+    if type(list) == "table" then return list end
+    local old, out, has = RI.DB().list, {}, {}
+    for _, e in ipairs(RI.FAM[class() or ""] or {}) do has[e.key] = true end
+    for _, e in ipairs(RI.All()) do has[e.key] = true end
+    for _, k in ipairs(type(old) == "table" and old or {}) do if has[k] then out[#out + 1] = k end end
+    return out[1] and out or RI.Start()
+end
 --- Your picks, the most important first: { entry, ... }, only what you can cast.
 function RI.Plan()
-    local by, out, list = {}, {}, RI.DB().list
+    local by, out, list = {}, {}, nil
     if RI.over and RI.over.list then list = {} for i, e in ipairs(RI.All()) do list[i] = e.key end end
     for _, e in ipairs(RI.All()) do by[e.key] = e end
     local worn = {}                                          -- (`one`: only one of these can be on you, so only the first in the list is asked for)
-    for _, k in ipairs(type(list) == "table" and list or RI.Start()) do
+    for _, k in ipairs(list or ticked()) do
         local e = by[k]
         if e and #out < RI.MOST and (RI.over or not (e.one and worn[e.one])) then
             out[#out + 1] = e
@@ -184,8 +218,8 @@ function RI.Plan()
     return out
 end
 local function keys()
-    local list, out = RI.DB().list, {}
-    for i, k in ipairs(type(list) == "table" and list or RI.Start()) do out[i] = k end
+    local out = {}
+    for i, k in ipairs(ticked()) do out[i] = k end
     return out
 end
 function RI.InPlan(key) for i, k in ipairs(keys()) do if k == key then return i end end return nil end
@@ -195,29 +229,35 @@ function RI.Pick(key, on)
     RI.over = nil
     local list, i = keys(), RI.InPlan(key)
     if on and not i then
-        if #RI.Plan() >= RI.MOST then return nil, RI.MOST .. " is the most: take one out first" end
-        local one
+        local one, same = nil, {}
         for _, e in ipairs(RI.All()) do if e.key == key then one = e.one end end
-        if one then                                          -- the other shield goes out: you can wear one
-            for _, e in ipairs(RI.All()) do
-                if e.one == one and e.key ~= key then for j = #list, 1, -1 do if list[j] == e.key then list[j] = key i = j end end end
+        for _, e in ipairs(RI.All()) do if one and e.one == one then same[e.key] = true end end
+        for j = #list, 1, -1 do                              -- the other shield goes out: you can wear one. It gives its place, so this fits a full plan too
+            if same[list[j]] then
+                if i then table.remove(list, i) end
+                list[j], i = key, j
             end
         end
-        if not i then list[#list + 1] = key end
+        if not i then
+            if #RI.Plan() >= RI.MOST then return nil, RI.MOST .. " is the most: take one out first" end
+            list[#list + 1] = key
+        end
     elseif not on and i then table.remove(list, i) end
-    RI.DB().list = list
+    RI.Mine(true).list = list
     RI.Build()
     if RD.Sw("cbtns") and RD.Active and RD.Active() then RD.Arm() end      -- (its button comes, goes or changes place: ClassRow.lua)
     return true
 end
---- Up or down in the plan.
+--- Up or down in the plan: past the next one you see (one you cannot cast now is in the list and not on the page).
 function RI.Move(key, by)
     if fight() then return nil, "after the fight" end
     local list, i = keys(), RI.InPlan(key)
-    local to = i and i + by
+    local seen, to = {}, i
+    for _, e in ipairs(RI.All()) do seen[e.key] = true end
+    repeat to = to and to + by until not (to and list[to]) or seen[list[to]]
     if not i or not list[to] then return nil end
     list[i], list[to] = list[to], list[i]
-    RI.DB().list = list
+    RI.Mine(true).list = list
     RI.Build()
     if RD.Sw("cbtns") and RD.Active and RD.Active() then RD.Arm() end      -- (its button comes, goes or changes place: ClassRow.lua)
     return true

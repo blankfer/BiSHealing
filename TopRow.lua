@@ -46,9 +46,19 @@ function RD.Sw(key)
     if key == "toprow" then                                  -- (never touched: whoever has the mini action bars, where its button stood)
         local d = NS.DB and NS.DB()
         local mine = type(d) == "table" and type(d.radar) == "table" and type(d.radar.sw) == "table" and d.radar.sw or {}
+        if RI.Mine().toprow == false then return false end      -- (this class said no)
         if mine.toprow == nil then return RD.Sw("tools") and true or false end
     end
     return sw(key)
+end
+--- "No" is this class's own: a priest without a button on top takes nobody's Water Shield away. "Yes" is for whoever did not say no.
+local setSw = RD.SetSw
+function RD.SetSw(key, on)
+    if key ~= "toprow" then return setSw(key, on) end
+    RI.Mine(true).toprow = nil
+    if on then if not RD.Sw(key) then return setSw(key, true) end
+    else RI.Mine(true).toprow = false end
+    return RD.SwApply()
 end
 
 -- ------------------------------------------------------------------ which

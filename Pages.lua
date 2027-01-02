@@ -142,6 +142,7 @@ function TB.SetHowMuch(how)
         elseif how == "full" and r.sw[k] == false then r.sw[k] = nil end                    -- (as they come: on, or off for what starts off)
     end
     if how == "bare" then r.sw.names = true else r.simple = nil end
+    if how == "full" then RI.Mine(true).toprow = nil end
     RD.SwApply()
 end
 
@@ -301,12 +302,17 @@ put{ key = "watch", opt = "buffwatch", keys = { "buffwatch" }, both = true, name
     end }
 put{ key = "missing", keys = { "toprow", "selfrow", "rollin", "shieldalarm" }, both = true, name = "When one is missing", also = "reminder alarm gone",
     tip = "With charges: a button on top. The others: one at the bottom, red edge when it is gone. Both cast it.",
+    -- `pick` says what each press does, and when you have it already and something is still without a button, that a second press gives it one.
     pick = function()                                        -- (1 Jan 2027: a warlock had "Button on top" picked, and nothing a button could stand for)
         local big, none = { "big", "Big warning", "In the way on purpose, until you cast it." }, { "none", "Nothing" }
         if not RI.Charges() then
             return { { "low", "Button at the bottom", "With the buffs you give, on the mini action bars. Red edge when it is gone." }, big, { "both", "Both" }, none }
         end
-        return { { "top", "Button on top", #NS.CR.Self() > 0 and "The ones without charges: at the bottom, on the mini action bars." or nil }, big, { "both", "Both" }, none }
+        if #NS.CR.Self() == 0 then return { { "top", "Button on top" }, big, { "both", "Both" }, none } end
+        local up, low = RD.Sw("toprow"), RD.Sw("cbtns") and RD.Sw("selfrow")
+        local half = up and not low and "Press again: the ones without charges have no button yet." or low and not up and "Press again: the one with charges has no button yet." or nil
+        return { { "top", "Button on top", up and half or "The ones without charges: at the bottom, on the mini action bars." }, { "low", "Only at the bottom", "The ones without charges. None on top." },
+                 big, { "both", "Both", half }, none }
     end,
     get = function()
         if not RI.Charges() then
@@ -314,11 +320,12 @@ put{ key = "missing", keys = { "toprow", "selfrow", "rollin", "shieldalarm" }, b
             return low and (big and "both" or "low") or big and "big" or "none"
         end
         local up, big = RD.Sw("toprow"), RD.Sw("rollin") or RD.Sw("shieldalarm")
-        return up and (big and "both" or "top") or big and "big" or "none"
+        local low = #NS.CR.Self() > 0 and RD.Sw("cbtns") and RD.Sw("selfrow")
+        return (up or low) and (big and "both" or up and "top" or "low") or big and "big" or "none"
     end,
     set = function(v)
         local press = v == "top" or v == "low" or v == "both"
-        if RI.Charges() then RD.SetSw("toprow", press) end      -- (else it is not asked here: the switch is another character's too)
+        if RI.Charges() then RD.SetSw("toprow", press and v ~= "low") end      -- (else it is not asked here. Both switches: this class's own, RollIn.lua)
         if not RI.Charges() or #NS.CR.Self() > 0 then           -- (Inner Fire on top, Shadowform at the bottom)
             RD.SetSw("selfrow", press)
             if press and not RD.Sw("cbtns") then RD.SetSw("cbtns", true) end
@@ -480,6 +487,7 @@ function TB.Reset()
     c.look, c.sound, c.voice = {}, {}, {}
     NS.TP.SetGround("all") NS.DH.SetLook(NS.DH.LOOKS[1].key)
     for _, s in ipairs(RD.SW) do if s.layout and radar().sw then radar().sw[s.key] = nil end end
+    RI.Mine(true).selfrow, RI.Mine(true).toprow = nil, nil
     for _, o in ipairs(RI.OPTS) do RI.Set(o[1], o[3][1][1]) end
     CU.Apply()
     return RD.SwApply()
@@ -723,7 +731,7 @@ function TB.Take(t)
     for _, s in ipairs(RD.SW) do
         local v = sw[s.key]
         if type(v) == "boolean" and not CU.BY[s.key] and s.key ~= "hellvoice" then
-            if s.key == "buffwatch" or s.key == "buffsound" then RD.SetSw(s.key, v) else r.sw[s.key] = v end
+            if s.key == "buffwatch" or s.key == "buffsound" or s.key == "selfrow" or s.key == "toprow" then RD.SetSw(s.key, v) else r.sw[s.key] = v end
             n = n + 1
         end
     end
