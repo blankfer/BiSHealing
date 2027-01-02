@@ -177,6 +177,7 @@ function RU.Buttons()
                 local b = RD[k]
                 local other = k == "shield" and (b.shieldName == RU.MANA_SHIELD) ~= (job.key == "mana")
                 if k == "shield" and NS.TP and NS.TP.Takes(b.shieldName) then other = true end      -- (its button is on top: TopRow.lua)
+                if k == "shield" and CR and RD.Sw("cbtns") and CR.Holds(b.shieldName) then other = true end      -- (or among the buffs, ClassRow.lua)
                 if RU.HasTool(k) and not (b.trinket and b.mana) and not other then add(b, "tool", k .. word(b)) end
             end
         end

@@ -67,8 +67,8 @@ CR.POISONS = {
     { "Mind-numbing Poison", { 9186, 52 }, { 6951, 38 }, { 5237, 24 } },
 }
 -- Oath of Light (a Forever Holy talent): one tank at a time. Read by the cast's own id and whatever the book gives
--- (UNVERIFIED: the buff's id may differ from the cast's). Its length from the aura, else the cue's 5 min (RD.CUE_DEFS).
-CR.OATH = { key = "oath", word = "Oath", name = "Oath of Light", who = "tank", ids = { 1328548 }, learn = { 1 }, dur = 300 }
+-- (UNVERIFIED: the buff's id may differ from the cast's). Its length from the aura, else an hour (Wowhead's Forever page, 2 Jan 2027).
+CR.OATH = { key = "oath", word = "Oath", name = "Oath of Light", who = "tank", ids = { 1328548 }, learn = { 1 }, dur = 3600 }
 CR.BOX_MIN = 48                                     -- a timer box narrower than this: the row stacks (icon + "28:20")
 CR.SIDE_GAP = 4
 CR.MENU_W, CR.MENU_ROW, CR.MENU_PAD = 236, 22, 4
@@ -177,6 +177,14 @@ function CR.Self()
     end
     return out
 end
+--- Has this spell a button here already? (the mini action bars ask for the one buff they watch: never two buttons for it)
+function CR.Holds(name)
+    for _, def in ipairs(name and CR.Buttons() or {}) do
+        local f = def.fam
+        for _, n in ipairs(def.list or def.kind == "seal" and CR.Seals() or { f.name, f.groupName }) do if n == name then return true end end
+    end
+    return false
+end
 function CR.Bottle(id) return ask(C_Item and C_Item.GetItemIconByID or GetItemIcon, id) end
 function CR.Count(id) return ask(C_Item and C_Item.GetItemCount or GetItemCount, id) or 0 end
 --- The poisons in your bags you can use at your level, that hand's first one first: { name, ... }, { [name] = item }.
@@ -265,10 +273,11 @@ local function picks()
     d.radar.classPick = type(d.radar.classPick) == "table" and d.radar.classPick or {}
     return d.radar.classPick
 end
---- Which of several (an armor, an aspect): yours if you still know it, else the best.
+--- Which of several (an armor, an aspect): yours if you still know it, else the one you named with /bish buff, else the best.
 function CR.PickOf(key, list)
-    local p = picks()[key]
+    local p, own = picks()[key], NS.DB().selfBuffs
     for _, s in ipairs(list) do if s == p then return s end end
+    for _, n in ipairs(type(own) == "table" and not own.none and own or {}) do for _, s in ipairs(list) do if s == n then return s end end end
     return list[1]
 end
 --- A buff's left-click: "single" (the default) or "group"; the seal's: its name (default the first you know).
@@ -324,6 +333,13 @@ function CR.Spells(def)
     return fam.name, group
 end
 
+--- A button's picture. On the mini action bars a dark one lies under it (Bars.lua), all you see while the button rests: both change.
+local function face(b, t)
+    if t == b.picTex then return end
+    b.pic:SetTexture(t)
+    b.picTex = t
+    if b.ruBase then b.ruBase:SetTexture(t) end
+end
 --- Aim one button: who, which spell, which rank; its icon, light and outline. Out of a fight only.
 function CR.AimButton(b)
     local def = b and b.def
@@ -353,8 +369,7 @@ function CR.AimButton(b)
         b.m2 = m2
     end
     b.unit, b.rank, b.left, b.shift = unit, rank, left, shift
-    local t = tex(left)
-    if t ~= b.picTex then b.pic:SetTexture(t) b.picTex = t end
+    face(b, tex(left))
     -- the light: a buff someone needs, or an outline, is bright; otherwise dim. A seal is always bright.
     local judge = (def.kind ~= "seal") and FU.Judge(def.fam) or nil
     b.judge = judge
@@ -363,6 +378,16 @@ function CR.AimButton(b)
     if RD.AttnSet then RD.AttnSet(b, judge) end
     return true
 end
+--- Nothing to put it on right now, so nothing to warn about: Soul Link without a pet, a weapon's buff while you hold a fishing pole.
+function CR.Rests(def)
+    local e = def.entry
+    if e.key == "link" then return not ask(UnitExists, "pet") or ask(UnitIsDeadOrGhost, "pet") == true end
+    if not e.hand then return false end
+    local id, get = ask(GetInventoryItemID, "player", 16 + e.hand), C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    local ok, _, _, _, _, _, kind, sub = pcall(get or error, id)
+    return ok and plain(kind) == 2 and plain(sub) == CR.POLE
+end
+CR.POLE = 20                                        -- (Enum.ItemWeaponSubclass.Fishingpole)
 --- Yours: always on you, so it is the same press in a fight. "!" = an aspect, an aura or a form that is on stays on (a second press would take it off).
 function CR.AimSelf(b)
     local def = b.def
@@ -378,14 +403,14 @@ function CR.AimSelf(b)
     end
     if b.m2 then b:SetAttribute("shift-type1", nil) b:SetAttribute("shift-macrotext1", nil) b.m2 = nil end
     local left, len = CR.Left(def)                           -- (nil = the game would not say: never "gone")
+    if CR.Rests(def) then left = nil end
     local judge
     if left and left < math.huge and not def.entry.calm then
         local share = type(len) == "number" and len > 0 and left / len or left <= 0 and 0 or 1
         judge = (left <= 0 or share <= FU.RED_LEFT) and "red" or share <= FU.AMBER_LEFT and "amber" or nil
     end
     b.unit, b.rank, b.left, b.shift, b.judge = left and left <= 0 and "player" or nil, nil, name, nil, judge
-    local t = item and CR.Bottle(item) or tex(name)
-    if t ~= b.picTex then b.pic:SetTexture(t) b.picTex = t end
+    face(b, item and CR.Bottle(item) or tex(name))
     b.face:SetAlpha((judge or b.unit) and 1 or (RD.Faded and RD.Faded() or 0.2))
     if RD.AttnSet then RD.AttnSet(b, judge) end
     return true
@@ -410,6 +435,12 @@ function CR.Tip(b)
     end
     if def.kind == "self" then
         local left = not combat() and CR.Left(def) or nil
+        if not combat() and CR.Rests(def) then
+            GameTooltip:AddLine(def.entry.hand and "You hold a fishing pole: nothing to put it on." or "It needs your demon, and none is out.", 1, 1, 1, true)
+            if def.list[2] then GameTooltip:AddLine("Hold Shift: choose another one.", 0.6, 0.6, 0.6, true) end
+            GameTooltip:Show()
+            return
+        end
         if def.entry.hand then
             local where = def.entry.hand == 1 and "your off hand weapon" or "your weapon"
             GameTooltip:AddLine((combat() and "For " .. where .. ". In a fight this does not say if it is on." or left == nil and "For " .. where .. ". The game does not say if it is on." or left <= 0 and "Nothing is on " .. where .. "."
@@ -889,6 +920,20 @@ FU.OnChange = CR.Soon
 --- Your target changed (Buffs.lua): aimed at once, so a quick click goes to someone you just targeted outside the group.
 FU.OnTarget = function() if RD.Sw("cbtns") and not combat() then CR.Aim() end end
 
+--- You cast one of your own again: its red goes at once, in a fight too, where the game hides if it is on (the edge is a plain frame).
+--- A buff you can give somebody (a blessing, Shadow Protection) only when the game said it went to you. A poison is a bottle, not a cast: after the fight.
+function CR.Back(name)
+    if type(name) ~= "string" then return false end
+    for _, b in pairs(CR.btn) do
+        local def = b:IsShown() and b.def
+        if def and def.kind == "self" and not def.items then
+            local e, mine = def.entry, true
+            if e.fam or e.one == "blessing" then mine = RD.sentAt and now() - RD.sentAt <= RD.RIP_CLICK and RD.BoxIsNamed("player", RD.sentTarget) end
+            for _, n in ipairs(mine and def.list or {}) do if n == name then RD.AttnSet(b, nil) return true end end
+        end
+    end
+    return false
+end
 local onCast = RD.OnCast
 function RD.OnCast(unit, spellID, ...)
     local r = onCast(unit, spellID, ...)
@@ -896,6 +941,7 @@ function RD.OnCast(unit, spellID, ...)
         local id = plain(spellID)
         local n = type(id) == "number" and C_Spell and C_Spell.GetSpellName and ask(C_Spell.GetSpellName, id)
         CR.OnCast(n)
+        CR.Back(n)
     end
     return r
 end
