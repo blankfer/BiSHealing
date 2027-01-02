@@ -858,6 +858,9 @@ local function raise(b, icon, atlas, aim)
     g:Show()
     return true
 end
+--- For a page that stands in a file of its own (SoundPage.lua).
+TB.Kit = { text = text, tells = tells, wear = wear, well = well, tile = tile, raise = raise }
+function TB.Glass() return G end
 function TB.Lift(b)
     if not b.id then return false end
     TB.lifted = { id = b.id, from = b.slot, b = b }
@@ -1325,8 +1328,9 @@ function TB.Paint(see)
     if not (f and TB.page and f.pages[TB.page]) then return false end
     local home = TB.BEHINDS[TB.page] and TB.BEHINDS[TB.page][2] or TB.page
     for i, page in ipairs(TB.PAGES) do local on = page.key == home f.nav[i]:Kind(on and "fill" or "card") f.nav[i]:Stay(on) end
-    local wide = TB.page == "trinkets" or TB.page == "clicks"       -- (they take the whole width: nobody stands beside them)
+    local wide = TB.page == "trinkets" or TB.page == "clicks" or TB.page == "sound"       -- (they take the whole width: nobody stands beside them)
     f.stage:SetShown(not wide) f.side.pane:SetShown(not wide)
+    f.find:GetParent():SetShown(TB.page ~= "sound")                -- (that page has its own search: one of each)
     f.note:SetWidth(f.pageW + (wide and TB.SIDE or 0))
     f.title2:SetText(TB.PageWord(TB.page))
     f.back:SetShown(TB.BEHINDS[TB.page] ~= nil)
@@ -1396,7 +1400,7 @@ function TB.Cut(f, out)
     return out
 end
 TB.SHOTS = { { "frames" }, { "frames", "more" }, { "frames", "colour" }, { "layout", "more" }, { "controls", "more" }, { "clicks" }, { "clicks", "pick" }, { "bars" }, { "trinkets" },
-             { "bars", "more" }, { "buffs", "watch" }, { "buffs", "rip" }, { "buffs", "more" }, { "combat" }, { "combat", "more" }, { "sound", "cuesound" }, { "connected" }, { "general", "more" },
+             { "bars", "more" }, { "buffs", "watch" }, { "buffs", "rip" }, { "buffs", "more" }, { "combat" }, { "combat", "more" }, { "sound" }, { "connected" }, { "general", "more" },
              { "share" }, { "find", "kick" }, { "find", "mana" } }
 --- { id, title, wait, Stage, Clear, Say }. It opens pages and lines and picks a click to look at: nothing is set.
 function TB.Shots()

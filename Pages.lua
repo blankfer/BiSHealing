@@ -418,30 +418,11 @@ at("combat", "The dead")
 put{ keys = { "rez" }, name = "Click a dead person to revive", tip = "Their box lights up when you can.", also = "resurrect res rebirth" }
 put{ keys = { "reslist" }, with = "rez", sub = true, name = "Who to revive first", tip = "Hold Shift over your revive button.", also = "resurrect res" }
 
--- all the sounds on one page (his pick) ---------------------------
---- The cues whose sound is asked together: your class's and your proc, then what stands on somebody else.
-local function cues(want) local out = {} for _, k in ipairs(CU.Shown()) do if want(CU.BY[k]) then out[#out + 1] = k end end return out end
-local function yours() return cues(function(q) return q.kind == "middle" or q.key == "crit" end) end
-local function theirs() return cues(function(q) return q.cat == "DEBUFFS" or q.kind == "square" end) end
-local function spoken() return cues(function(q) return q.key ~= "hell" end) end
-local function words(list) return function() local out = {} for i, o in ipairs(list) do out[i] = { o.id, o.name } end return out end end
-local function sounds(of)
-    return function(id) for _, k in ipairs(of()) do CU.SetSound(k, id) end CU.Play(id) end
-end
+-- all the sounds on one page: SoundPage.lua, over Heard.lua (2 Jan 2027). What stands here is only for the search --------
 at("sound", "Sounds")
-put{ keys = { "buffsound" }, opt = "buffsound", both = true, name = "A buff of yours is gone", tip = "Works in the middle of a fight.", also = "water shield drops alarm" }
-put{ key = "buffsoundid", opt = "buffsoundid", both = true, sub = true, own = true, name = "Which sound", tip = "One of the game's, or type a sound id.", also = "drops alarm id",
-    says = function() return (NS.SA.Word():gsub("^Sound: ", "")) end, act = function(line) NS.SA.TogglePick(line) end }
-put{ key = "cuesound", heal = true, name = "Your best next heal", tip = "When somebody new is marked. You hear it as you pick.", also = "cue riptide swiftmend", some = yours,
-    pick = words(CU.SOUNDS), get = function() return same(yours(), CU.Sound) end, set = sounds(yours) }
-put{ key = "debuffsound", name = "A debuff on somebody", tip = "You hear it as you pick.", also = "cue cure dispel", some = theirs,
-    pick = words(CU.SOUNDS), get = function() return same(theirs(), CU.Sound) end, set = sounds(theirs) }
-put{ keys = { "bsound" }, heal = true, name = "Chain Heal", tip = "A fanfare when all three crit, a buzzer when it healed only one.", also = "bounce" }
-at("sound", "Voice")
-put{ key = "voice", name = "Say the spell out loud", tip = "Your computer's voice, for whatever is marked on a box.", also = "tts speak speech cue", some = spoken,
-    pick = { { "off", "Off" }, { "spell", "The spell" }, { "name", "The spell and who" } }, get = function() return same(spoken(), CU.Voice) end,
-    set = function(v) for _, k in ipairs(spoken()) do CU.SetVoice(k, v) end CU.Speak(CU.BY[spoken()[1]], v, "Tin") end }
-put{ keys = { "hellvoice" }, heal = true, rare = true, name = "Say Hellfire", tip = "When a warlock's box catches fire.", also = "tts" }
+put{ key = "sounds", keys = { "buffsound", "bsound", "hellvoice" }, own = true, both = true, opens = "sound", name = "Sounds and voice", tip = "Any buff or debuff, and what you want to hear when it comes.",
+    also = "sound voice tts speak speech say name spell clip alarm noise cue riptide hellfire water shield drops gone chain heal bounce debuff", says = function() local n = #NS.HR.All() return n == 0 and "None yet" or n .. " made" end,
+    act = function() return TB.Show("sound") end }
 
 -- our other addons: what passes between us, only what really does ---
 at("connected", "BiS>OS, the phone")
@@ -487,7 +468,7 @@ end
 
 -- ------------------------------------------------------------------ classic: the old frames' own rows, until they go
 --- What has an entry in the list, or needs none.
-TB.GONE = { tablet = "this window", cells = "its three boxes stand here one by one", flash = "the new frames always say it" }
+TB.GONE = { tablet = "this window", cells = "its three boxes stand here one by one", flash = "the new frames always say it", buffsound = "a moment on the page of sounds", buffsoundid = "its clip there" }
 TB.HEADS = { frames = "Classic: the frames", look = "Classic: how it looks", layout = "Classic: groups", cells = "Classic: more boxes", now = "Classic: buttons for right now", buffs = "Classic: buff buttons" }
 TB.NAMES = { dress = "Dark colours", flash = "Flash when they are out of sight" }
 local function old(o)
@@ -552,7 +533,6 @@ end
 function TB.Set(e, on)
     if e.get and not e.pick then return e.set(on) end
     for _, k in ipairs(mine(e)) do if CU.BY[k] then CU.SetOn(k, on) else RD.SetSw(k, on) end end
-    if e.keys[1] == "buffsound" and on and not RD.Sw("buffwatch") then RD.SetSw("buffwatch", true) end     -- (nothing is heard of a buff nobody watches)
 end
 local function picks(e) return type(e.pick) == "function" and e.pick() or e.pick end
 --- An entry as lines of the page: itself, and what is open under it.
@@ -774,7 +754,7 @@ AK.CALLED = {
     cures = "cleanse dispel decurse remove poison disease magic curse", kicks = "interrupt kick stop cast", rez = "resurrect resurrection rez res dead raise revive", reslist = "resurrect rez order",
     reset = "start over again default defaults factory undo messed", setup = "start over again first time questions tutorial", export = "send share friend profile same look save layout backup", import = "import load friend profile same look string",
     sparks = "flying floating scrolling combat text pop damage heals numbers screen middle", sparkrow = "pop floating heals over people", sparksize = "numbers pop bigger", mouse = "wheel scroll left right middle click spell bind binds keybind keybinds cast casting",
-    pad = "gamepad xbox playstation joystick", edges = "low health flash flashing glow", resbar = "resource hide", num = "percent deficit text", voice = "speak talk tts", cuesound = "volume heal alert ding", buffsound = "alert ding volume",
+    pad = "gamepad xbox playstation joystick", edges = "low health flash flashing glow", resbar = "resource hide", num = "percent deficit text", sounds = "speak talk volume alert ding noise hear",
     hotlook = "hots hot icons riptide", timers = "duration left", eats = "consumables potion flask row", smartlit = "grey dark bright", colour = "class bars", sort = "first order myself own top healers melee ranged", ring = "myself own me find", vip = "first top pin",
     shown = "hide off disable gone", totems = "bar", pets = "hunter warlock", dim = "range alpha transparent far", groundhow = "transparent see through black", roll = "slide motion", bosstimes = "timer timers dbm", height = "taller thick",
 }

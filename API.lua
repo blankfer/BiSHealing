@@ -116,6 +116,9 @@
 --       -> the same shape with Wrong(): the deck as every class has it, its spells pretend. Wrong() answers a list of
 --          faults, or nil.
 --
+-- SINCE VERSION 10 (2 Jan 2027):
+--   BiSHealingAPI.BuffOf(item)   -> the buff or debuff an item leaves: its name, its spell number, "buff" or "debuff"; nil = none.
+--
 -- EVENTS (since version 1). Each callback is pcalled: a listener's error stays its own.
 --   "BiSHealing_BindsChanged"  fn(event) - the player changed a bind (dropped, cleared, stepped a
 --                              rank). Ask Binds() for the new ones.

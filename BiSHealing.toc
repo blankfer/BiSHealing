@@ -136,6 +136,7 @@ First.lua
 Tablet.lua
 # its other pages: cues, debuffs, your own buffs, trinkets and the rest of the options (29 Dec)
 Pages.lua
+SoundPage.lua
 # the pictures for the page, with the painting behind them (/studio only gallery): what stands on each of them.
 StudioGallery.lua
 # last before the UI-only files: BiSHealingAPI, for other addons (playbook 5a)

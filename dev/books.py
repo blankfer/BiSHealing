@@ -169,7 +169,7 @@ for line in open(KITS):
             if word not in SAME and not re.match(r"^\d", word):
                 SAME.add(word)
                 taken.add(fid)
-                clips.append(("The window", word, fid, long))
+                clips.append(("Others", word, fid, long))
 lua("SoundBook.lua", """-- BiSHealing :: SoundBook.lua - WRITTEN BY dev/books.py out of dev/clips.tsv and the game's own list, not by hand: %d clips that are in the
 -- game already; on a buff the game stops each after five seconds. { shelf, name, file number, seconds }
 local _, NS = ...

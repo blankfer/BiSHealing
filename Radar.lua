@@ -7736,7 +7736,9 @@ function RD.BounceDraw(path, crit)
         end
     end
     local party = n >= 3 and crits >= 3
-    if RD.Sw("bsound") and PlaySound then
+    if RD.Sw("bsound") and NS.HR and NS.HR.Folded() then
+        if party or n == 1 then NS.HR.Words(party and "bounce3" or "bounce1", "player") end
+    elseif RD.Sw("bsound") and PlaySound then
         if party then pcall(PlaySound, RD.BOUNCE_FANFARE, "SFX")
         elseif n == 1 then pcall(PlaySound, RD.BOUNCE_BUZZ, "SFX") end
     end

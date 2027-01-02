@@ -27200,7 +27200,7 @@ end)()
         for _, l in ipairs(TB.Lines("frames")) do if l.key then old[l.key:gsub("^opt:", "")] = true end end
         for k in pairs(rows) do
             local e = TB.ByOpt(k)
-            if k ~= "tablet" and k ~= "cells" and not (e and (e.both or rows[k].kind == "button")) and not old[k] and not TB.BY[k] then gone[#gone + 1] = k end
+            if k ~= "tablet" and k ~= "cells" and not (e and (e.both or rows[k].kind == "button")) and not old[k] and not TB.BY[k] and not TB.GONE[k] then gone[#gone + 1] = k end
         end
         ok(#gone == 0, "no row of the options window is lost on classic", table.concat(gone, " "))
         for _, e in ipairs(TB.CAT) do ok(not e.opt or rows[e.opt], "a row there is: " .. tostring(e.opt)) end
@@ -27327,23 +27327,67 @@ end)()
         ok(TB.CueShow() == "face", "a picture instead of the word", TB.CueShow())
         press("missing")
         ok(TB.cue == nil and TB.CueShow() == "" and not TB.f.party.cue.face.sq:IsShown(), "another line opened: they take it off", tostring(TB.CueShow()))
-        -- the sounds, all on one page
-        TB.Show("sound")
-        local kPlay, played = CU.Play, nil
-        CU.Play = function(id) played = id return true end
-        press("debuffsound") press("debuffsound=kit:3090")
-        local same = true
-        for _, k in ipairs(CU.Shown()) do if CU.BY[k].cat == "DEBUFFS" then same = same and CU.Sound(k) == "kit:3090" end end
-        ok(same and played == "kit:3090" and line("sound", "debuffsound").says == "Thunder", "one sound for all of that kind, heard when it is picked", played, line("sound", "debuffsound").says)
-        local one
-        for _, k in ipairs(CU.Shown()) do if CU.BY[k].cat == "DEBUFFS" then one = one or k end end
-        CU.SetSound(one, "off")
-        ok(line("sound", "debuffsound").says == "Mixed", "two of them: Mixed", line("sound", "debuffsound").says)
-        press("voice") press("voice=name") ok(CU.Voice(cue) == "name" and line("sound", "voice").says == "The spell and who", "the voice too")
-        CU.Play = kPlay
+        -- THE PAGE OF SOUNDS (SoundPage.lua, 2 Jan 2027): a box, three squares, the drawer
         d.radar.cues = kCues
-        RD.SetSw("buffwatch", false) if not RD.Sw("buffsound") then press("buffsound") else press("buffsound") press("buffsound") end
-        ok(RD.Sw("buffsound") and RD.Sw("buffwatch"), "a sound for your buff: then it is watched")
+        do
+            local HR, SP = NS.HR, NS.SP
+            local keep = { d.radar.heard, _G.C_Spell, HR.Play, HR.Bags, SP.OnNow, SP.Bags, _G.GetCursorPosition, UIParent.GetEffectiveScale, _G.GetCursorInfo, _G.ClearCursor, HR.BuffOfItem }
+            local N = { [1949] = "Hellfire", [139] = "Renew", [6074] = "Renew", [774] = "Rejuvenation", [12294] = "Mortal Strike", [17628] = "Supreme Power" }
+            _G.C_Spell = setmetatable({ GetSpellName = function(id) return N[id] or "Zz " .. id end, GetSpellTexture = function() return 7 end }, { __index = keep[2] })
+            _G.GetCursorPosition, UIParent.GetEffectiveScale = function() return 100, 200 end, function() return 0.5 end
+            d.radar.heard, HR.by, HR.list, HR.at, HR.full = { v = 1, folded = 1 }, nil, nil, nil, nil
+            local heard = {} HR.Play = function(f) heard[#heard + 1] = f return true end
+            SP.OnNow = function() return { HR.Short(139) } end
+            SP.Bags = function() return { { t = "item", v = 13512, word = "Flask of Supreme Power", pic = 1 }, { t = "item", v = 5, word = "Bread", pic = 1 } } end
+            HR.BuffOfItem = function(id) return id == 13512 and 17628 or nil end
+            SP.sel, SP.tab, SP.q, SP.shelf = nil, "buffs", "", "Popular"
+            TB.Go(TB.BY.sounds)
+            local p = TB.f.pages.sound
+            local dr = p.drawer
+            ok(TB.page == "sound" and p:IsShown() and not TB.f.stage:IsShown(), "it takes the whole width")
+            local function say() local o = "" for _, q in ipairs(p.sq) do o = o .. (q.b:IsShown() and q.b.said or "-") .. "|" end return o end
+            local function tab(k) for i, t in ipairs(SP.TABS) do if t[1] == k then dr.tabs[i].__scripts.OnClick(dr.tabs[i]) end end end
+            local function find(w) for _, b in ipairs(dr.b) do if b:IsShown() and b.said == w then return b end end end
+            local over = {}
+            for _, f in ipairs({ p.box, p.mid, dr, p.sq[1], p.sq[2], p.sq[3] }) do f.IsMouseOver = function() return over[f] or false end end
+            local function drag(b, ...)
+                b.__scripts.OnDragStart(b) over = {} for _, f in ipairs({ ... }) do over[f] = true end
+                TB.ghost.__scripts.OnUpdate(TB.ghost) local lit = TB.aimed b.__scripts.OnDragStop(b) over = {}
+                ok(not TB.lifted and not TB.ghost:IsShown() and TB.aimed == nil, "let go: nothing stays in the hand") return lit
+            end
+            ok(SP.Now() == nil and say() == "-|-|-|" and not p.hear:IsShown() and p.sq[1].empty:GetText() == "", "nothing made: an empty box")
+            ok(dr.b[1].said == "Renew" and dr.b[2].said == "Hellfire", "what stands on you now comes first", dr.b[1].said)
+            local lit = drag(dr.b[2], p.box) ok(SP.Now() == "Hellfire" and lit == p.box and SP.tab == "buffs" and say() == "Spell|Name|-|", "Hellfire on the box, with what it says already", say())
+            tab("buffs") drag(find("Mortal Strike"), p.box) ok(SP.Now() == "Mortal Strike" and SP.tab == "sounds" and p.sq[1].empty:GetText() == "Pull a sound here", "a new one: you see that one, and the sounds open")
+            drag(find("Name"), p.sq[1]) drag(find("Spell"), p.box) ok(say() == "Name|Spell|-|", "name and spell, in that order", say())
+            heard = {} drag(find("Thunder"), p.sq[2]) ok(say() == "Thunder|Name|Spell|" and heard[1] == 569222, "a clip goes first, and you hear it", say())
+            lit = drag(p.sq[3].b, p.sq[2]) ok(say() == "Thunder|Spell|Name|" and lit == p.sq[2], "pulled to another square", say())
+            drag(p.sq[2].b, dr) ok(say() == "Thunder|Name|-|", "pulled into the drawer: out", say()) p.sq[2].b.__scripts.OnClick(p.sq[2].b, "RightButton") ok(say() == "Thunder|-|-|", "a right-click too", say())
+            drag(p.sq[1].b) ok(say() == "Thunder|-|-|", "let go beside it: nothing moves")
+            heard = {} find("Murloc").play.__scripts.OnClick(find("Murloc").play) ok(#heard == 1 and say() == "Thunder|-|-|", "its play key only plays")
+            find("Ready check").__scripts.OnClick(find("Ready check"), "LeftButton") ok(say() == "Ready check|-|-|", "pressed instead of pulled: the same", say())
+            for _, k in ipairs(dr.shelves) do if k.v == "Creatures" then k.__scripts.OnClick(k) end end ok(find("Devilsaur roar") and not find("Name"), "the other shelves") dr.__scripts.OnMouseWheel(dr, -9) ok(SP.at >= 0 and dr.b[1]:IsShown(), "the wheel stops at the end")
+            -- typed
+            HR.by, HR.list, HR.at, HR.full = nil, nil, nil, nil
+            tab("buffs") dr.find:SetText("rejuv") SP.Type("rejuv") ok(not find("Rejuvenation") and dr.says:GetText() == "Looking...", "typed before all names are read: it says so") 
+            for _ = 1, 60 do p.__scripts.OnUpdate(p, 0.01) end ok(HR.full and find("Rejuvenation") and dr.says:GetText() == "1 found.", "and there it is", dr.says:GetText())
+            find("Rejuvenation").__scripts.OnClick(find("Rejuvenation"), "LeftButton") ok(SP.Now() == "Rejuvenation" and SP.q == "", "pressed: on the box")
+            tab("buffs") find("Renew").__scripts.OnClick(find("Renew"), "LeftButton") ok(#HR.Get("Renew").ids == 2, "with all its ranks, out of the short list too", #HR.Get("Renew").ids)
+            -- items
+            tab("bags") drag(find("Flask of Supreme Power"), p.box) ok(SP.Now() == "Supreme Power", "a flask: its buff") tab("bags") drag(find("Bread"), p.box) ok(SP.Now() == "Supreme Power" and TB.f.note:GetText() == "That leaves no buff or debuff.", "bread: it says why not", TB.f.note:GetText())
+            local gone = 0 _G.GetCursorInfo, _G.ClearCursor = function() return "item", 13512 end, function() gone = gone + 1 end
+            HR.Drop("Supreme Power") p.box.__scripts.OnReceiveDrag(p.box) ok(SP.Now() == "Supreme Power" and gone == 1, "an item out of the game's own bag") _G.GetCursorInfo = nil
+            -- moments, and what you made
+            tab("moments") drag(find("A buff of yours is gone"), p.box) ok(SP.Now() == "#gone" and p.title:GetText() == "A buff of yours is gone" and not p.when[1]:IsShown() and not p.who[1]:IsShown(), "a moment: nobody to pick")
+            p.mine[1].__scripts.OnClick(p.mine[1]) ok(SP.Now() == "Hellfire" and p.mine[1].kind == "fill" and p.who[1].kind == "fill" and p.when[1]:IsShown(), "one of yours pressed: that one")
+            p.who[2].__scripts.OnClick(p.who[2]) p.when[2].__scripts.OnClick(p.when[2]) ok(HR.Get("Hellfire").who == "me" and HR.Get("Hellfire").when == "off" and p.who[2].stay, "only me, when it is gone")
+            p.off.__scripts.OnClick(p.off) ok(HR.Get("Hellfire") == nil and SP.Now() == "Mortal Strike", "taken off")
+            p.mine[1].__scripts.OnClick(p.mine[1]) ok(#p.fight:GetText() == 0, "a sound alone: nothing to add") HR.Put("Mortal Strike", "name") TB.Paint() ok(p.fight:GetText():find("no words"), "words on a stranger's debuff: it says what a fight leaves", p.fight:GetText())
+            dr.b[1].__scripts.OnDragStart(dr.b[1]) p.__scripts.OnHide(p) ok(not TB.lifted, "the window shut with something in the hand")
+            for _, k in ipairs(HR.All()) do if k ~= "#gone" then HR.Drop(k) end end
+            d.radar.heard, _G.C_Spell, HR.Play, HR.Bags, SP.OnNow, SP.Bags, _G.GetCursorPosition, UIParent.GetEffectiveScale, _G.GetCursorInfo, _G.ClearCursor, HR.BuffOfItem = unpack(keep, 1, 11)
+            HR.by, HR.list, HR.at, HR.full, SP.q = nil, nil, nil, nil, "" HR.Listen()
+        end
 
         -- YOUR TRINKETS, Arn's drawing (31 Dec 2026): squares, the drawer under them, drag and drop
         do
@@ -28751,7 +28795,7 @@ end)()
     local r = NS.DB().radar
     local was = { heard = r.heard, spell = _G.C_Spell, item = _G.C_Item, aur = _G.C_UnitAuras, enum = _G.Enum, voice = _G.C_VoiceChat, timer = _G.C_Timer, fight = STATE.inCombat,
         raid = _G.IsInRaid, n = _G.GetNumGroupMembers, sub = _G.GetNumSubgroupMembers, role = _G.UnitGroupRolesAssigned, play = _G.PlaySoundFile, cursor = _G.GetCursorInfo, name = _G.GetUnitName, quiet = CU.Quiet, chat = _G.C_ChatInfo, time = _G.GetTime }
-    local NAMES = { [1949] = "Hellfire", [11683] = "Hellfire", [11684] = "Hellfire", [139] = "Renew", [774] = "Rejuvenation", [17628] = "Supreme Power", [21970] = "Mark of the Chosen", [12294] = "Mortal Strike", [999999999] = "Brand New Curse" }
+    local NAMES = { [172] = "Corruption", [6222] = "Corruption", [6223] = "Corruption", [1949] = "Hellfire", [139] = "Renew", [774] = "Rejuvenation", [17628] = "Supreme Power", [21970] = "Mark of the Chosen", [12294] = "Mortal Strike", [999999999] = "Brand New Curse" }
     _G.C_Spell = setmetatable({ GetSpellName = function(id) return NAMES[id] or ("Spell " .. id) end, GetSpellTexture = function() return 7 end }, { __index = was.spell })
     _G.C_Item = setmetatable({ GetItemSpell = function(id) if id == 13512 then return "Supreme Power", 17628 elseif id == 13446 then return "Healing Potion", 17534 end end }, { __index = was.item })
     local up, n, no = {}, 0, false
@@ -28768,17 +28812,17 @@ end)()
     _G.UnitGroupRolesAssigned = function(u) return u == "party1" and "TANK" or "HEALER" end
     _G.C_ChatInfo = setmetatable({ InChatMessagingLockdown = function() return false end }, { __index = was.chat })
     CU.Quiet = function() return false end
-    STATE.inCombat, r.heard = false, nil
+    STATE.inCombat, r.heard = false, { v = 1, folded = 1 }
     HR.sign, HR.ids, HR.told = nil, {}, {}
     local function live() local c = 0 for _ in pairs(up) do c = c + 1 end return c end
-    local function what() local t = {} for _, p in ipairs(HR.Pieces("Hellfire")) do t[#t + 1] = p[1] end return table.concat(t, " ") end
+    local function what() local t = {} for _, p in ipairs(HR.Pieces("Corruption")) do t[#t + 1] = p[1] end return table.concat(t, " ") end
 
     -- the books
     local book, nums = HR.Book()
-    ok(#nums == NS.AuraBook.count and book[139] == "buff" and book[12294] == "debuff" and book[1949] and not book[17637], "every buff and debuff the game shows, by its number", #nums)
+    ok(#nums == NS.AuraBook.count and book[139] == "buff" and book[12294] == "debuff" and book[172] and not book[17637], "every buff and debuff the game shows, by its number", #nums)
     ok(HR.Fill() == false and #HR.list > 0 and #HR.list <= HR.SLICE, "the names come a slice at a time") HR.Fill(true)
-    ok(HR.full and #HR.by.Hellfire.ids == 3, "one name, all its ranks", #HR.by.Hellfire.ids)
-    ok(HR.Find("hell")[1].name == "Hellfire" and HR.Find("strike")[1].name == "Mortal Strike" and #HR.Find("") == 0 and #HR.Find("spell 1", 5) == 5, "typed: beginnings first, no more than asked")
+    ok(HR.full and #HR.by.Corruption.ids == 3, "one name, all its ranks", #HR.by.Corruption.ids)
+    ok(HR.Find("corr")[1].name == "Corruption" and HR.Find("strike")[1].name == "Mortal Strike" and #HR.Find("") == 0 and #HR.Find("spell 1", 5) == 5, "typed: beginnings first, no more than asked")
     ok(HR.Find("re", 9, "buff")[1].name == "Rejuvenation" and #HR.Find("mortal", 9, "buff") == 0, "only buffs when only buffs are asked")
     ok(HR.Spell(999999999).alone and HR.Spell("x") == nil, "one the books do not know stands by its own number")
     ok(HR.OfItem(13512).name == "Supreme Power", "a flask: its buff") ok(HR.OfItem(17774).name == "Mark of the Chosen", "a trinket that sets one off: that buff", HR.OfItem(17774) and HR.OfItem(17774).name)
@@ -28792,27 +28836,26 @@ end)()
 
     -- what you make
     ok(not HR.f or not HR.f:IsEventRegistered("UNIT_AURA"), "nothing made: nothing listened to")
-    CU.DB().voice.hell = "off"
-    ok(HR.Put("Hellfire", "name") == nil, "a piece needs a spell under it")
-    HR.Add(HR.Spell(1949))
-    HR.Put("Hellfire", "name") HR.Put("Hellfire", "spell")
-    ok(what() == "name spell" and HR.Said("Hellfire", "party1") == "Halvard, Hellfire", "the name, then the spell", HR.Said("Hellfire", "party1"))
-    HR.Put("Hellfire", "spell", 1) ok(what() == "spell name" and HR.Said("Hellfire", "party1") == "Hellfire, Halvard", "dropped on the first square: it goes before")
+    ok(HR.Put("Corruption", "name") == nil, "a piece needs a spell under it")
+    HR.Add(HR.Spell(172))
+    HR.Put("Corruption", "name") HR.Put("Corruption", "spell")
+    ok(what() == "name spell" and HR.Said("Corruption", "party1") == "Halvard, Corruption", "the name, then the spell", HR.Said("Corruption", "party1"))
+    HR.Put("Corruption", "spell", 1) ok(what() == "spell name" and HR.Said("Corruption", "party1") == "Corruption, Halvard", "dropped on the first square: it goes before")
     ok(live() == 0, "no clip: nothing handed to the game")
-    HR.Put("Hellfire", "clip", 569222) ok(what() == "clip spell name" and live() == 9, "a clip: three ranks on three people", live())
-    HR.Put("Hellfire", "clip", 567397) ok(what() == "clip spell name" and live() == 9 and up[n].f == 567397 and up[n].t == 0 and up[n].th == HR.EVERY, "another clip takes its place, and the old sounds are gone", live())
-    ok(HR.Put("Hellfire", "clip", 5) == nil and what() == "clip spell name", "no such clip: as it was")
-    HR.Put("Hellfire", "name", 2) ok(what() == "clip name spell", "the second square is the first behind the clip", what())
-    HR.SetWho("Hellfire", "tank") ok(live() == 3 and up[n].u == "party1", "tanks only") HR.SetWho("Hellfire", "me") ok(live() == 3 and up[n].u == "player", "only you")
-    HR.SetWhen("Hellfire", "off") ok(up[n].t == 2, "when it is gone") HR.SetWhen("Hellfire", "on") HR.SetWho("Hellfire", "all") ok(not HR.SetWho("Hellfire", "x"), "nobody else can be picked")
+    HR.Put("Corruption", "clip", 569222) ok(what() == "clip spell name" and live() == 9, "a clip: three ranks on three people", live())
+    HR.Put("Corruption", "clip", 567397) ok(what() == "clip spell name" and live() == 9 and up[n].f == 567397 and up[n].t == 0 and up[n].th == HR.EVERY, "another clip takes its place, and the old sounds are gone", live())
+    ok(HR.Put("Corruption", "clip", "x") == nil and what() == "clip spell name", "no such clip: as it was")
+    HR.Put("Corruption", "name", 2) ok(what() == "clip name spell", "the second square is the first behind the clip", what())
+    HR.SetWho("Corruption", "tank") ok(live() == 3 and up[n].u == "party1", "tanks only") HR.SetWho("Corruption", "me") ok(live() == 3 and up[n].u == "player", "only you")
+    HR.SetWhen("Corruption", "off") ok(up[n].t == 2, "when it is gone") HR.SetWhen("Corruption", "on") HR.SetWho("Corruption", "all") ok(not HR.SetWho("Corruption", "x"), "nobody else can be picked")
     local at = n HR.Arm() ok(n == at, "nothing new: the game is not asked again")
 
     -- in a fight the old ones stand
     STATE.inCombat = true
-    HR.Put("Hellfire", "clip", 569222) ok(n == at and live() == 9 and HR.later, "in a fight: what stands stays, the new one waits")
+    HR.Put("Corruption", "clip", 569222) ok(n == at and live() == 9 and HR.later, "in a fight: what stands stays, the new one waits")
     STATE.inCombat = false HR.f:GetScript("OnEvent")(HR.f, "PLAYER_REGEN_ENABLED") ok(up[n].f == 569222 and live() == 9 and not HR.later, "and comes after it")
     _G.C_ChatInfo.InChatMessagingLockdown = function() return true end later = {}
-    HR.Put("Hellfire", "clip", 567397) ok(HR.later and #later == 1, "chat still shut: asked again later") HR.Arm() ok(#later == 1, "once, not over and over")
+    HR.Put("Corruption", "clip", 567397) ok(HR.later and #later == 1, "chat still shut: asked again later") HR.Arm() ok(#later == 1, "once, not over and over")
     _G.C_ChatInfo.InChatMessagingLockdown = function() return false end later[1][2]() ok(up[n].f == 567397 and live() == 9, "and then it is there")
     -- a raid forms
     _G.IsInRaid, _G.GetNumGroupMembers = function() return true end, function() return 40 end
@@ -28832,23 +28875,64 @@ end)()
     ear("party1", { isFullUpdate = false, addedAuras = { { spellId = secret(), auraInstanceID = secret() } } }) ear("party1", secret()) ear("party1", { isFullUpdate = secret() }) ok(#said == 1, "hidden: left alone")
     HR.SetWhen("Renew", "off") ear("party2", { isFullUpdate = false, removedAuraInstanceIDs = { 99 } }) ok(#said == 1, "something else goes: nothing")
     ear("party2", { isFullUpdate = false, removedAuraInstanceIDs = { 6 } }) ok(#said == 2, "gone: said then") HR.SetWhen("Renew", "on")
-    -- Hellfire: the cue hears it where the game hides it
-    CU.DB().on.hell = false said, later = {}, {}
-    CU.Say("hell", "party1") ok(#said == 0 and #later == 1 and later[1][1] < 2, "the clip first, then the words") later[1][2]() ok(said[1] == "Halvard, Hellfire", "the cue says what you made", said[1])
-    clock = clock + 20 later = {} ear("party1", { isFullUpdate = false, addedAuras = { { spellId = 1949, auraInstanceID = 8 } } }) ok(#later == 0, "and only the cue: never both")
-    HR.SetWho("Hellfire", "me") ok(CU.Say("hell", "party1") == true and #later == 0, "only you: nobody else's is said") HR.SetWho("Hellfire", "all")
-    played, later = {}, {} HR.Hear("Hellfire") ok(played[1] == 567397 and #later == 1, "Hear it: all of it")
+    -- in a fight the game hides it, but not what you cast
+    STATE.inCombat = true
+    local kC = NS.RD.CastTarget NS.RD.CastTarget = function() return { unit = "party2" } end
+    said, later = {}, {} clock = clock + 9
+    local cast = function(id) HR.f:GetScript("OnEvent")(HR.f, "UNIT_SPELLCAST_SUCCEEDED", "player", "guid", id) end
+    cast(139) ok(said[1] == "Renew, Tin", "your own cast in a fight: said", said[1]) cast(774) cast(secret()) ok(#said == 1, "another spell, a hidden one: nothing")
+    clock = clock + 9 NS.RD.CastTarget = function() return nil end cast(139) ok(#said == 1, "nobody knows on whom: nothing, never a guess")
+    STATE.inCombat = false NS.RD.CastTarget = function() return { unit = "party2" } end cast(139) ok(#said == 1, "outside a fight the buff itself tells") NS.RD.CastTarget = kC
+    local kI = NS.FS.SpellIds NS.FS.SpellIds = function(w) return w == "Renew" and { 139 } or {} end
+    ok(HR.Fight("Renew") == "mine" and HR.Fight("Corruption") == "clip" and HR.Fight("nobody") == "none", "what a fight leaves of it", HR.Fight("Renew") .. HR.Fight("Corruption")) NS.FS.SpellIds = kI
+    -- Hellfire: one of ours finds it out
+    CU.DB().on.hell, CU.DB().voice.hell, CU.spoke = false, nil, {}
+    local hf = HR.Add(HR.Spell(1949)) ok(hf.cue == "hell" and hf.words[1] == "spell" and hf.words[2] == "name" and CU.On("hell"), "what the cue said comes along, and it looks out for it")
+    at = n HR.Put("Hellfire", "clip", 569222) ok(n == at and HR.Fight("Hellfire") == "all", "its clip is ours to play: the game is not asked")
+    said, later, played = {}, {}, {} clock = clock + 20
+    CU.Say("hell", "party1") ok(#said == 0 and #later == 1 and later[1][1] < 2 and played[1] == 569222, "the clip first, then the words") later[1][2]() ok(said[1] == "Hellfire, Halvard", "the cue says what you made", said[1])
+    later = {} ok(not CU.Say("hell", "party1") and #later == 0, "not twice in a breath")
+    clock = clock + 20 HR.SetWho("Hellfire", "me") ok(CU.Say("hell", "party1") == false and #later == 0, "only you: nobody else's is said") HR.SetWho("Hellfire", "all")
+    played, later = {}, {} HR.Hear("Hellfire") ok(played[1] == 569222 and #later == 1, "Hear it: all of it")
+    HR.Drop("Hellfire") clock = clock + 20 said, played, CU.spoke = {}, {}, {} CU.Say("hell", "party1") ok(#said == 0 and #played == 0, "taken off: it is quiet, the old settings do not wake up")
 
+    -- moments
+    local kM, kF, kQ = CU.MyClass, NS.FS.Sounds, { NS.DB().buffSound, NS.DB().buffQuiet } CU.MyClass = function() return "SHAMAN" end
+    local set = 0 NS.FS.Sounds = function() set = set + 1 end
+    local has = {} for _, m in ipairs(HR.Moments()) do has[m.key] = true end
+    ok(has.next and has.crit and has.bounce3 and has.gone and has.reduce, "a shaman's moments")
+    CU.MyClass = function() return "DRUID" end has = {} for _, m in ipairs(HR.Moments()) do has[m.key] = true end ok(has.next and not has.bounce3, "a druid's: no Chain Heal") CU.MyClass = function() return "SHAMAN" end
+    HR.Add(HR.MOMENT.next) HR.Put("#next", "name") HR.Put("#next", "spell") ok(HR.Word("#next") == "Your best next heal" and HR.Said("#next", "party1", "rip") == "Halvard, Chain Heal", "the best next heal says which one", HR.Said("#next", "party1", "rip"))
+    local a, why = HR.Put("#crit", "spell") ok(a == nil, "not on the page yet") HR.Add(HR.MOMENT.crit) a, why = HR.Put("#crit", "name") ok(a == nil and why:find("about you"), "always you: no name", why)
+    HR.Add(HR.MOMENT.gone) HR.Put("#gone", "clip", 567397) ok(NS.DB().buffSound == 567397 and HR.Get("#gone").clip == 567397 and set == 1, "a buff gone: kept where it always was")
+    HR.Out("#gone", "clip") ok(NS.DB().buffQuiet == true and #HR.Pieces("#gone") == 0, "its clip out: quiet") a, why = HR.Put("#gone", "spell") ok(a == nil and why:find("no words"), "and it takes no words")
+    local kD = HR.MomentIds HR.MomentIds = function() return { [12294] = true, [30213] = true } end
+    at = live() HR.Add(HR.MOMENT.reduce) HR.Put("#reduce", "clip", 569222) ok(live() == at + 6, "heals land weaker: two debuffs on three people, the game plays it", live() - at) HR.Drop("#reduce") HR.MomentIds = kD
+    HR.Add(HR.MOMENT.bounce3) HR.Put("#bounce3", "clip", 567431) played = {} ok(HR.Words("bounce3", "player") and played[1] == 567431 and not HR.Words("bounce1", "player"), "three crits: its clip; one only: nothing made")
+    for _, k in ipairs(HR.All()) do if k ~= "Corruption" and k ~= "Renew" then HR.Drop(k) end end
+
+    -- THE OLD PAGES' PICKS COME OVER, once
+    do
+        local c, kc = CU.DB(), { CU.DB().on, CU.DB().sound, CU.DB().voice }
+        r.heard, c.on, c.sound, c.voice = nil, { hell = true, rip = true, tap = false }, { rip = "kit:3090", tap = "kit:1506" }, { rip = "spell" }
+        NS.DB().buffSound, NS.DB().buffQuiet = 567474, false
+        ok(HR.Fold() and not HR.Fold(), "once")
+        ok(HR.Get("Hellfire").words[2] == "name" and HR.Get("#next").clip == 569222 and HR.Get("#next").words[1] == "spell" and HR.Get("#gone").clip == 567474, "Hellfire's voice, the thunder on your next heal, your buff's sound")
+        ok(HR.Get("Life Tap") == nil, "what was off stays off")
+        CU.SetVoice("hell", "off") ok(HR.Get("Hellfire") == nil, "the old window still writes through") CU.SetVoice("hell", "name") ok(HR.Get("Hellfire") and HR.Get("Hellfire").cue == "hell", "and back")
+        for _, k in ipairs(HR.All()) do HR.Drop(k) end
+        c.on, c.sound, c.voice, r.heard = kc[1], kc[2], kc[3], { v = 1, folded = 1 }
+    end
+    CU.MyClass, NS.FS.Sounds, NS.DB().buffSound, NS.DB().buffQuiet = kM, kF, kQ[1], kQ[2]
+    HR.Add(HR.Spell(172)) HR.Put("Corruption", "name") HR.Put("Corruption", "spell") HR.Put("Corruption", "clip", 567397)
     -- take them off again
-    HR.Out("Hellfire", "clip") ok(live() == 0 and what() == "name spell", "the clip out: the game forgets it")
-    HR.Drop("Hellfire") HR.Drop("Renew") ok(#HR.All() == 0 and not HR.f:IsEventRegistered("UNIT_AURA") and not HR.f:IsEventRegistered("GROUP_ROSTER_UPDATE"), "nothing left: nothing listened to")
-    said = {} CU.DB().on.hell, CU.DB().voice.hell = true, "name" CU.spoke = {} CU.Say("hell", "party1") ok(said[1] == "Hellfire, Halvard", "and the cue has its own words back", said[1])
-    HR.Add(HR.Spell(1949)) ok(what() == "spell name", "what a cue says already comes along") HR.Drop("Hellfire")
+    HR.Out("Corruption", "clip") ok(live() == 0 and what() == "name spell", "the clip out: the game forgets it")
+    HR.Drop("Corruption") HR.Drop("Renew") ok(#HR.All() == 0 and not HR.f:IsEventRegistered("UNIT_AURA") and not HR.f:IsEventRegistered("GROUP_ROSTER_UPDATE"), "nothing left: nothing listened to")
     for i = 1, HR.MOST do HR.Add({ name = "S" .. i, id = i, ids = { i } }) end
     local a, full = HR.Add({ name = "one more", id = 1, ids = { 1 } }) ok(a == nil and full:find("is the most"), "a last one is told why", full)
     ok(BiSHealingAPI.BuffOf(13512) == "Supreme Power" and select(3, BiSHealingAPI.BuffOf(17774)) == "buff" and BiSHealingAPI.BuffOf(13446) == nil, "another addon asks what an item gives")
 
-    r.heard, CU.Quiet = was.heard, was.quiet CU.DB().voice.hell, CU.DB().on.hell = nil, nil
+    r.heard, CU.Quiet = was.heard, was.quiet CU.DB().voice.hell, CU.DB().on.hell, CU.spoke = nil, nil, {}
     HR.sign, HR.ids, HR.told, HR.by, HR.list, HR.at, HR.full, HR.later = nil, {}, {}, nil, nil, nil, nil, nil
     HR.Listen()
     _G.C_Spell, _G.C_Item, _G.C_UnitAuras, _G.Enum, _G.C_VoiceChat, _G.C_Timer, STATE.inCombat = was.spell, was.item, was.aur, was.enum, was.voice, was.timer, was.fight
