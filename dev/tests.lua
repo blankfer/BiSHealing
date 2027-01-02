@@ -8479,7 +8479,7 @@ do
         -- right click the shield and no crosshairs"): no NAME_PLATE_UNIT_ADDED ever came for it
         who.nameplate7 = { name = "Rocky", full = "Rocky Road", friend = true }
         plates.nameplate7 = CreateFrame("Frame")
-        plates.nameplate7.namePlateUnitToken = "nameplate7"
+        plates.nameplate7.unitToken = "nameplate7"
         _G.C_NamePlate.GetNamePlates = function() return { plates.nameplate7 } end
         local keepTarget = who.target
         who.target = { name = "Rocky", full = "Rocky Road", friend = true }
@@ -20728,7 +20728,7 @@ do
             usable = true
             -- how many near you still need it
             local P = {}
-            for i = 1, 30 do P[i] = { namePlateUnitToken = "nameplate" .. i } STATE.units["nameplate" .. i] = true end
+            for i = 1, 30 do P[i] = { unitToken = "nameplate" .. i } STATE.units["nameplate" .. i] = true end
             HAS.nameplate1 = NOW + 600
             _G.C_NamePlate = { GetNamePlates = function() return P end }
             local calls = dofile("../_bisdev/dev/cost.lua").Count(function() GF.Aim(b) end)
