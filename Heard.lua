@@ -306,7 +306,8 @@ end
 local function pick(list, v) for _, o in ipairs(list) do if o[1] == v then return true end end return false end
 --- "A buff of yours is gone" is kept and handed to the game by SelfBuff.lua: its two fields, and its own door.
 function HR.GoneClip(file)
-    local d, FS = NS.DB and NS.DB(), NS.FS
+    local FS = NS.FS
+    local d = NS.DB and NS.DB() or nil
     if type(d) ~= "table" or not FS then return false end
     if file then d.buffSound, d.buffQuiet = file, false else d.buffQuiet = true end
     if FS.Sounds then FS.Sounds() end
@@ -418,7 +419,8 @@ function HR.Say(name, unit, force, cue)
     local e = HR.Get(name)
     local words = e and HR.Said(name, unit, cue)
     if not words or not (C_VoiceChat and C_VoiceChat.SpeakText) then return false end
-    local now, k = GetTime and GetTime() or 0, name .. ":" .. tostring(unit)
+    local k = name .. ":" .. tostring(unit)
+    local now = GetTime and GetTime() or 0
     if not force and HR.told[k] and now - HR.told[k] < HR.EVERY then return false end
     HR.told[k] = now
     local V = NS.CU and NS.CU.VOICE or { rate = 0, volume = 100 }

@@ -117,6 +117,7 @@
 --          faults, or nil.
 --
 -- SINCE VERSION 10 (2 Jan 2027):
+--   BiSHealingAPI.StudioShots("sounds") -> the same shape: every clip tried on the game, every name read, the page of sounds.
 --   BiSHealingAPI.BuffOf(item)   -> the buff or debuff an item leaves: its name, its spell number, "buff" or "debuff"; nil = none.
 --
 -- EVENTS (since version 1). Each callback is pcalled: a listener's error stays its own.
@@ -329,6 +330,7 @@ function API.StudioShots(kind)
     if kind == "probe" then return NS.Studio.Probes() end
     if kind == "tablet" then return NS.TB and NS.TB.Shots() end
     if kind == "classes" then return NS.Studio.Classes() end
+    if kind == "sounds" then return NS.Studio.Sounds() end
     return NS.Studio.Shots()
 end
 

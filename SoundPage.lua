@@ -345,7 +345,8 @@ function SP.Type(s)
 end
 function TB.PAINT.sound(p)
     local n = SP.Now()
-    local e, m = n and HR.Get(n), HR.MomentOf(n)
+    local m = HR.MomentOf(n)
+    local e = n and HR.Get(n) or nil
     local all = HR.All()
     -- the box
     local b = p.box

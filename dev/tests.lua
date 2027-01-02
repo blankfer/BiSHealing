@@ -27389,6 +27389,27 @@ end)()
             HR.by, HR.list, HR.at, HR.full, SP.q = nil, nil, nil, nil, "" HR.Listen()
         end
 
+        do      -- the page of sounds, for the probe: nothing of yours is touched
+            local HR, SP = NS.HR, NS.SP
+            local own, arm, kP, kS = HR.DB(), HR.Arm, _G.PlaySoundFile, _G.StopSound
+            local before, played, stopped = #HR.All(), 0, 0
+            _G.PlaySoundFile = function(f) played = played + 1 return f ~= 569222, f end _G.StopSound = function() stopped = stopped + 1 end
+            local kC = _G.C_Spell _G.C_Spell = setmetatable({ GetSpellName = function(id) return "Spell " .. id end }, { __index = kC }) HR.by, HR.list, HR.at, HR.full = nil, nil, nil, nil
+            local all = _G.BiSHealingAPI.StudioShots("sounds")
+            ok(#all == 9, "nine scenes of the sounds", #all)
+            for _, z in ipairs(all) do
+                local okS, f, why = pcall(z.Stage)
+                ok(okS and f, "stands: " .. z.id, tostring(f) .. " " .. tostring(why))
+                if z.id == "clips" then for _ = 1, 60 do if f.__scripts.OnUpdate then f.__scripts.OnUpdate(f, 0.01) end end end
+                local said, more = z.Say()
+                if z.id == "clips" then ok(said == #NS.SoundBook .. " clips tried, 1 the game does not play" and (more or ""):find("569222") and played == #NS.SoundBook and stopped == played - 1, "every clip once, let go at once", said) end
+                if z.id == "page" then ok(#HR.All() >= 2 and HR.DB() ~= own, "pretend picks") end
+                z.Clear()
+                ok(HR.DB() == own and HR.Arm == arm and #HR.All() == before and not (NS.TB.f and NS.TB.f:IsShown()), "everything back: " .. z.id)
+            end
+            _G.PlaySoundFile, _G.StopSound, _G.C_Spell = kP, kS, kC
+            HR.by, HR.list, HR.at, HR.full = nil, nil, nil, nil
+        end
         -- YOUR TRINKETS, Arn's drawing (31 Dec 2026): squares, the drawer under them, drag and drop
         do
             local keep = { TR.Owned, TR.Name, TR.Worn, TR.Where, TR.Left, TR.IsTrinket, TR.Listen, TR.Soon, d.radar.trinketPrio, _G.GetCursorPosition, TR.Held, _G.GetCursorInfo, _G.ClearCursor, UIParent.GetEffectiveScale }
