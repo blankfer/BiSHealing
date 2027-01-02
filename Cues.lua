@@ -519,6 +519,7 @@ function CU.Quiet()
 end
 function CU.Say(key, unit, force)
     local q = CU.BY[key]
+    if q and not force and NS.HR and NS.HR.Words(key, unit) then return true end      -- (on the page of sounds by hand: what stands there counts)
     if not q or (not force and not CU.On(key)) then return false end
     local s, v = CU.Sound(key), CU.Voice(key)
     if s == "off" and v == "off" then return false end
@@ -546,6 +547,10 @@ function CU.Speak(q, v, unit)
 end
 --- "Hellfire, Tin": the first name in normal case (an all-caps name is spelled out letter by letter by the voice).
 function CU.Named(words, unit)
+    local name = CU.First(unit)
+    return name and words .. ", " .. name or words
+end
+function CU.First(unit)
     local name
     if type(unit) == "string" and GetUnitName then
         local ok, n = pcall(GetUnitName, unit, false)
@@ -554,8 +559,7 @@ function CU.Named(words, unit)
     elseif type(unit) == "string" and unit ~= "" and not unit:match("^%l+%d*$") then
         name = unit                                       -- (the card's TRY hands a plain name)
     end
-    if type(name) == "string" and name ~= "" then return words .. ", " .. name end
-    return words
+    return type(name) == "string" and name ~= "" and name or nil
 end
 
 -- THE DECK'S SWITCHES read and write here (one truth). Wrapped once Radar.lua is in.

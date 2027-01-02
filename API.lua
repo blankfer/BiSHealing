@@ -125,7 +125,7 @@
 local _, NS = ...
 NS = NS or {}
 
-local API = { major = 1, version = 9 }
+local API = { major = 1, version = 10 }
 BiSHealingAPI = API
 
 local EVENTS = { BiSHealing_BindsChanged = true, BiSHealing_TankChanged = true, BiSHealing_Shown = true }
@@ -327,6 +327,14 @@ function API.StudioShots(kind)
     if kind == "tablet" then return NS.TB and NS.TB.Shots() end
     if kind == "classes" then return NS.Studio.Classes() end
     return NS.Studio.Shots()
+end
+
+--- (version 10, 2 Jan 2027) An item -> the buff or debuff it leaves: its name, its spell number, "buff" or "debuff". A trinket that sets
+--- one off by itself counts. nil = it leaves none, or there is no such item.
+function API.BuffOf(item)
+    local ok, e = pcall(function() return NS.HR.OfItem(tonumber(item) or type(item) == "string" and item:match("item:(%d+)")) end)
+    if not (ok and e) then return nil end
+    return e.name, e.id, e.kind
 end
 
 function API.Tank()

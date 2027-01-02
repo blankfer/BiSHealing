@@ -4523,6 +4523,7 @@ function FG.Start()
     FG.failEvents = fails
     if NS.FB and NS.FB.Start then NS.FB.Start() end   -- the between-pulls brain, step 2
     if NS.FR and NS.FR.Start then NS.FR.Start() end   -- the five second rule, on the header
+    if NS.HR then NS.HR.Start() end                 -- your sounds by hand
     if NS.FS and NS.FS.Start then NS.FS.Start() end   -- and the buff you keep forgetting
     return true
 end

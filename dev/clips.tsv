@@ -1,0 +1,81 @@
+# the clips by hand: shelf, name, the game's file number, its file (looked up 2 Jan 2027). `python dev/books.py` measures them and leaves out what is gone or too long
+Popular	Thunder	569222	
+Popular	Ready check	567409	interface/readycheck
+Popular	Raid warning	567397	interface/raidwarning
+Popular	Level up	567431	interface/levelup
+Popular	Murloc	556000	creature/murloc/mmurlocaggroold
+Popular	Alarm clock	567458	interface/alarmclockwarning3
+Popular	Quest done	567439	interface/iquestcomplete
+Popular	Peon: work complete	558132	creature/peon/peonbuildingcomplete1
+Popular	Shield breaks	568121	spells/shieldbreak
+Popular	Bloodlust	568812	spells/bloodlust_player_cast_head
+Bells	Alliance bell	566564	doodad/belltollalliance
+Bells	Horde bell	565853	doodad/belltollhorde
+Bells	Night elf bell	566558	doodad/belltollnightelf
+Bells	Tribal bell	566027	doodad/belltolltribal
+Bells	Karazhan bell	566254	doodad/kharazahnbelltoll
+Bells	Auction opens	567482	
+Alarms	Raid boss warning	567394	interface/raidbosswarning
+Alarms	Boss whispers	876098	
+Alarms	Alarm clock, one ring	567436	interface/alarmclockwarning1
+Alarms	Alarm clock, two rings	567399	interface/alarmclockwarning2
+Alarms	Horde warning	567446	interface/pvpwarninghordemono
+Alarms	Alliance warning	567505	interface/pvpwarningalliancemono
+Alarms	Flag taken	567466	interface/pvpflagtakenmono
+Alarms	Flag captured	567434	interface/pvpflagcapturedmono
+Alarms	Friend comes online	567402	
+Alarms	Mr. Smite's alarm	555866	creature/mrsmite/mrsmitealarm01
+Alarms	Drum alarm	1487136	doodad/fx_alarm_drum_hit_01
+Alarms	Goblin horn	566726	doodad/horngoober
+Alarms	Ogre war drum	567275	event sounds/event_wardrum_ogre
+Creatures	Murloc, angry	555997	creature/murloc/mmurlocaggroa
+Creatures	Devilsaur roar	562760	
+Creatures	Wolf	564215	creature/wolf/mwolfaggro1
+Creatures	Ghost wolf	564241	creature/wolf_ghost/ghostwolfaggro1
+Creatures	Cat	545949	creature/cat/cataggro
+Creatures	Owl	557977	creature/owl/owlaggro
+Creatures	Chicken	546069	creature/chicken/chickenwounda
+Creatures	Sheep	560229	creature/sheep/sheepdeath
+Creatures	Frog	549323	creature/frog/frogwounda
+Creatures	Hyena	552339	creature/hyena/hyenaaggroa
+Creatures	Kobold	553311	creature/kobold/mkoboldaggroa
+Creatures	Gnoll	550351	creature/gnoll/mgnollaggro1
+Creatures	Ogre	557656	creature/ogre/mogreaggro1
+Creatures	Ghoul	549809	creature/ghoul/mghoulaggro1
+Creatures	Banshee	544832	creature/banshee/bansheeaggroa
+Creatures	Dragon	547606	creature/dragons/dragonaggro
+Creatures	Faerie dragon	548556	creature/faeriedragon/faeriedragonaggroa
+Voices	Peon: ready to work	558137	creature/peon/peonready1
+Voices	Peon, annoyed	558133	creature/peon/peonpissed1
+Voices	Wolf rider	564206	creature/wolf rider/wolfriderwarcry1
+Voices	Wisp	567289	event sounds/wisp/wispready1
+Voices	Headless Horseman laughs	551682	creature/headlesshorseman/horseman_laugh_02
+Voices	Gnome laughs	540268	character/gnome/gnomefemalelaugh01
+Voices	Gnome, like a train	540275	character/gnome/gnomemalechoochoo01
+Voices	Gnome, like a chicken	540270	character/gnome/gnomemalechicken01
+Voices	Gnome sighs	540266	character/gnome/gnomefemalesigh01
+Voices	Ogres cheer	567280	event sounds/ogreeventcheer1
+Voices	Crowd cheers	567383	events/arena_crowdcheer2_horde
+Voices	Wolf whistle	539145	character/emotecatcallwhistle01
+Spells	Lightning crack	7948300	
+Spells	Thunder clap	569222	spells/thunderclap
+Spells	Fireball hits	568461	spells/fireballimpacta
+Spells	Fire nova	569062	spells/firenova
+Spells	Holy bolt	569402	spells/holybolt
+Spells	Holy light	569383	spells/holylight_low_head
+Spells	Holy protection	568491	spells/holyprotection
+Spells	Shadow word	569138	spells/shadowwordpaintarget
+Spells	Shadow silence	568399	spells/shadowwordsilence
+Spells	Shield wall	569473	spells/shieldwalltarget
+Spells	Turned into a frog	568007	spells/zulamantransformfrog
+Things	Coins	567428	
+Things	Lots of coins	567413	interface/lootcoinlarge
+Things	Page turns	567457	interface/iabilitiesturnpagec
+Things	Cannon	566101	doodad/cannon01_blasta
+Things	Gun	567617	item/weapons/gunfire01
+Things	Whip	567947	item/weapons/whip/bullwhiphit1
+Things	Axe on a shield	567623	item/weapons/axe1h/m1haxehitmetalshield1c
+Things	Bandage	567611	item/usesounds/usebandage
+Things	Lockpick	567613	item/usesounds/uselockpick01
+Things	Fuse	598286	item/usesounds/usefuselighting
+Things	Bellows	565530	doodad/bellowout
