@@ -1683,7 +1683,7 @@ function ST.Sounds()
         HR.by, HR.list, HR.at, HR.full = nil, nil, nil, nil
         local t = debugprofilestop and debugprofilestop()
         HR.Fill(true)
-        ms, short = t and debugprofilestop() - t, 0
+        ms = t and debugprofilestop() - t or nil short = 0
         for _, id in ipairs(HR.nums) do local a = HR.Short(id) if not a then short = short + 1 end end
         return UIParent
     end, function() return ("%d numbers, %d names, %d without one, %.0f ms in one go"):format(#HR.nums, #HR.list, short or 0, ms or 0) end)
