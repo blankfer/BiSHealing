@@ -299,20 +299,29 @@ put{ key = "watch", opt = "buffwatch", keys = { "buffwatch" }, both = true, name
         end
         if #rows == 0 then out[#out + 1] = { kind = "note", name = "No buff of your own in your spellbook yet." } end
     end }
-put{ key = "missing", keys = { "toprow", "rollin", "shieldalarm" }, both = true, name = "When one is missing", also = "reminder alarm gone",
-    tip = "How you hear of it. The button on top is for a buff with charges: it shows time and charges, and casts it.",
+put{ key = "missing", keys = { "toprow", "selfrow", "rollin", "shieldalarm" }, both = true, name = "When one is missing", also = "reminder alarm gone",
+    tip = "With charges: a button on top. Without: one at the bottom, red edge when it is gone. Both cast it.",
     pick = function()                                        -- (1 Jan 2027: a warlock had "Button on top" picked, and nothing a button could stand for)
         local big, none = { "big", "Big warning", "In the way on purpose, until you cast it." }, { "none", "Nothing" }
-        if not RI.Charges() then return { big, none } end
+        if not RI.Charges() then
+            return { { "low", "Button at the bottom", "With the buffs you give, on the mini action bars. Red edge when it is gone." }, big, { "both", "Both" }, none }
+        end
         return { { "top", "Button on top" }, big, { "both", "Both" }, none }
     end,
     get = function()
-        if not RI.Charges() then return (RD.Sw("rollin") or RD.Sw("shieldalarm")) and "big" or "none" end
+        if not RI.Charges() then
+            local low, big = RD.Sw("cbtns") and RD.Sw("selfrow"), RD.Sw("rollin") or RD.Sw("shieldalarm")
+            return low and (big and "both" or "low") or big and "big" or "none"
+        end
         local up, big = RD.Sw("toprow"), RD.Sw("rollin") or RD.Sw("shieldalarm")
         return up and (big and "both" or "top") or big and "big" or "none"
     end,
     set = function(v)
-        if RI.Charges() then RD.SetSw("toprow", v == "top" or v == "both") end      -- (else it is not asked here: the switch is another character's too)
+        if RI.Charges() then RD.SetSw("toprow", v == "top" or v == "both")      -- (else it is not asked here: the switch is another character's too)
+        else
+            RD.SetSw("selfrow", v == "low" or v == "both")
+            if (v == "low" or v == "both") and not RD.Sw("cbtns") then RD.SetSw("cbtns", true) end
+        end
         RD.SetSw("rollin", v == "big" or v == "both")
         RD.SetSw("shieldalarm", false)
         if v ~= "none" and not RD.Sw("buffwatch") then RD.SetSw("buffwatch", true) end

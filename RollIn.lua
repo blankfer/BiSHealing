@@ -75,17 +75,17 @@ RI.FAM = {
     SHAMAN = { { key = "water", any = { "Water Shield" }, one = "shield", charges = true }, { key = "lightning", any = { "Lightning Shield" }, one = "shield", charges = true },
                { key = "imbue", word = "Weapon Buff", hand = 0, any = { "Windfury Weapon", "Flametongue Weapon", "Rockbiter Weapon", "Frostbrand Weapon", "Earthliving Weapon" } } },
     PRIEST = { { key = "inner", any = { "Inner Fire" }, charges = true }, { key = "fort", word = "Fortitude", fam = "fort" }, { key = "spirit", word = "Spirit", fam = "spirit" },
-               { key = "form", any = { "Shadowform" } }, { key = "shadow", word = "Shadow Protection", fam = "shadow" } },
+               { key = "form", any = { "Shadowform" }, stays = true }, { key = "shadow", word = "Shadow Protection", fam = "shadow" } },
     DRUID = { { key = "mark", word = "Mark of the Wild", fam = "mark" }, { key = "omen", any = { "Omen of Clarity" } }, { key = "thorns", fam = "thorns" } },
     PALADIN = { { key = "seal", word = "Seal", any = { "Seal of Wisdom", "Seal of Light", "Seal of Righteousness", "Seal of the Crusader", "Seal of Justice", "Seal of Command" } },
-                { key = "aura", word = "Aura", any = { "Devotion Aura", "Retribution Aura", "Concentration Aura", "Sanctity Aura", "Shadow Resistance Aura", "Frost Resistance Aura", "Fire Resistance Aura" } },
+                { key = "aura", word = "Aura", any = { "Devotion Aura", "Retribution Aura", "Concentration Aura", "Sanctity Aura", "Shadow Resistance Aura", "Frost Resistance Aura", "Fire Resistance Aura" }, stays = true },
                 { key = "wisdom", word = "Wisdom", any = { "Blessing of Wisdom" }, ids = { 19742, 19850, 19852, 19853, 19854, 25290, 25894, 25918 } },
                 { key = "fury", any = { "Righteous Fury" } } },
     MAGE = { { key = "armor", word = "Armor", any = { "Mage Armor", "Ice Armor", "Frost Armor", "Molten Armor" } }, { key = "int", word = "Intellect", fam = "int" } },
     WARLOCK = { { key = "armor", word = "Armor", any = { "Demon Armor", "Demon Skin", "Fel Armor" } } },
-    HUNTER = { { key = "aspect", word = "Aspect", any = { "Aspect of the Hawk", "Aspect of the Monkey", "Aspect of the Cheetah", "Aspect of the Pack", "Aspect of the Wild", "Aspect of the Beast", "Aspect of the Viper" } },
+    HUNTER = { { key = "aspect", word = "Aspect", any = { "Aspect of the Hawk", "Aspect of the Monkey", "Aspect of the Cheetah", "Aspect of the Pack", "Aspect of the Wild", "Aspect of the Beast", "Aspect of the Viper" }, stays = true },
                { key = "trueshot", any = { "Trueshot Aura" }, ids = { 19506, 20905, 20906 } } },
-    WARRIOR = { { key = "shout", word = "Battle Shout", any = { "Battle Shout" }, ids = { 6673, 5242, 6192, 11549, 11550, 11551, 25289 } } },
+    WARRIOR = { { key = "shout", word = "Battle Shout", any = { "Battle Shout" }, ids = { 6673, 5242, 6192, 11549, 11550, 11551, 25289 }, calm = true } },                         -- (calm = two minutes long and it costs rage: its button never goes red)
     ROGUE = { { key = "poison", word = "Poison", hand = 0, any = { "Poisons" } }, { key = "poison2", word = "Offhand Poison", hand = 1, any = { "Poisons" } } },
 }
 RI.SEEN = 12                                -- buffs of your own it remembers besides these
@@ -200,6 +200,7 @@ function RI.Pick(key, on)
     elseif not on and i then table.remove(list, i) end
     RI.DB().list = list
     RI.Build()
+    if RD.Sw("cbtns") and RD.Active and RD.Active() then RD.Arm() end      -- (its button comes, goes or changes place: ClassRow.lua)
     return true
 end
 --- Up or down in the plan.
@@ -211,6 +212,7 @@ function RI.Move(key, by)
     list[i], list[to] = list[to], list[i]
     RI.DB().list = list
     RI.Build()
+    if RD.Sw("cbtns") and RD.Active and RD.Active() then RD.Arm() end      -- (its button comes, goes or changes place: ClassRow.lua)
     return true
 end
 

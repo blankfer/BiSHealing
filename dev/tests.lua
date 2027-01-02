@@ -16604,6 +16604,40 @@ do
         ok(CR.box["Lay on Hands"]:IsShown() and CR.box["Divine Favor"]:IsShown() and not inn:IsShown(), "Lay on Hands, Divine Favor")
         CR.SetPick("seal", nil)
 
+        -- YOUR OWN BUFFS WITHOUT CHARGES (1 Jan 2027, a warlock whose armor was gone: "we can put them in the bottom like the mark of the wild for the druid")
+        do
+            local RI = NS.RI
+            local fam, list, sw0 = RI.FAM.SHAMAN, RI.DB().list, RD.Sw
+            RD.Sw = function(k) if k == "buffwatch" then return RI.nowatch ~= true end return sw0(k) end
+            RI.FAM.SHAMAN, RI.DB().list = RI.FAM.WARLOCK, { "armor" }
+            for s = 128, 131 do BOOK[s] = nil end
+            BOOK[128] = { name = "Demon Skin", rank = "Rank 1" }
+            NS.FM.BookChanged() FU.Forget() WEAR.player = {}
+            local id = next(RI.Ids(RI.FAM.WARLOCK[1]))
+            ok(id and #CR.Self() == 1 and RD.SwForMe(cbtns), "a warlock: one of its own")
+            RD.DeckClassRow(W, 100)
+            local a = CR.btn.self_armor
+            ok(a and a:IsShown() and a:IsProtected() and a:GetAttribute("*macrotext1") == "/cast [@player] Demon Skin", "its armor has a button at the bottom, cast on yourself", a and a:GetAttribute("*macrotext1"))
+            ok(a.judge == "red", "gone: red edge", a.judge)
+            WEAR.player[id] = GetTime() + 1500 FU.Forget() CR.Aim() ok(a.judge == nil and not a.unit, "on you: no edge", a.judge)
+            WEAR.player[id] = GetTime() + 100 FU.Forget() CR.Aim() ok(a.judge == "amber", "its last tenth: amber", a.judge)
+            HIDE.player = true FU.Forget() CR.Aim() ok(a.judge == nil, "the game does not say: never called gone", a.judge) HIDE.player = nil
+            ok(#CR.MenuLines(a) == 0, "one spell: nothing to choose on Shift")
+            STATE.inCombat = true FU.Forget() ok(not CR.Aim() and a:GetAttribute("*macrotext1") == "/cast [@player] Demon Skin", "in a fight: untouched, still casts it") STATE.inCombat = false
+            BOOK[129] = { name = "Demon Armor", rank = "Rank 1" } NS.FM.BookChanged() FU.Forget() RD.DeckClassRow(W, 100)
+            ok(a:GetAttribute("*macrotext1") == "/cast [@player] Demon Armor" and #CR.MenuLines(a) == 2, "two of them: the better one, the other on Shift", a:GetAttribute("*macrotext1"))
+            CR.SetPick("self_armor", "Demon Skin") ok(a:GetAttribute("*macrotext1") == "/cast [@player] Demon Skin", "you chose the other") CR.SetPick("self_armor", nil)
+            RD.SetSw("selfrow", false) RD.DeckClassRow(W, 100) ok(not a:IsShown(), "its switch off: no button") RD.SetSw("selfrow", true)
+            RI.nowatch = true RD.DeckClassRow(W, 100) ok(not a:IsShown(), "nothing is watched at all: no button") RI.nowatch = nil
+            RI.Pick("armor", false) ok(#CR.Self() == 0, "not ticked in Buffs to watch: no button") RI.DB().list = { "aspect", "shout", "water" }
+            BOOK[129] = nil BOOK[128] = { name = "Aspect of the Hawk", rank = "Rank 1" } RI.FAM.SHAMAN = RI.FAM.HUNTER NS.FM.BookChanged() FU.Forget() WEAR.player = {} RD.DeckClassRow(W, 100)
+            a = CR.btn.self_aspect ok(a and a:IsShown() and a:GetAttribute("*macrotext1") == "/cast [@player] !Aspect of the Hawk", "an aspect: a second press does not take it off", a and a:GetAttribute("*macrotext1"))
+            BOOK[128] = { name = "Battle Shout", rank = "Rank 1" } RI.FAM.SHAMAN = RI.FAM.WARRIOR NS.FM.BookChanged() FU.Forget() RD.DeckClassRow(W, 100)
+            a = CR.btn.self_shout ok(a and a:IsShown() and a.judge == nil and a.unit == "player", "a shout: bright when it is gone, never a red edge")
+            RI.FAM.SHAMAN = fam BOOK[128] = { name = "Water Shield", rank = "Rank 1" } NS.FM.BookChanged() ok(#CR.Self() == 0, "a shaman's shield has charges: on top, not here too")
+            RI.DB().list, RD.Sw = list, sw0
+        end
+
         -- off again: the row goes, nothing heard
         RD.SetSw("cbtns", false) RD.SetSw("ctimers", false)
         ok(RD.DeckClassRow(W, 100) == 0 and not sl:IsShown() and not CR.box["Lay on Hands"]:IsShown() and not CR.listening,
@@ -27325,10 +27359,14 @@ end)()
             RI.All = function() return { { key = "armor", word = "Armor", any = { "Demon Skin" } } } end
             RD.SetSw("toprow", true) RD.SetSw("rollin", false)
             TB.Show("buffs")
-            ok(not line("buffs", "missing=top") and not line("buffs", "missing=both") and line("buffs", "missing=big") and line("buffs", "missing=none"), "no charges: a button on top is not offered")
+            local cb = RD.Sw("cbtns") RD.SetSw("cbtns", false)
+            ok(not line("buffs", "missing=top") and line("buffs", "missing=low") and line("buffs", "missing=big") and line("buffs", "missing=none"), "no charges: a button on top is not offered, one at the bottom is")
             ok(TB.BY.missing.get() == "none" and line("buffs", "missing").says == "Nothing", "and it says what happens: nothing", line("buffs", "missing").says)
+            press("missing=low") ok(RD.Sw("cbtns") and RD.Sw("selfrow") and TB.BY.missing.get() == "low", "at the bottom: the buttons come on with it")
+            press("missing=both") ok(TB.BY.missing.get() == "both" and RD.Sw("rollin"), "both")
             press("missing=big") ok(RD.Sw("rollin") and RD.Sw("toprow") and TB.BY.missing.get() == "big", "the big warning goes on; the button of your shaman is not touched")
-            press("missing=none") ok(not RD.Sw("rollin") and RD.Sw("toprow"), "and off")
+            press("missing=none") ok(not RD.Sw("rollin") and RD.Sw("toprow") and RD.Sw("cbtns") and not RD.Sw("selfrow"), "and off; the buffs you give keep their buttons")
+            RD.SetSw("selfrow", true) RD.SetSw("cbtns", cb and true or false)
             TB.more.buffs = true ok(not line("buffs", "toptall"), "no size for a button that is not there") TB.more.buffs = nil
             RI.All = kAll TB.Show("buffs") ok(line("buffs", "missing=top"), "with charges: offered")
         end

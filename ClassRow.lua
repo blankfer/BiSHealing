@@ -15,6 +15,9 @@
   time left; Thorns the tank, then you, then the rest. Its OUTLINE (FU.Judge): amber at 10% of the buff left, red at 1% or
   missing (Thorns: on the tank or you). Shift + click = the raid version (Gift of the Wild ...), when you have it.
   The SEAL casts the seal you chose. OATH OF LIGHT goes on the tank.
+  YOUR OWN BUFFS WITHOUT CHARGES (1 Jan 2027, Arn, of a warlock whose armor was gone without a word: "we can put them in the
+  bottom like the mark of the wild for the druid"): an armor, an aspect, an aura, Omen of Clarity ... whatever of them is
+  ticked in "Buffs to watch" (RollIn.lua knows each class's). On you only; red edge when it is gone, amber at 10%.
   SHIFT HELD OVER A BUTTON (like Shift over CALL, CallPeek.lua): a plain panel drops under it - a buff's single and raid
   versions (with your reagent count), who it is for with their time left; the seals you know. Out of a fight a click on a
   choice makes it the button's left-click (saved per character, db().radar.classPick). Nothing in the panel is secure.
@@ -74,10 +77,13 @@ table.insert(RD.SW, at, { key = "cbtns", group = "CLASS ROW", name = "Class butt
     tip = "Under the totems' place: your buffs to hand out (Mark of the Wild, Thorns, Fortitude, Spirit, your Seal, Oath of Light). A click casts on the best person; amber at 10% left, red at 1% or missing. Shift over one: its menu. Shift + click: the group version." })
 table.insert(RD.SW, at + 1, { key = "ctimers", group = "CLASS ROW", name = "Class timers", off = true,
     tip = "Your big cooldowns in long boxes either side of the class buttons, with the game's countdown: Innervate, Tranquility, Nature's Swiftness, Barkskin, Rebirth, Fear Ward, Power Infusion, Inner Focus, Lay on Hands, Divine Favor, Divine Intervention. Click one to cast it." })
+table.insert(RD.SW, at + 2, { key = "selfrow", group = "CLASS ROW", name = "Your own buffs too", layout = true,
+    tip = "Beside the buffs you give: your own that have no charges (an armor, an aspect, an aura). Red edge when it is gone, a click casts it. Which ones: Buffs to watch." })
 RD.SW_OFF = RD.SW_OFF or {}
 RD.SW_OFF.cbtns, RD.SW_OFF.ctimers = true, true
 local forMe = RD.SwForMe
 function RD.SwForMe(s)
+    if s and s.key == "selfrow" then return #CR.Self() > 0 end
     if s and (s.key == "cbtns" or s.key == "ctimers") then return CR.HasAny() end
     return forMe(s)
 end
@@ -131,8 +137,30 @@ function CR.Buttons()
         local fam = FU.Family(key)
         if fam and FU.Knows(fam) and FU.FamilyOn(fam) then out[#out + 1] = { kind = "buff", key = key, fam = fam } end
     end
+    if RD.Sw("selfrow") and RD.Sw("buffwatch") then for _, def in ipairs(CR.Self()) do out[#out + 1] = def end end
     if CR.Seals()[1] then out[#out + 1] = { kind = "seal", key = "seal" } end
     if knows(CR.OATH.name) then out[#out + 1] = { kind = "oath", key = "oath", fam = CR.OATH } end
+    return out
+end
+--- Your own buffs on that list that get a button here: { { kind = "self", key, fam, list = the spells of it you know, entry }, ... }. Not one with charges (on top of the
+--- deck: TopRow.lua), one you also give (it has its button), a seal (the same) or a weapon's own buff (no cast of yours that a button could hold).
+function CR.Self()
+    local RI, out = NS.RI, {}
+    if not (RI and RI.Plan) then return out end
+    for _, e in ipairs(RI.Plan()) do
+        if not (e.charges or e.fam or e.hand or e.key == "seal") then
+            local list = {}
+            for _, n in ipairs(e.any or {}) do if knows(n) then list[#list + 1] = n end end
+            if list[1] then
+                local key = "self_" .. e.key:gsub("%W", "")
+                local ids = {}
+                for id in pairs(RI.Ids(e)) do ids[#ids + 1] = id end
+                local def = { kind = "self", key = key, entry = e, list = list }
+                def.fam = { key = key, word = RI.Word(e), who = "self", ids = ids, learn = {}, name = CR.PickOf(key, list) }
+                out[#out + 1] = def
+            end
+        end
+    end
     return out
 end
 --- The seals you know, in CR.SEALS's order.
@@ -163,6 +191,12 @@ local function picks()
     d.radar = type(d.radar) == "table" and d.radar or {}
     d.radar.classPick = type(d.radar.classPick) == "table" and d.radar.classPick or {}
     return d.radar.classPick
+end
+--- Which of several (an armor, an aspect): yours if you still know it, else the best.
+function CR.PickOf(key, list)
+    local p = picks()[key]
+    for _, s in ipairs(list) do if s == p then return s end end
+    return list[1]
 end
 --- A buff's left-click: "single" (the default) or "group"; the seal's: its name (default the first you know).
 function CR.Pick(key)
@@ -222,6 +256,7 @@ function CR.AimButton(b)
     local def = b and b.def
     if not def or combat() then return false end
     if def.kind == "give" then return NS.GF.Aim(b, true) end
+    if def.kind == "self" then return CR.AimSelf(b) end
     local left, shift = CR.Spells(def)
     local unit, rank
     if def.kind ~= "seal" then unit, rank = FU.Target(def.fam) end
@@ -255,6 +290,31 @@ function CR.AimButton(b)
     if RD.AttnSet then RD.AttnSet(b, judge) end
     return true
 end
+--- Yours: always on you, so it is the same press in a fight. "!" = an aspect, an aura or a form that is on stays on (a second press would take it off).
+function CR.AimSelf(b)
+    local def = b.def
+    local name = CR.PickOf(def.key, def.list)
+    def.fam.name = name
+    local m = "/cast [@player] " .. ((def.entry.stays or def.entry.key:find("^spell:")) and "!" or "") .. name
+    if m ~= b.m1 then
+        b:SetAttribute("*type1", "macro")
+        b:SetAttribute("*macrotext1", m)
+        b.m1 = m
+    end
+    if b.m2 then b:SetAttribute("shift-type1", nil) b:SetAttribute("shift-macrotext1", nil) b.m2 = nil end
+    local left, len = FU.Left("player", def.fam)             -- (nil = the game would not say: never "gone")
+    local judge
+    if left and left < math.huge and not def.entry.calm then
+        local share = type(len) == "number" and len > 0 and left / len or left <= 0 and 0 or 1
+        judge = (left <= 0 or share <= FU.RED_LEFT) and "red" or share <= FU.AMBER_LEFT and "amber" or nil
+    end
+    b.unit, b.rank, b.left, b.shift, b.judge = left and left <= 0 and "player" or nil, nil, name, nil, judge
+    local t = tex(name)
+    if t ~= b.picTex then b.pic:SetTexture(t) b.picTex = t end
+    b.face:SetAlpha((judge or b.unit) and 1 or (RD.Faded and RD.Faded() or 0.2))
+    if RD.AttnSet then RD.AttnSet(b, judge) end
+    return true
+end
 --- Aim every shown button (a buff changed, a choice made, a fight ended).
 function CR.Aim()
     if combat() then return false end
@@ -270,6 +330,13 @@ function CR.Tip(b)
     GameTooltip:AddLine((b.left or (def.fam and def.fam.name) or "SEAL"):upper())
     if def.kind == "seal" then
         GameTooltip:AddLine("Click: cast it.  Hold Shift: choose another seal.", 1, 1, 1, true)
+        GameTooltip:Show()
+        return
+    end
+    if def.kind == "self" then
+        local left = not combat() and FU.Left("player", def.fam) or nil
+        GameTooltip:AddLine((left == nil and "On you. In a fight the game hides if it is up." or left <= 0 and "It is gone." or left == math.huge and "It is on you." or CR.Clock(left) .. " left.") .. "  Click: cast it.", 1, 1, 1, true)
+        if def.list[2] then GameTooltip:AddLine("Hold Shift: choose another one.", 0.6, 0.6, 0.6, true) end
         GameTooltip:Show()
         return
     end
@@ -586,6 +653,12 @@ function CR.MenuLines(b)
         for _, s in ipairs(CR.Seals()) do
             out[#out + 1] = { tex(s), s, s == now and "chosen" or "", pick = { "seal", s }, on = s == now }
         end
+        return out
+    end
+    if def.kind == "self" then
+        if not def.list[2] then return out end               -- (one spell: nothing to choose)
+        local now = CR.PickOf(def.key, def.list)
+        for _, s in ipairs(def.list) do out[#out + 1] = { tex(s), s, s == now and "chosen" or "", pick = { def.key, s }, on = s == now } end
         return out
     end
     local fam = def.fam

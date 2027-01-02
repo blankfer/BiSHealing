@@ -59,7 +59,10 @@ end
 
 AS.LIST = {
     { key = "ctimers", words = function() return "Your cooldowns on the mini action bars?" end, icons = timers },
-    { key = "cbtns", words = function() return "Your buffs? One press finds who needs it." end, icons = buffs },
+    { key = "cbtns", words = function()
+          for _, d in ipairs(CR.Buttons()) do if d.kind ~= "self" then return "Your buffs? One press finds who needs it." end end
+          return "Your own buffs on the mini action bars? Red edge when one is gone."
+      end, icons = buffs },
     { key = "eats", icons = eats, open = function() return (EA.Inside()) end,
       words = function()
           local _, place = EA.Inside()
