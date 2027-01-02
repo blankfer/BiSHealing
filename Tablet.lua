@@ -16,7 +16,7 @@ TB.W, TB.H, TB.NAV, TB.SIDE = 800, 560, 146, 252                 -- 1.43 to 1
 TB.FIND = 150                                                     -- the search box
 TB.ROW, TB.ROWS = 30, 14                                          -- a line of a list; how many stand on a page
 TB.PAGES = { { key = "frames", word = "Frames" }, { key = "layout", word = "Layout" }, { key = "clicks", word = "Your clicks" }, { key = "controls", word = "Controls" }, { key = "bars", word = "Action bars" },
-             { key = "buffs", word = "Buffs and debuffs" }, { key = "combat", word = "Combat" }, { key = "sound", word = "Sound" }, { key = "connected", word = "Connected" },
+             { key = "buffs", word = "Buffs and debuffs" }, { key = "combat", word = "Combat" }, { key = "sound", word = "Power Word: Sense", sub = "How do you want to be told?" }, { key = "connected", word = "Connected" },
              { key = "general", word = "General" } }
 --- Pages behind one of them: the word on top, and whose key at the side stays lit.
 TB.BEHINDS = { share = { "Share", "general" }, find = { "Search" }, trinkets = { "Your trinkets", "bars" } }
@@ -1278,6 +1278,8 @@ function TB.Build()
     f.title2:SetPoint("TOPLEFT", f.body, "TOPLEFT", TB.NAV + 14, -12)
     f.back = TB.Key(f.body, { word = "Back", w = 52, h = 26, fit = true, fn = function() TB.Show(TB.BEHINDS[TB.page] and TB.BEHINDS[TB.page][2] or TB.before) end })
     f.back:SetPoint("LEFT", f.title2, "RIGHT", 12, 0)
+    f.sub = G.Text(f.body, 14, "ink2", { how = "LEFT" })          -- (a name that wants a word more: what the page is for)
+    f.sub:SetPoint("BOTTOMLEFT", f.title2, "BOTTOMRIGHT", 14, 1)
     -- the search: what you type is looked for on every page
     local hole = well(CreateFrame("Frame", nil, f.body), 8)
     hole:SetPoint("TOPLEFT", f.body, "TOPLEFT", TB.NAV + 14 + w - 12 - TB.FIND, -10) hole:SetSize(TB.FIND, 28)
@@ -1333,6 +1335,8 @@ function TB.Paint(see)
     f.find:GetParent():SetShown(TB.page ~= "sound")                -- (that page has its own search: one of each)
     f.note:SetWidth(f.pageW + (wide and TB.SIDE or 0))
     f.title2:SetText(TB.PageWord(TB.page))
+    f.sub:SetText("")
+    for _, p in ipairs(TB.PAGES) do if p.key == TB.page then f.sub:SetText(p.sub or "") end end
     f.back:SetShown(TB.BEHINDS[TB.page] ~= nil)
     if see and f.pages[TB.page].list then f.pages[TB.page].list:See(see) end
     TB.PAINT[TB.page](f.pages[TB.page])
