@@ -138,6 +138,19 @@ local function idsOf(fam)
     return all
 end
 
+--- A HIDDEN BUFF ANSWERS NIL TOO, just like one that is not there (Blizzard's own docs: "RequiresNonSecretAura"). So before "nobody
+--- there" counts, the game is asked if it hides one of these ids: once a moment for each id, not once a person.
+FU.hid = {}
+local function hidden(ids)
+    local now = (GetTime and GetTime()) or 0
+    if FU.hid.at ~= now then FU.hid = { at = now } end
+    for _, id in ipairs(ids) do
+        if FU.hid[id] == nil then FU.hid[id] = NS.AuraHidden(id) end
+        if FU.hid[id] then return true end
+    end
+    return false
+end
+
 --- Is this person wearing the buff? expiration, false (not wearing it), or nil (unreadable - never "missing").
 function FU.Wears(unit, fam)
     local c = FU.cache[unit]
@@ -158,6 +171,7 @@ function FU.Wears(unit, fam)
             break
         end
     end
+    if not answer and hidden(idsOf(fam)) then return nil end      -- (could not tell: nothing kept, the next look asks again)
     FU.cache[unit] = c or {}
     FU.cache[unit][fam.key] = answer
     FU.durs[unit] = FU.durs[unit] or {}
@@ -486,7 +500,7 @@ end
 
 --- Forget what we read: about one person (their UNIT_AURA), or everyone (the group changed, a fight ended).
 function FU.Forget(unit)
-    if unit then FU.cache[unit], FU.durs[unit] = nil, nil else FU.cache, FU.durs = {}, {} end
+    if unit then FU.cache[unit], FU.durs[unit] = nil, nil else FU.cache, FU.durs, FU.hid = {}, {}, {} end
 end
 
 --- Anyone else who wants to hear "a buff may have changed" (the deck's class row, ClassRow.lua sets it). Called on the same

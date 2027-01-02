@@ -7167,14 +7167,14 @@ end
 
 --[[ THE CLASS HEAL CUES (17 Nov 2026, Arn: "build all three" - after the Riptide cue: "the pallies ... need to heal a certain
   person when it has a buff", "druid have something with their swiftmend"). Researched for Forever (wowhead/forever,
-  method.gg, guides - numbers from the beta, the in-game tooltip wins): OATH OF LIGHT (a Forever Holy talent, a 5 min buff on
+  method.gg, guides - numbers from the beta, the in-game tooltip wins): OATH OF LIGHT (a Forever Holy talent, an hour on
   one ally: your Holy Light / Flash of Light / Holy Shock land harder on them) -> Holy Light on their box; LIGHT'S VIGIL (a
   30 s mark: your next Holy Shock on them skips its cooldown and splashes their party; that Holy Shock ends it) -> Holy
   Shock; SWIFTMEND (needs your Rejuvenation or Regrowth on them; on Forever it reportedly keeps the HoT; 15 s cooldown) ->
   Swiftmend on whoever carries one of yours while it is ready. OUR OWN CLOCK of your casts, never their auras (secret in a
   fight), the Riptide tracker's road (RD.CastTarget). The higher `prio` wins a box's middle. ]]
 RD.CUE_DEFS = {
-    { key = "oath", cast = "Oath of Light", len = 300, one = true, show = "Holy Light", sw = "oath", prio = 1 },
+    { key = "oath", cast = "Oath of Light", len = 3600, one = true, show = "Holy Light", sw = "oath", prio = 1 },
     { key = "vigil", cast = "Light's Vigil", len = 30, one = true, show = "Holy Shock", sw = "vigil", prio = 2, ends = "Holy Shock", bar = "vigil" },
     { key = "rejuv", cast = "Rejuvenation", len = 12, show = "Swiftmend", sw = "swift", prio = 1, gate = "swift", bar = "hot" },
     { key = "regrowth", cast = "Regrowth", len = 21, show = "Swiftmend", sw = "swift", prio = 1, gate = "swift", bar = "hot" },
@@ -7276,7 +7276,8 @@ function RD.SpellTex(name)
     end
     return RD.cueTex[name] or nil
 end
---- How long a spell's effect lasts, off its own words out of a fight ("... over 12 sec", "... for 5 min"); kept.
+--- How long a spell's effect lasts, off its own words out of a fight ("... over 12 sec", "... for 5 min"); kept. One that
+--- lasts an hour says "1 hour" or "60 min", both over the limit here: the number of its own (`default`) stands.
 function RD.SpellSecs(name, default)
     local v = RD.cueSecs[name]
     if v then return v end
